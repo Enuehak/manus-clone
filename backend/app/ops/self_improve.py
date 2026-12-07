@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import subprocess
 import tempfile
 import time
@@ -214,9 +215,16 @@ class Checks:
 
     def run(self, repo, test=None):
         with tempfile.TemporaryDirectory() as temp:
-            snapshot = Path(temp)
-            git(repo, "checkout-index", "--all", "--prefix=" + temp + "/")
+            snapshot = Path(temp) / "snapshot"
+            snapshot.mkdir()
+            git(repo, "checkout-index", "--all", "--prefix=" + str(snapshot) + "/")
             snapshot.chmod(0o755)
+            for path in snapshot.rglob("*"):
+                mode = path.lstat().st_mode
+                if stat.S_ISDIR(mode):
+                    path.chmod(0o755)
+                elif stat.S_ISREG(mode):
+                    path.chmod(0o755 if mode & stat.S_IXUSR else 0o644)
             script = (
                 'cp -a /source/. /tmp/work && cd /tmp/work || exit 99; '
                 'export DATA_DIR=/tmp/data HOME=/tmp; '

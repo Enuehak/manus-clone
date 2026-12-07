@@ -1,7 +1,9 @@
 import asyncio
 import json
+import os
 from pathlib import Path
 import shutil
+from types import SimpleNamespace
 import sys
 
 import pytest
@@ -146,6 +148,35 @@ def test_guard_disallows_security_paths_and_existing_test_changes():
                  "backend/app/main.py", "backend/app/../app/config.py", "tests/test_existing.py"):
         assert not improve.allowed(path, new_test=True)
     assert improve.allowed("tests/test_self_fix_fixture.py", new_test=True)
+
+
+def test_check_snapshot_readable_under_service_umask(tmp_path, monkeypatch):
+    improve.git(tmp_path, "init")
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "fixture.py").write_text("pass\n")
+    (source / "run.sh").write_text("#!/bin/sh\n")
+    (source / "run.sh").chmod(0o755)
+    improve.git(tmp_path, "add", "--", str(source))
+    real_command = improve.command
+
+    def command(args, cwd, **kwargs):
+        if args[0] != "docker":
+            return real_command(args, cwd, **kwargs)
+        mount = args[args.index("--mount") + 1]
+        snapshot = Path(mount.split(",")[1].removeprefix("source="))
+        assert snapshot.parent.stat().st_mode & 0o777 == 0o700
+        assert (snapshot / "src").stat().st_mode & 0o777 == 0o755
+        assert (snapshot / "src/fixture.py").stat().st_mode & 0o777 == 0o644
+        assert (snapshot / "src/run.sh").stat().st_mode & 0o777 == 0o755
+        return SimpleNamespace(returncode=0, stdout=b'0 0 0\n-\n<testsuite><testcase name="ok"/></testsuite>')
+
+    monkeypatch.setattr(improve, "command", command)
+    old_umask = os.umask(0o077)
+    try:
+        assert improve.Checks("fixture").run(tmp_path, "tests/test_fixture.py").ok
+    finally:
+        os.umask(old_umask)
 
 
 @pytest.mark.parametrize("new_regression", [False, True])
