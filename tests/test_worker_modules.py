@@ -270,7 +270,7 @@ def test_shell_tasks(llm, tmp_path):
     slow = ar.run_shell_task("Start-Sleep 5" if win else "sleep 5", timeout_seconds=1)
     assert slow["status"] == "failed" and slow["error"] == "shell task timeout"
     boom = ar.run_shell_task("echo x", cwd=str(tmp_path / "missing"))
-    assert boom["status"] == "failed" and "FileNotFoundError" in boom["error"]
+    assert boom["status"] == "failed" and ("FileNotFoundError" in boom["error"] or "NotADirectoryError" in boom["error"])
 
 
 def test_shell_task_shell_selection(llm, tmp_path, monkeypatch):
