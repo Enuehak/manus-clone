@@ -48,6 +48,19 @@
 
 재측정에서 모델은 같은 미리보기 요청의 서버 실행에 `code_exec` 대신 `shell_exec`를 골랐고, `preview_port`로 동일한 iframe을 열었습니다. 위 표의 성공은 서버를 시작한 도구가 아니라 이번 미리보기와 응답 주소를 확인한 결과입니다. 스크린샷: [검색 성공](real-qa-follow-up-search.png) · [검색 실패 안내](real-qa-follow-up-search-error.png) · [없는 h1](real-qa-follow-up-browser.png) · [새 미리보기 주소](real-qa-follow-up-preview.png).
 
+### 리뷰 수정 후 재측정 — `4083f01`
+
+로컬 샌드박스의 새 DB에서 동일한 요청을 Playwright로 Vue 화면에 순서대로 제출했습니다. 모델 선택 이벤트는 모두 `ollama_chat/lfm3:1.7b`였습니다. 미리보기는 같은 DB에 같은 프롬프트를 새 세션으로 두 번 제출했으며, 별도 포트에서 mock E2E도 같은 VM에서 실행했습니다.
+
+| 요청 | 결과 | 전체 (초) | 첫 응답 (초) | raw JSON / 한국어 즉시 안내 | 실제 확인 |
+|---|---|---:|---:|---|---|
+| Python 공식 문서 검색 | 부분 성공 | 10.903 | 0.117 | 없음 / 표시 | Bing 8건에 공식 문서 `https://docs.python.org/`가 있었지만 최종 답변은 검색 결과 중 공식 홈페이지 `https://www.python.org/`만 인용했습니다. 계측기는 실제 검색 결과 링크와 일치해 성공으로 기록했습니다. |
+| 자연어 타임아웃 (`timeout=1`) | 성공 | 15.381 | 0.129 | 없음 / 표시 | 1.015초에 도구 타임아웃, 후속 호출에서 `QA-RECOVERED` 출력 |
+| 자연어 타임아웃 (`1초 안에`) | 성공 | 35.570 | 0.134 | 없음 / 표시 | 1.012초에 도구 타임아웃, 후속 호출에서 `QA-RECOVERED` 출력 |
+| 브라우저 `h1` 추출 | 예상한 실패 처리 성공 | 11.649 | 0.128 | 없음 / 표시 | 1회 추출에서 1,078ms 만에 요소가 없다고 보고, 본문을 제목으로 대체하지 않음 |
+| 미리보기 첫 요청 | 실패 | 22.165 | 0.128 | 없음 / 표시 | 모델이 인자 없는 `shell_exec`를 호출해 서버를 시작하지 않았습니다. 이번 주소와 수명 안내는 표시됐지만 iframe 요청은 HTTP 502, 작업 종료 후 같은 주소는 HTTP 404였습니다. |
+| 같은 미리보기 재요청 | 실패 | 19.227 | 0.114 | 없음 / 표시 | 모델이 인자 없는 `shell_exec`만 호출하고 `preview_port`를 생략했습니다. 이전 주소와 `[expired preview]`는 없었지만 새 주소와 iframe도 없었습니다. |
+
 ## 버그 및 회귀 테스트
 
 1. **중지했는데 목록에서는 실행 중** — WS `stop_session`은 태스크를 취소하고 완료 이벤트를 냈지만 `GET /api/v1/sessions`가 읽는 DB 상태는 변경하지 않았습니다. 기존 완료 상태를 저장하고 이미 끝난 태스크에는 종료 이벤트를 다시 내지 않습니다. `tests/test_hardening_coverage.py::test_ws_stop_session_cancels_the_runner_and_leaves`, `::test_ws_stop_session_keeps_the_status_of_an_already_finished_runner`.
@@ -57,13 +70,13 @@
 
 프런트 템플릿·스타일 변경은 없습니다. 동일 Playwright 실행에서 1440×900 / DPR 1 / `color_scheme=dark` / `locale=ko-KR`로 [라이브 공개 홈](real-qa-live-home-ko-dark.png)과 [클론 홈](real-qa-clone-home-ko-dark.png)을 촬영했습니다. `qa/tools/compare.py`: **PM 1.96%, SSIM 0.2056** (마스크 4,388px). 라이브는 로그아웃 공개 랜딩이고 클론은 로그인 후 앱에 해당하는 화면입니다. 라이브 `/app`은 `/login`으로 이동해 «로그인 또는 회원가입»을 표시했습니다. 로그인 후 동일 화면의 SSIM은 **미측정**입니다. 라이브 공유 URL은 한국어 재생 완료 배너만 표시했고, 대화/단계/컴퓨터 화면을 불러오지 않아 해당 쌍의 PM/SSIM도 **미측정**입니다. 로그인·챌린지는 우회하지 않았습니다.
 
-## 검증 명령
+## 검증 명령 (`4083f01`)
 
 | 명령 | 출력 |
 |---|---|
-| `python -m pytest tests -q` | `409 passed, 1 skipped, 4 warnings in 49.79s` |
-| `cd frontend && npx vite build` | `✓ 60 modules transformed.` / `✓ built in 927ms` |
-| `NO_PROXY='*' bash -o pipefail qa/run_all.sh` | `SUMMARY: 20 passed, 0 failed of 20` (mock 모델·검색 fixture를 사용하는 별도 E2E) |
+| `python -m pytest tests -q` | `412 passed, 2 skipped, 4 warnings in 51.87s` (동일 HEAD의 리뷰 수정 검증 결과) |
+| `cd frontend && npx vite build` | `✓ 60 modules transformed.` / `✓ built in 857ms` |
+| `NO_PROXY='*' bash -o pipefail qa/run_all.sh --shots <별도 경로>` | `SUMMARY: 20 passed, 0 failed of 20` (mock 모델·검색 fixture를 사용하는 별도 E2E) |
 
 ## 재현
 
