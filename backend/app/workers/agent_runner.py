@@ -100,7 +100,30 @@ async def run_agent_task(task: str, *, model: str | None = None, model_kw: dict 
             pass
 
 
-def run_shell_task(command: str, *, timeout_seconds: int = 900, cwd: str = "") -> dict:
+def _shell_argv(command: str, shell: str = "") -> list[str] | None:
+    """argv for a shell job, or None for the platform default (`sh -c`; cmd.exe on Windows).
+
+    Windows runners default to PowerShell 7: cmd.exe treats `;` as text, so `a; b` ran only `a` there
+    (seen on a real windows-latest run). shell="cmd" keeps cmd.exe; "bash"/"pwsh" pick that shell anywhere.
+    """
+    import shutil
+    want = (shell or "").lower()
+    if want in ("", "auto"):
+        want = "pwsh" if os.name == "nt" else "sh"
+    if want in ("pwsh", "powershell"):
+        exe = shutil.which("pwsh") or (shutil.which("powershell") if os.name == "nt" else None)
+        if exe:
+            # native exit codes are not propagated by -Command on their own
+            script = command + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE }"
+            return [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]
+    elif want == "bash":
+        exe = shutil.which("bash")
+        if exe:
+            return [exe, "-c", command]
+    return None
+
+
+def run_shell_task(command: str, *, timeout_seconds: int = 900, cwd: str = "", shell: str = "") -> dict:
     """Deterministic worker mode: run a command in a scratch dir and capture its tail.
 
     A scratch dir this function made is removed again in the finally block (the path is not part of the
@@ -113,8 +136,9 @@ def run_shell_task(command: str, *, timeout_seconds: int = 900, cwd: str = "") -
     own_dir = not cwd
     workdir = cwd or tempfile.mkdtemp(prefix="mc-worker-")
     try:
-        p = subprocess.run(command, shell=True, cwd=workdir, capture_output=True, text=True,
-                           timeout=max(1, int(timeout_seconds)))
+        argv = _shell_argv(command, shell)
+        p = subprocess.run(argv or command, shell=argv is None, cwd=workdir, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=max(1, int(timeout_seconds)))
         out = (p.stdout or "")[-20000:]
         err = (p.stderr or "")[-4000:]
         return {"status": "completed" if p.returncode == 0 else "failed", "exit_code": p.returncode,
@@ -136,7 +160,11 @@ async def run_payload(payload: dict) -> dict[str, Any]:
     mode = str(payload.get("mode") or "agent").lower()
     timeout = int(payload.get("timeout_seconds") or 900)
     if mode == "shell":
-        return run_shell_task(str(payload.get("command") or payload.get("task") or ""), timeout_seconds=timeout)
+        # workdir="repo": run inside the checkout the worker was started from (CI jobs such as pytest)
+        cwd = (os.environ.get("MC_WORKER_REPO") or os.environ.get("GITHUB_WORKSPACE") or os.getcwd()) \
+            if str(payload.get("workdir") or "") == "repo" else ""
+        return run_shell_task(str(payload.get("command") or payload.get("task") or ""), timeout_seconds=timeout,
+                              cwd=cwd, shell=str(payload.get("shell") or ""))
     if mode != "agent":
         return {"status": "failed", "error": f"unknown mode {mode!r}"}
     model = str(payload.get("model") or "") or None

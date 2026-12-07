@@ -272,6 +272,34 @@ def test_shell_tasks(llm, tmp_path):
     assert boom["status"] == "failed" and "FileNotFoundError" in boom["error"]
 
 
+def test_shell_task_shell_selection(llm, tmp_path, monkeypatch):
+    import shutil
+    assert ar._shell_argv("echo a") is None                      # posix default: sh -c
+    assert ar._shell_argv("echo a", "cmd") is None
+    assert ar._shell_argv("echo a", "bash")[1:] == ["-c", "echo a"]
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+    assert ar._shell_argv("echo a", "pwsh") is None and ar._shell_argv("echo a", "bash") is None
+    # Windows default is PowerShell so `a; b` runs both commands (cmd.exe echoes the `;` as text)
+    monkeypatch.setattr(ar.os, "name", "nt")
+    monkeypatch.setattr(shutil, "which", lambda n: "C:/pwsh.exe" if n == "pwsh" else None)
+    argv = ar._shell_argv("echo a; python -V")
+    assert argv[0] == "C:/pwsh.exe" and argv[-2] == "-Command"
+    assert argv[-1].startswith("echo a; python -V") and "exit $LASTEXITCODE" in argv[-1]
+    monkeypatch.setattr(shutil, "which", lambda n: "C:/powershell.exe" if n == "powershell" else None)
+    assert ar._shell_argv("echo a")[0] == "C:/powershell.exe"
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+    assert ar._shell_argv("echo a") is None                      # no PowerShell at all: cmd.exe
+
+
+def test_shell_job_workdir_repo_and_shell_field(llm, tmp_path, monkeypatch):
+    monkeypatch.setenv("MC_WORKER_REPO", str(tmp_path))
+    (tmp_path / "marker.txt").write_text("in-repo\n")
+    out = run(ar.run_payload({"mode": "shell", "command": "cat marker.txt; echo two", "workdir": "repo",
+                              "shell": "bash"}))
+    assert out["status"] == "completed" and out["result"].split() == ["in-repo", "two"], out
+    assert (tmp_path / "marker.txt").exists()                    # the checkout is never removed
+
+
 def test_shell_task_cleans_its_own_scratch_dir(llm, tmp_path):
     tmp = tempfile.gettempdir()
     before = {d for d in os.listdir(tmp) if d.startswith("mc-worker-")}

@@ -1,0 +1,73 @@
+name: worker-fanout
+
+# Parallel fan-out of worker jobs: one matrix leg per payload, each on its own runner.
+#   inputs.fanout_id  id for this batch (run-name worker-fanout-<id>)
+#   inputs.jobs       JSON array of payloads, each {"job_id","mode","command",...,"runner_os"?}; no credentials
+# Every leg uploads worker-result-<job_id>/result.json, the same contract as worker-dispatch.yml.
+run-name: "worker-fanout-${{ inputs.fanout_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      fanout_id:
+        description: "batch id"
+        required: true
+        type: string
+      jobs:
+        description: "JSON array of job payloads"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    name: ${{ matrix.job.job_id }}
+    runs-on: ${{ matrix.job.runner_os || 'windows-latest' }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install worker dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run worker job
+        continue-on-error: true
+        env:
+          PYTHONPATH: backend
+          DATA_DIR: ${{ runner.temp }}/data
+          SANDBOX_MODE: local
+          SCHEDULER_ENABLED: "0"
+          MC_WORKER_PAYLOAD: ${{ toJSON(matrix.job) }}
+          MC_WORKER_NAME: gha-${{ github.run_id }}-${{ strategy.job-index }}
+          MC_WORKER_REPO: ${{ github.workspace }}
+        run: python -m app.workers.entrypoint --env --result-out result.json
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-result-${{ matrix.job.job_id }}
+          path: result.json
+          if-no-files-found: error
+          retention-days: 1
