@@ -18,6 +18,8 @@ import ThinkingLine from '../components/thinking/ThinkingLine.vue'
 import ThinkingPicker from '../components/thinking/ThinkingPicker.vue'
 import '../components/thinking/animations.css'
 import { t } from '../lib/i18n.js'
+import { taskComposer as tc, pickFiles, takeFiles, uploading, dropHandlers } from '../stores/composer.js'
+import AttachTray from '../components/composer/AttachTray.vue'
 
 const wide = typeof window === 'undefined' ? true : window.innerWidth > 900
 const showComputer = ref(wide)
@@ -118,7 +120,13 @@ async function share() {
   }
 }
 const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
-const submit = () => { const t = draft.value.trim(); if (!t) return; draft.value = ''; sendMessage(t) }
+// attachments here are uploaded into this task (session_id) and staged into its computer when sent
+const sendBusy = computed(() => uploading(tc))
+const canSend = computed(() => !!draft.value.trim() && !sendBusy.value)
+const submit = () => { const t = draft.value.trim(); if (!t || sendBusy.value) return; draft.value = ''; sendMessage(t, takeFiles(tc)) }
+const attach = () => pickFiles(tc, s.value?.id)
+const drop = dropHandlers(tc, () => s.value?.id)
+watch(() => s.value?.id, () => { tc.files.splice(0) })
 watch(() => s.value?.id, () => { selectedTool.value = null; openFile.value = null; pickedFiles.value = false })
 const filesList = computed(() => {
   const last = [...(s.value?.events || [])].reverse().find(e => e.event === 'message' && e.data?.role === 'assistant' && e.data?.attachments?.length)
@@ -159,13 +167,17 @@ const filesList = computed(() => {
             <PlanSteps v-if="planSteps.length" class="planner" :steps="planSteps" :default-open="false"
               title="Task progress" :current="currentStep?.description || ''"
               :elapsed="elapsed" :running="running" />
+            <AttachTray v-if="s.conn !== 'missing'" class="tray" :state="tc" />
             <p v-if="s.conn === 'missing'" class="inp" role="alert">{{ t('This task has been deleted.') }}</p>
-            <form v-else class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
+            <form v-else class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit"
+              @dragover="drop.dragover" @drop="drop.drop" @paste="drop.paste">
               <ThinkingPicker :tiers="tiers" :provider="tierProvider" />
+              <button type="button" class="att" aria-label="Add attachment" title="Add attachment" data-test="task-attach" @click="attach">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg></button>
               <input v-model="draft" :placeholder="t(running ? 'Send a message to steer the task' : 'Send message')" aria-label="Message" />
               <button v-if="running || s.takeover" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
                 <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>
-              <button v-else type="submit" class="send" :class="{ on: draft.trim() }" :disabled="!draft.trim()" aria-label="Send">
+              <button v-else type="submit" class="send" :class="{ on: canSend }" :disabled="!canSend" aria-label="Send">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
             </form>
           </div>
@@ -238,6 +250,9 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .inp{position:relative;display:flex;align-items:center;gap:8px;height:56px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:9px 12px 9px 16px;box-shadow:0 8px 16px rgba(0,0,0,.02)}
 .inp input{flex:1;border:0;outline:0;font:inherit;font-size:16px;line-height:24px;background:transparent;min-width:0;color:var(--text);padding:0}
 .inp input::placeholder{color:var(--text-disable)}
+.att{width:32px;height:32px;flex:none;border-radius:50%;border:1px solid var(--a06);background:var(--surface);color:var(--icon-2);display:inline-flex;align-items:center;justify-content:center;padding:0}
+.att:hover{background:var(--a03)}
+.tray{background:var(--surface);border:1px solid var(--border);border-bottom:0;border-radius:12px 12px 0 0;padding-bottom:8px;margin-bottom:-6px}
 .send,.stop{width:32px;height:32px;border-radius:9999px;border:0;color:#fff;flex:none;display:inline-flex;align-items:center;justify-content:center}
 .send{background:var(--fill-tsp);color:var(--text-4);cursor:default}
 .send.on{background:var(--btn-black);color:var(--on-black);cursor:pointer}

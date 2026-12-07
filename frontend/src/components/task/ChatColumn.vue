@@ -10,6 +10,7 @@ import { toolChip } from '../../lib/toolLabel.js'
 import { md } from '../../lib/markdown.js'
 import { isKo, t } from '../../lib/i18n.js'
 import '../thinking/animations.css'
+import { retryFrom } from '../../stores/session.js'
 
 // events: [{event,type,data,ts}] from store.current.events (backend field names, see stores/session.js)
 // steps: store.current.plan; stepItems: {step_id:[{id,type:'text'|'tool',text?}]}; tools: {tool_call_id: merged tool data}
@@ -205,7 +206,8 @@ defineExpose({ scroller })
               <div class="md" v-html="html(b.text)" />
               <div v-if="b.attachments.length" class="atts">
                 <button v-for="(a, i) in b.attachments" :key="i" class="att" @click="emit('open-file', a)">
-                  <span class="att__icon">📄</span>
+                  <img v-if="a.type === 'image' && a.asset" class="att__thumb" :src="a.asset" alt="" />
+                  <span v-else class="att__icon" aria-hidden="true"><svg width="18" height="20" viewBox="0 0 18 20" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/></svg></span>
                   <span class="att__meta"><span class="att__name">{{ a.filename }}</span><span class="att__size">{{ fmtSize(a.bytes) }}</span></span>
                 </button>
               </div>
@@ -337,7 +339,7 @@ defineExpose({ scroller })
             <div v-else class="mfoot">
               <button class="mib" :aria-label="t('Copy message')" @click="copyText(b.text, b.key)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path v-if="copied === b.key" d="m5 12 4 4L19 6"/><template v-else><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></template></svg></button>
               <button v-if="readonly" class="mib mib--branch" aria-label="Start a new task" aria-disabled="true" data-test="msg-branch"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg><span class="mib__tip" role="tooltip">{{ t('Only the task owner can branch from here') }}</span></button>
-              <button v-if="!readonly" class="mib" aria-label="Retry"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
+              <button v-if="!readonly" class="mib" aria-label="Retry" data-test="msg-retry" @click="retryFrom(b.key)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
             </div>
           </div>
 
@@ -357,6 +359,14 @@ defineExpose({ scroller })
 </template>
 
 <style scoped>
+.att__thumb{width:32px;height:32px;border-radius:6px;object-fit:cover;flex:none}
+.bubble--user .atts{display:flex;flex-wrap:wrap;gap:8px}
+.att{display:flex;align-items:center;gap:8px;max-width:260px;padding:6px 10px 6px 6px;border:1px solid var(--a08);border-radius:10px;background:var(--surface);font:inherit;text-align:left;color:var(--text);cursor:pointer}
+.att:hover{background:var(--a03)}
+.att__icon{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center}
+.att__meta{display:flex;flex-direction:column;min-width:0}
+.att__name{font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att__size{font-size:12px;line-height:16px;color:var(--text-3)}
 .activity{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text-2);font-size:14px}
 .activity button{justify-self:start;padding:5px 10px;border:1px solid var(--border);border-radius:8px;color:inherit}
 /* Live-measured (share page, 1440x900): column 752 wide centred (672 with the computer panel open),

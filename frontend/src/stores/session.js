@@ -15,6 +15,8 @@ import { prefs } from './prefs.js'
 import { maskSecrets } from '../lib/secretMask.js'
 import { api, taskUrl } from './workspace.js'
 import { go, route } from '../router.js'
+import { disabledTools } from './composer.js'
+import { onAssistantMessage } from '../lib/speech.js'
 const newState=(id,title='New task')=>({id,title,status:'pending',events:[],plan:[],tools:{},stepItems:{},thinking:'',
   subagents:{},model:null,modelId:null,tiers:null,takeover:false,takeoverReason:null,
   startedAt:null,endedAt:null,conn:'idle',seen:new Set(),addressed:new Set(),demo:false})
@@ -107,30 +109,42 @@ export function openTask(id){
     }
     apply(s,e,d)
     if(store.current!==s)return
+    if(e==='message'&&d.role==='assistant')onAssistantMessage(d)
     const row=store.tasks.find(t=>t.id===id)
     if(row&&e==='title'){row.title=s.title;row.manual_title=s.manualTitle}
-    if(row&&['status_update','wait','error'].includes(e))row.status=s.status
+    if(row&&['status_update','wait','error'].includes(e)){if(row.status!==s.status)row.updated=Date.now()/1000;row.status=s.status}
   }
   client=s.demo?demo(on):connect(id,on,st=>{
     s.conn=st
     if(st==='missing')s.events=s.events.filter(e=>!e.local)
   })
 }
-function localEcho(text){store.current.events.push({event:'message',type:'message',local:true,data:{role:'user',content:text},ts:Date.now()})}
+function localEcho(text,files=[]){store.current.events.push({event:'message',type:'message',local:true,data:{role:'user',content:text,...(files.length?{attachments:files}:{})},ts:Date.now()})}
+// composer extras sent with every chat frame: the uploads (ids) and the connector switches
+const extras=files=>({attachments:files.map(f=>({id:f.id})),disabled_tools:disabledTools()})
 // after a key is registered the session has its own model_id (API_CONTRACT §"chat API keys"); send it back
 const modelArg=()=>store.current?.modelId||null
 const shortTitle=text=>Array.from(text).slice(0,60).join('')
-export function startTask(text, existingId){
+export function startTask(text, existingId, files=[]){
   const id=existingId||(crypto.randomUUID?.()||String(Date.now()))
   const shown=maskSecrets(text)
   openTask(id);store.current.title=shortTitle(shown);store.current.status='running';store.current.startedAt=Date.now()
-  localEcho(shown);client?.chat(text, [], prefs.thinking, null) // queued until the server answers `joined`
+  localEcho(shown,files);client?.chat(text, extras(files), prefs.thinking, null) // queued until the server answers `joined`
   return id
 }
-export async function startProjectTask(text, project){
+export async function startProjectTask(text, project, files=[]){
   const task=await api('sessions','POST',{title:shortTitle(maskSecrets(text)),project_id:project.id})
-  go(taskUrl(startTask(text,task.id)))
+  go(taskUrl(startTask(text,task.id,files)))
 }
-export const sendMessage=t=>{if(!store.current||store.current.conn==='missing')return;localEcho(maskSecrets(t));client?.chat(t, [], prefs.thinking, modelArg())}
+export const sendMessage=(t,files=[])=>{if(!store.current||store.current.conn==='missing')return;localEcho(maskSecrets(t),files);client?.chat(t, extras(files), prefs.thinking, modelArg())}
+// "Retry" under an answer: the user message it answered is sent again (attachments included)
+export function retryFrom(key){
+  const ev=store.current?.events||[]
+  const at=ev.findIndex(e=>String(e.data?.event_id||e.ts)===String(key))
+  const user=[...ev.slice(0,at<0?ev.length:at)].reverse().find(e=>e.event==='message'&&e.data?.role==='user'&&!e.local)
+  if(!user)return false
+  sendMessage(user.data.content||'',(user.data.attachments||[]).filter(a=>a.id))
+  return true
+}
 export const stopTask=()=>client?.stop()
 export function addModel(m){store.models.push(m);localStorage.setItem('models',JSON.stringify(store.models))}

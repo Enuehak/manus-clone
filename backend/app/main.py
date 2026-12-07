@@ -403,9 +403,34 @@ def search_tasks(q: str = Query(default="", max_length=200)):
     return get_db().search_sessions(q.strip()) if q.strip() else []
 
 
+def _artifact_kind(row: dict) -> str:
+    """slides | doc | website | video | image | file, for the Websites / Slides / Video views."""
+    mime = (row.get("mime") or "").split(";")[0].strip().lower()
+    if mime.startswith("video/"):
+        return "video"
+    if mime.startswith("image/"):
+        return "image"
+    if mime != "text/html":
+        return "file"
+    try:
+        path = get_db().get_file(row["id"])["path"]
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            head = f.read(65536)
+    except Exception:
+        return "website"
+    if '<section class="slide' in head:
+        return "slides"
+    if '<article class="page">' in head:
+        return "doc"
+    return "website"
+
+
 @app.get("/api/v1/library")
 def library_files():
-    return get_db().library_files()
+    rows = get_db().library_files()
+    for r in rows:
+        r["artifact_kind"] = _artifact_kind(r)
+    return rows
 
 
 class FileFavorite(BaseModel):

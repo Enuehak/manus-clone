@@ -6,7 +6,16 @@
 // Drawer 300px (#1f1f1f); model menu x=48..390 from y=43. Name and logo follow the reference; the tip artwork is our own.
 // The model menu lists what really answers at each depth (GET /api/models + the tier placement), with the maker's mark.
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import { startTask } from '../stores/session.js'
+import { startTask, startProjectTask } from '../stores/session.js'
+import { homeComposer as hc, pickFiles, takeFiles, uploading, dropHandlers } from '../stores/composer.js'
+import { speech, listen, toggleVoice } from '../lib/speech.js'
+import AttachTray from '../components/composer/AttachTray.vue'
+import ProjectMenu from '../components/composer/ProjectMenu.vue'
+import ConnectorsMenu from '../components/composer/ConnectorsMenu.vue'
+import CloudMenu from '../components/composer/CloudMenu.vue'
+import NotificationsMenu from '../components/composer/NotificationsMenu.vue'
+import UseAnywhereMenu from '../components/composer/UseAnywhereMenu.vue'
+import { unread } from '../stores/notify.js'
 import { prefs, THINKING } from '../stores/prefs.js'
 import { runModel, ownKeys, askForKey, tierState, providerName } from '../stores/tiers.js'
 import ProviderIcon from '../components/models/ProviderIcon.vue'
@@ -20,7 +29,20 @@ import logoSvg from '../assets/manus-logo.svg?raw'
 import wordSvg from '../assets/manus-word.svg?raw'
 const text = homeDraft
 const box = ref(null)
-const submit = () => { const v = text.value.trim(); if (!v) return; text.value = ''; go('/task/' + startTask(v)) }
+const busy = computed(() => uploading(hc))
+const canSend = computed(() => !!text.value.trim() && !busy.value)
+function send(v) {
+  if (!v || busy.value) return
+  const files = takeFiles(hc), project = hc.project
+  text.value = ''
+  if (project) startProjectTask(v, project, files); else go('/task/' + startTask(v, undefined, files))
+}
+const submit = () => send(text.value.trim())
+const pop = ref(''), anchors = {}
+const togglePop = (k, e) => { anchors[k] = e.currentTarget; pop.value = pop.value === k ? '' : k }
+const drop = dropHandlers(hc)
+const dictate = () => listen(text, { mode: 'dictate' })
+const voice = () => toggleVoice(text, send)
 const onKey = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }
 const fill = p => { text.value = t(p); more.value = false; box.value?.focus() }
 const drawer = ref(false)
@@ -174,33 +196,34 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
 
     <h1>{{ t('What can I do for you?') }}</h1>
 
-    <form class="composer" data-test="composer" @submit.prevent="submit">
-      <div class="card">
+    <form class="composer" data-test="composer" @submit.prevent="submit" @dragover="drop.dragover" @drop="drop.drop" @paste="drop.paste">
+      <div class="card" :class="{ files: hc.files.length }">
+        <AttachTray :state="hc" />
         <textarea ref="box" v-model="text" rows="2" :placeholder="t('Assign a task or type / for more')" @keydown="onKey"></textarea>
         <div class="row">
-          <button type="button" class="circ" :aria-label="t('Add attachment')">
+          <button type="button" class="circ" :aria-label="t('Add attachment')" data-test="attach-btn" @click="pickFiles(hc)">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
           </button>
-          <button type="button" class="circ" :aria-label="t('Connectors')">
+          <button type="button" class="circ" :aria-label="t('Connectors')" data-test="connectors-btn" @click="togglePop('conn', $event)">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.2 5V9.3a2.6 2.6 0 0 0 5.2 0V3a2.3 2.3 0 0 1 4.6 0V8"/><path d="M0.9 1.9h4.6v1.9a2.3 1.6 0 0 1-4.6 0z M10.4 7.8h4.8v1.6a2.4 1.6 0 0 1-4.8 0z" fill="currentColor" stroke="none"/><path d="M2.2 0.3v1.8 M4.6 0.3v1.8 M11.6 11v2.1 M14 11v2.1" stroke-width="0.9" stroke-linecap="butt"/></svg>
           </button>
           <span class="grow"></span>
-          <button type="button" class="ib" :aria-label="t('Voice chat')">
+          <button type="button" class="ib" :class="{ live: speech.voice }" :aria-label="t('Voice chat')" :aria-pressed="speech.voice" data-test="voice-btn" @click="voice">
             <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 14.4l.9-2.8A6.56 6.56 0 1 1 7.4 13.6z"/><path d="M8.2 6.1v3.4 M10.5 4.3v6.7 M13.5 6.9v1.9"/></svg>
           </button>
-          <button type="button" class="ib" :aria-label="t('Microphone')">
+          <button type="button" class="ib" :class="{ live: speech.listening && speech.mode === 'dictate' }" :aria-label="t('Microphone')" :aria-pressed="speech.listening && speech.mode === 'dictate'" data-test="mic-btn" @click="dictate">
             <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="7.3" y="1.6" width="3.8" height="8.7" rx="1.9"/><path d="M4.4 6.5v1.5a4.5 4.5 0 0 0 9 0v-1.5 M8.9 12.5v1.9"/></svg>
           </button>
-          <button type="submit" class="send" :class="{ on: text.trim() }" :disabled="!text.trim()" :aria-label="t('Send')">
+          <button type="submit" class="send" :class="{ on: canSend }" :disabled="!canSend" :aria-label="t('Send')">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.200M4 7.200l4-4 4 4"/></svg>
           </button>
         </div>
       </div>
       <div class="tray">
-        <button type="button" class="hi">
+        <button type="button" class="hi" data-test="cloud-btn" @click="togglePop('cloud', $event)">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.500a3 3 0 0 1-.4-5.970 4 4 0 0 1 7.7.970 2.5 2.5 0 0 1-.3 5z"/></svg>{{ t('Cloud') }}</button>
-        <button type="button" class="hi">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.500h11v7h-11z M3.5 6.500l1-3h7l1 3 M6 9.500h4"/></svg>{{ t('Choose project') }}</button>
+        <button type="button" class="hi" data-test="project-btn" @click="togglePop('project', $event)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.500h11v7h-11z M3.5 6.500l1-3h7l1 3 M6 9.500h4"/></svg>{{ hc.project ? hc.project.name : t('Choose project') }}</button>
       </div>
     </form>
 
@@ -252,14 +275,24 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
         <div class="acct">
           <a class="me" href="#/settings/models" @click.prevent="openPanel('settings')"><i>Me</i><span>{{ t('Settings') }}</span></a>
           <span class="grow"></span>
-          <button class="di" :aria-label="t('Use anywhere')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.cast"/></svg></button>
-          <button class="di" :aria-label="t('Notifications')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.bell"/></svg></button>
+          <button class="di" :aria-label="t('Use anywhere')" @click="togglePop('anywhere', $event)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.cast"/></svg></button>
+          <button class="di" :class="{ unread }" :aria-label="t('Notifications')" @click="togglePop('bell', $event)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.bell"/></svg></button>
         </div>
       </aside>
     </Transition>
+    <CloudMenu :anchor="anchors.cloud" :open="pop === 'cloud'" @close="pop = ''" />
+    <ProjectMenu :anchor="anchors.project" :open="pop === 'project'" :state="hc" @close="pop = ''" />
+    <ConnectorsMenu :anchor="anchors.conn" :open="pop === 'conn'" @close="pop = ''" />
+    <NotificationsMenu :anchor="anchors.bell" :open="pop === 'bell'" @close="pop = ''" />
+    <UseAnywhereMenu :anchor="anchors.anywhere" :open="pop === 'anywhere'" @close="pop = ''" />
+    <p v-if="speech.error" class="speech-err" role="alert" data-test="speech-error">{{ t(speech.error) }}</p>
   </section>
 </template>
 <style scoped>
+.ib.live{color:var(--accent,#0081f2)}
+.di.unread{position:relative}
+.di.unread::after{content:"";position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:#f25a5a}
+.speech-err{position:fixed;left:16px;right:16px;bottom:16px;margin:0;padding:8px 12px;border-radius:10px;background:#333;color:#fff;font-size:13px;z-index:210}
 .mh{--bg:#f8f8f7;--fg:#1a1a1a;--fg2:#4d4d4d;--fg3:#858481;--ph:#a6a6a6;--line:rgba(0,0,0,.1);--card:#fff;--tray:#f0f0ef;--tip:#efefee;--menu:#fff;
   --drawer:#f3f3f2;--send:rgba(55,53,47,.08);--blue:#0081f2;--dot:#d4d4d4;--dot-on:#8a8a8a;--shade:rgba(0,0,0,.35);--hover:rgba(0,0,0,.05);
   position:relative;height:100%;overflow-x:hidden;overflow-y:auto;background:var(--bg);color:var(--fg);font-family:var(--font-ui)}
@@ -294,6 +327,8 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .card{height:120px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:0 0 11px}
 .card textarea{flex:1;min-height:0;border:0;outline:0;resize:none;background:none;font:inherit;font-size:16px;line-height:24px;color:var(--fg);padding:15px 12px 0 16px}
 .card textarea::placeholder{color:var(--ph)}
+.card.files{height:auto}
+.card.files textarea{flex:none;height:64px}
 /* Off Apple systems the Hangul fallback sets wider than Apple SD Gothic Neo at these sizes; iOS keeps the plain sizes. */
 @supports not (-webkit-touch-callout:none){
   h1{font-size:28px;letter-spacing:-.18px}
