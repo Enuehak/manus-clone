@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import tempfile
+import time
+import uuid
+from xml.etree import ElementTree
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field, SecretStr, ValidationError
+
+from .. import crypto
+from ..config import settings
+from ..db import get_db
+from ..llm import get_llm
+from ..personal import read_setting, write_setting
+from ..workers.security import redact_text
+
+router = APIRouter(prefix="/api/v1/settings/self-improve")
+MAX_FILES = 5
+MAX_LINES = 200
+DAILY_LIMIT = 2
+FAILURE_LIMIT = 3
+INTERVAL = 3600
+DENIED = re.compile(r"secret|security|auth|credential|crypto|keychat|api.?key|\bkeys?\b|token|password|worker|sandbox|self.improv|^\.", re.I)
+SKIP = re.compile(r"\b(?:skip\w*|xfail|filterwarnings|pytest_collection_modifyitems|pytest_ignore_collect)\b")
+REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+BRANCH = re.compile(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_.-]+)*")
+
+
+class Reject(Exception):
+    pass
+
+
+class GitHubKey(BaseModel):
+    token: SecretStr = Field(max_length=300)
+
+
+def enabled(name="SELF_IMPROVE_ENABLED"):
+    return os.environ.get(name) == "1"
+
+
+@router.get("")
+def history():
+    return {"enabled": enabled(), "automerge": enabled("SELF_IMPROVE_AUTOMERGE"),
+            "github_configured": bool(read_setting("self_improve_github")),
+            "attempts": [dict(r) for r in get_db().x("SELECT * FROM improvement_attempts ORDER BY started DESC LIMIT 100")]}
+
+
+@router.put("/github-key")
+async def save_key(request: Request):
+    if not settings.app_token:
+        raise HTTPException(403, "Configure APP_TOKEN before registering a GitHub credential")
+    try:
+        body = GitHubKey.model_validate(await request.json())
+    except (ValueError, ValidationError):
+        raise HTTPException(400, "Invalid GitHub credential") from None
+    token = body.token.get_secret_value().strip()
+    write_setting("self_improve_github", crypto.enc(token) if token else b"")
+    return {"configured": bool(token)}
+
+
+def github_token():
+    value = read_setting("self_improve_github")
+    return crypto.dec(value) if value else ""
+
+
+def command(args, cwd, *, timeout=120, extra_env=None):
+    env = {k: os.environ[k] for k in ("PATH",) if k in os.environ}
+    env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                "GIT_TERMINAL_PROMPT": "0", **(extra_env or {})})
+    return subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=timeout, check=False)
+
+
+def git(cwd, *args, extra_env=None):
+    result = command(["git", "-c", "core.hooksPath=/dev/null", *args], cwd, extra_env=extra_env)
+    if result.returncode:
+        raise Reject("git_failed")
+    return result.stdout
+
+
+def allowed(relative, *, new_test=False):
+    if not isinstance(relative, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,220}", relative):
+        return False
+    path = PurePosixPath(relative)
+    if path.as_posix() != relative or path.is_absolute() or any(DENIED.search(p) or p == ".." for p in path.parts):
+        return False
+    if relative.startswith("tests/"):
+        return new_test and path.parent == PurePosixPath("tests") and path.name.startswith("test_self_fix_") and path.suffix == ".py"
+    if relative in {"backend/app/main.py", "backend/app/config.py", "backend/app/db.py", "backend/app/personal.py",
+                    "backend/app/agent/tools.py", "frontend/src/main.js"}:
+        return False
+    return (relative.startswith("backend/app/") and path.suffix == ".py"
+            or relative.startswith("frontend/src/") and path.suffix in {".vue", ".js", ".css"})
+
+
+class Editor:
+    def __init__(self, model):
+        self.model = model
+
+    async def edit(self, repo, target, *, reproduce=False):
+        paths = git(repo, "ls-files", "-z").decode().split("\0")
+        readable = [p for p in paths if allowed(p) and (repo / p).is_file() and not (repo / p).is_symlink()]
+        messages = [{"role": "system", "content": (
+            "You are the app maintenance agent. Return JSON only. Read relevant files first with "
+            '{"read":["path"]}, or propose edits as {"files":{"path":"full replacement text"}}. '
+            "Only address ordinary functional defects. Do not reproduce vulnerabilities, make network requests, "
+            "edit security code, or disable tests. "
+            + ("Write only one new tests/test_self_fix_*.py pytest regression test that asserts the expected behavior."
+               if reproduce else "Make a narrow functional fix; do not edit tests."))},
+            {"role": "user", "content": json.dumps({"target": target, "files": readable[:350]})}]
+        for _ in range(5):
+            answer = await self.model.json(messages)
+            if not isinstance(answer, dict):
+                break
+            if isinstance(answer.get("files"), dict):
+                return answer["files"]
+            reads = answer.get("read")
+            if not isinstance(reads, list):
+                break
+            sources = {}
+            for p in reads[:5]:
+                if isinstance(p, str) and p in readable:
+                    with (repo / p).open(encoding="utf-8") as f:
+                        sources[p] = redact_text(f.read(12000))
+            messages += [{"role": "assistant", "content": json.dumps(answer)},
+                         {"role": "user", "content": json.dumps(sources)}]
+        raise Reject("no_candidate")
+
+
+def apply_edits(repo, edits, *, reproduce=False):
+    if not 0 < len(edits) <= (1 if reproduce else MAX_FILES):
+        raise Reject("change_limit")
+    for relative, content in edits.items():
+        if not allowed(relative, new_test=reproduce) or (reproduce and not relative.startswith("tests/")):
+            raise Reject("protected_path")
+        path = repo / relative
+        if path.resolve() != path or not path.parent.is_dir() or (path.exists() if reproduce else not path.is_file()):
+            raise Reject("protected_path")
+        if (not isinstance(content, str) or len(content) > 100000 or "\0" in content
+                or redact_text(content) != content):
+            raise Reject("unsafe_content")
+        if reproduce and SKIP.search(content):
+            raise Reject("test_suppression")
+        path.write_text(content, encoding="utf-8")
+    git(repo, "add", "--", *edits)
+    stats = git(repo, "diff", "--cached", "--numstat").decode().splitlines()
+    lines = 0
+    for row in stats:
+        added, removed, path = row.split("\t", 2)
+        if added == "-" or removed == "-" or not allowed(path, new_test=True):
+            raise Reject("protected_path")
+        lines += int(added) + int(removed)
+    diff = git(repo, "diff", "--cached", "--no-ext-diff").decode()
+    if any(SKIP.search(line[1:]) for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")):
+        raise Reject("test_suppression")
+    if len(stats) > MAX_FILES or not 0 < lines <= MAX_LINES:
+        raise Reject("change_limit")
+
+
+@dataclass
+class Score:
+    pytest: int
+    build: int
+    passed: int
+    failed: int
+    failures: list[str]
+    skipped: int = 0
+
+    @property
+    def ok(self):
+        return self.pytest == self.build == 0 and self.failed == 0 and self.passed > 0
+
+    def summary(self):
+        return json.dumps({"pytest_exit": self.pytest, "vite_exit": self.build,
+                           "pytest_passed": self.passed, "pytest_failed": self.failed, "pytest_skipped": self.skipped})
+
+
+class Checks:
+    """Run untrusted generated tests and build scripts only in an offline disposable container."""
+
+    def __init__(self, image):
+        if not image:
+            raise Reject("sandbox_image_required")
+        self.image = image
+
+    def run(self, repo, test=None):
+        with tempfile.TemporaryDirectory() as temp:
+            snapshot = Path(temp)
+            git(repo, "checkout-index", "--all", "--prefix=" + temp + "/")
+            snapshot.chmod(0o755)
+            script = (
+                'cp -a /source/. /tmp/work && cd /tmp/work || exit 99; '
+                'export DATA_DIR=/tmp/data HOME=/tmp; '
+                'python -m pytest "$@" -q --junitxml=/tmp/result.xml >&2; py=$?; '
+                'build=0; if [ "$#" = 1 ] && [ "$1" = tests ]; then '
+                'ln -s /opt/node_modules frontend/node_modules && (cd frontend && npx --no-install vite build) >&2; build=$?; fi; '
+                'printf "%s %s\\n" "$py" "$build"; cat /tmp/result.xml'
+            )
+            result = command(["docker", "run", "--rm", "--pull=never", "--read-only", "--network=none",
+                              "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                              "--user", "65532:65532", "--pids-limit", "256", "--memory", "3g", "--cpus", "2",
+                              "--tmpfs", "/tmp:rw,exec,nosuid,size=2g,mode=1777", "--shm-size=256m",
+                              "--mount", f"type=bind,source={snapshot},target=/source,readonly",
+                              "--entrypoint", "/bin/sh", self.image, "-c", script, "checks", test or "tests"],
+                             repo, timeout=900)
+        return parse_score(result)
+
+
+def parse_score(result):
+    try:
+        header, xml = result.stdout.split(b"\n", 1)
+        pytest, build = map(int, header.split())
+        cases = list(ElementTree.fromstring(xml).iter("testcase"))
+    except (ValueError, ElementTree.ParseError):
+        raise Reject("checks_unavailable") from None
+    if result.returncode or not cases:
+        raise Reject("checks_unavailable")
+    failures = [f"{case.attrib.get('classname', '')}::{case.attrib.get('name', '')}" for case in cases
+                if case.find("failure") is not None or case.find("error") is not None]
+    return Score(pytest, build, len(cases) - len(failures) - sum(case.find("skipped") is not None for case in cases),
+                 len(failures), failures, sum(case.find("skipped") is not None for case in cases))
+
+
+class GitHub:
+    def __init__(self, repo, token):
+        self.repo = repo
+        self.token = token
+
+    def publish(self, cwd, remote, base, branch, before, after, automerge):
+        basic = base64.b64encode(f"x-access-token:{self.token}".encode()).decode()
+        git(cwd, "push", remote, f"HEAD:refs/heads/{branch}", extra_env={
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}"})
+        headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"}
+        with httpx.Client(base_url="https://api.github.com", headers=headers, timeout=30, trust_env=False) as client:
+            response = client.post(f"/repos/{self.repo}/pulls", json={
+                "title": "Automated maintenance proposal", "head": branch, "base": base,
+                "body": f"Sandbox checks before: `{before.summary()}`\n\nAfter: `{after.summary()}`"})
+            response.raise_for_status()
+            pull = response.json()
+            if automerge:
+                try:
+                    protection = client.get(f"/repos/{self.repo}/branches/{base}/protection/required_status_checks")
+                    required = protection.json() if protection.is_success else {}
+                    if required.get("contexts") or required.get("checks"):
+                        merge = client.post("/graphql", json={"query": (
+                            "mutation($id:ID!){enablePullRequestAutoMerge(input:"
+                            "{pullRequestId:$id,mergeMethod:SQUASH}){pullRequest{id}}}"),
+                            "variables": {"id": pull["node_id"]}})
+                        merge.raise_for_status()
+                        if not merge.json().get("data", {}).get("enablePullRequestAutoMerge"):
+                            return pull["html_url"], "pr_automerge_unavailable"
+                    else:
+                        return pull["html_url"], "pr_automerge_unavailable"
+                except httpx.HTTPError:
+                    return pull["html_url"], "pr_automerge_unavailable"
+            return pull["html_url"], "pr"
+
+    def merged(self, url):
+        match = re.fullmatch(rf"https://github\.com/{re.escape(self.repo)}/pull/(\d+)", url)
+        if not match:
+            return False
+        with httpx.Client(timeout=15, trust_env=False) as client:
+            result = client.get(f"https://api.github.com/repos/{self.repo}/pulls/{match[1]}/merge",
+                                headers={"Authorization": f"Bearer {self.token}"})
+        return result.status_code == 204
+
+
+async def attempt(attempt_id, remote, base, editor, checks, publisher, *,
+                  patch_dir, bug=None, automerge=False):
+    db = get_db()
+    with tempfile.TemporaryDirectory(prefix="manus-improve-") as temp:
+        repo = Path(temp) / "repo"
+        await asyncio.to_thread(git, temp, "clone", "--quiet", "--no-local", "--single-branch",
+                                "--branch", base, "--", remote, str(repo))
+        if bug:
+            target = {name: bug[name] for name in ("source", "kind", "location")}
+            if any(DENIED.search(value) for value in target.values()):
+                raise Reject("protected_target")
+            try:
+                edits = await editor.edit(repo, target, reproduce=True)
+                apply_edits(repo, edits, reproduce=True)
+                test = next(iter(edits))
+                reproduction = await asyncio.to_thread(checks.run, repo, test)
+                status = "reproduced" if reproduction.pytest == 1 and reproduction.failed else "unreproducible"
+            except Reject:
+                status = "unreproducible"
+            db.x("UPDATE bug_records SET status=? WHERE fingerprint=?", (status, bug["fingerprint"]))
+            if status == "unreproducible":
+                return status, None
+        else:
+            test = None
+        before = await asyncio.to_thread(checks.run, repo)
+        if not bug and before.ok:
+            return "healthy", None
+        if not bug:
+            target = {"pytest_failure": redact_text(before.failures[0])} if before.failures else {"vite_build": "failed"}
+        if not bug and any(DENIED.search(value) for value in target.values()):
+            raise Reject("protected_target")
+        db.x("UPDATE improvement_attempts SET before_score=?,target=? WHERE id=?",
+             (before.summary(), bug["fingerprint"] if bug else "pytest" if before.failures else "vite", attempt_id))
+        apply_edits(repo, await editor.edit(repo, target))
+        if test and not (await asyncio.to_thread(checks.run, repo, test)).ok:
+            raise Reject("reproduction_still_fails")
+        after = await asyncio.to_thread(checks.run, repo)
+        db.x("UPDATE improvement_attempts SET after_score=? WHERE id=?", (after.summary(), attempt_id))
+        if not after.ok or after.passed < before.passed or after.skipped > before.skipped:
+            raise Reject("checks_failed")
+        if not publisher:
+            patch_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            patch = patch_dir / f"{attempt_id}.patch"
+            with open(os.open(patch, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+                f.write(git(repo, "diff", "--cached", "--no-ext-diff"))
+            return "patch", patch.name
+        git(repo, "-c", "user.name=Manus maintenance", "-c", "user.email=manus-maintenance@users.noreply.github.com",
+            "-c", "commit.gpgsign=false", "commit", "-m", "Propose sandbox-verified maintenance fix")
+        url, status = await asyncio.to_thread(publisher.publish, repo, remote, base,
+                                              f"manus-improve/{attempt_id}", before, after, automerge)
+        if bug:
+            db.x("UPDATE bug_records SET status='fix_pr',pr_url=? WHERE fingerprint=?", (url, bug["fingerprint"]))
+        return status, url
+
+
+async def tick():
+    if not enabled():
+        return
+    now = time.time()
+    db = get_db()
+    db.x("UPDATE improvement_attempts SET status='interrupted',finished=? WHERE status='running' AND started<?",
+         (now, now - 3600))
+    aid = uuid.uuid4().hex[:16]
+    # Reserve the attempt atomically across scheduler instances; recent adverse outcomes trip the breaker.
+    reserved = db.x("INSERT INTO improvement_attempts(id,started,status) SELECT ?,?,'running' "
+                    "WHERE NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE status='running' OR started>?) "
+                    "AND (SELECT count(*) FROM improvement_attempts WHERE started>=?) < ? "
+                    "AND (SELECT count(*) FROM (SELECT status FROM improvement_attempts ORDER BY started DESC LIMIT ?) "
+                    "WHERE status NOT IN ('healthy','patch','pr','pr_automerge_unavailable')) < ? RETURNING id",
+                    (aid, now, now - INTERVAL, now - now % 86400, DAILY_LIMIT, FAILURE_LIMIT, FAILURE_LIMIT))
+    if not reserved:
+        return
+    proposal = None
+    status = "interrupted"
+    try:
+        repo = os.environ.get("SELF_IMPROVE_REPOSITORY", "")
+        base = os.environ.get("SELF_IMPROVE_BASE", "")
+        if not REPO.fullmatch(repo) or not BRANCH.fullmatch(base) or ".." in base:
+            raise Reject("repository_configuration_required")
+        token = github_token()
+        publisher = GitHub(repo, token) if token else None
+        if publisher:
+            for row in db.x("SELECT fingerprint,pr_url FROM bug_records WHERE status='fix_pr' ORDER BY updated DESC LIMIT 10"):
+                if row["pr_url"] and await asyncio.to_thread(publisher.merged, row["pr_url"]):
+                    db.x("UPDATE bug_records SET status='resolved' WHERE fingerprint=?", (row["fingerprint"],))
+        bugs = db.x("SELECT * FROM bug_records WHERE status IN ('new','reproduced') "
+                    "AND NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE target=fingerprint AND status='patch') "
+                    "ORDER BY impact DESC,occurrences DESC,updated DESC LIMIT 1")
+        status, proposal = await attempt(
+            aid, f"https://github.com/{repo}.git", base, Editor(get_llm()),
+            Checks(os.environ.get("SELF_IMPROVE_SANDBOX_IMAGE")), publisher,
+            patch_dir=Path(settings.data_dir) / "improvement-patches", bug=dict(bugs[0]) if bugs else None,
+            automerge=enabled("SELF_IMPROVE_AUTOMERGE"))
+    except Reject as exc:
+        status = str(exc)
+    except Exception:
+        status = "attempt_failed"
+    finally:
+        db.x("UPDATE improvement_attempts SET status=?,proposal=?,finished=? WHERE id=?",
+             (status, proposal, time.time(), aid))

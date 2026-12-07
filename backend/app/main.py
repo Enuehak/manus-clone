@@ -22,6 +22,7 @@ from .workers import store as worker_store
 from .workers.security import redact, verify_signature
 from .manus_v2.router import router as manus_v2_router
 from .ops import runtime as ops
+from .ops import bugs, lessons, self_improve
 
 app = FastAPI(title="manus-clone backend")
 # Alexa custom skill (NUGU candle): no app token -- Alexa authenticates by skill id (ALEXA_SKILL_ID).
@@ -30,6 +31,15 @@ app.include_router(manus_v2_router)
 _DECK_SCRIPT_HASH = base64.b64encode(hashlib.sha256(DECK_JS.encode()).digest()).decode()
 app.include_router(personal.router)
 app.include_router(ops.router)
+app.include_router(lessons.router)
+app.include_router(bugs.router)
+app.include_router(self_improve.router)
+
+
+@app.exception_handler(Exception)
+async def report_unhandled(request: Request, exc: Exception):
+    bugs.exception("backend", exc)
+    return JSONResponse({"error": "Internal server error"}, status_code=500)
 
 
 def _auth_ok(headers, cookies) -> bool:

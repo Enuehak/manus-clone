@@ -4,6 +4,7 @@ import { t } from '../../lib/i18n.js'
 import { openSettings, preferences, savePreferences } from '../../lib/settings.js'
 import ModelSettings from '../../views/ModelSettings.vue'
 import SettingsFeature from './SettingsFeature.vue'
+import ImprovementSettings from './ImprovementSettings.vue'
 
 const props = defineProps({ view: String, invite: String })
 const emit = defineEmits(['close'])
@@ -20,7 +21,8 @@ const groups = [
     ['account', 'Account', 'M9 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM4 15v-1a5 4 0 0 1 10 0v1'],
     ['shortcuts', 'Shortcuts', 'M2 5h14v8H2z M5 8h1m2 0h1m2 0h1M6 10h6']]],
   ['Features', [['personalization', 'Personalization', 'M3 3h5v5H3z M10 3h5v5h-5z M3 10h5v5H3z M10 10h5v5h-5z'],
-    ['skills', 'Skills', 'M4 4h4a2 2 0 1 1 4 0h3v4a2 2 0 1 0 0 4v3H4v-3a2 2 0 1 0 0-4z']]],
+    ['skills', 'Skills', 'M4 4h4a2 2 0 1 1 4 0h3v4a2 2 0 1 0 0 4v3H4v-3a2 2 0 1 0 0-4z'],
+    ['improvement', 'Self-improvement', 'M3 12l4-5 4 3 4-6M11 4h4v4']]],
   ['', [['help', 'Get help', 'M9 16a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM7 7a2 2 0 1 1 3 1.7c-.7.4-1 1-1 1.3m0 2.5h.01']]],
 ]
 const filtered = computed(() => groups.map(([group, items]) => [
@@ -97,6 +99,7 @@ onMounted(() => dialog.value.showModal())
               <button class="settings-btn" :disabled="busy">{{ t('Save') }}</button></form>
           </template>
           <SettingsFeature v-else-if="active === 'skills'" view="skills"/>
+          <ImprovementSettings v-else-if="active === 'improvement'"/>
           <template v-else-if="active === 'shortcuts'">
             <p>{{ t('Shortcuts are shown for reference on this device.') }}</p>
             <div class="settings-row">{{ t('New task') }} <span><kbd>{{ modifier }}</kbd> <kbd>K</kbd></span></div>

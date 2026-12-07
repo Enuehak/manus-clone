@@ -22,8 +22,6 @@ ap.add_argument('--out', default=os.path.join(os.path.dirname(os.path.dirname(os
 ap.add_argument('--views', default='1440x900')
 ap.add_argument('--runs', default='1,2')
 ap.add_argument('--no-mask', action='store_true', help='Include the branding pixels in all comparisons')
-A = ap.parse_args()
-os.makedirs(A.out, exist_ok=True)
 MAGENTA = (255, 0, 255)
 BG = np.array([248, 248, 247])
 
@@ -73,7 +71,7 @@ def pixel_delta(a, b):
     return 0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq
 
 
-def compare(imA, logA, imB, logB, tag):
+def compare(imA, logA, imB, logB, tag, A):
     W, H = imA.size
     masks = [] if A.no_mask else [m for m in (logA.get('masks', []) + logB.get('masks', [])) if keep_mask(m)]
     A_img, B_img = imA.copy(), imB.copy()
@@ -137,25 +135,32 @@ def compare(imA, logA, imB, logB, tag):
     return res
 
 
-out = {'pairs': {}, 'stability': {}}
-for v in A.views.split(','):
-    sdir = f'{A.shots}/{v}'
-    for run in [int(x) for x in A.runs.split(',')]:
-        for pname, real, clone in PAIRS:
+def main():
+    A = ap.parse_args()
+    os.makedirs(A.out, exist_ok=True)
+    out = {'pairs': {}, 'stability': {}}
+    for v in A.views.split(','):
+        sdir = f'{A.shots}/{v}'
+        for run in [int(x) for x in A.runs.split(',')]:
+            for pname, real, clone in PAIRS:
+                try:
+                    ia, la = load(sdir, run, real); ib, lb = load(sdir, run, clone)
+                except Exception as e:
+                    out['pairs'][f'{v}/run{run}/{pname}'] = {'error': str(e)}
+                    print(f'{v} run{run} {pname} ERROR {e}', flush=True)
+                    continue
+                tag = f'{v}-run{run}-{pname}'
+                r = out['pairs'][f'{v}/run{run}/{pname}'] = compare(ia, la, ib, lb, tag, A)
+                print(f'{v} run{run} {pname}: pm {r["whole"]["pm"]}% ssim {r["whole"]["ssim"]} ink-pm {r["whole"]["pm_ink"]}% masks {len(r["masks"])} ({r["masked_px"]}px)', flush=True)
+        for name in ['real-home', 'real-share', 'real-share-computer', 'clone-home', 'clone-task', 'clone-task-closed', 'real-share-n', 'clone-task-n']:
             try:
-                ia, la = load(sdir, run, real); ib, lb = load(sdir, run, clone)
+                i1, l1 = load(sdir, 1, name); i2, l2 = load(sdir, 2, name)
+                out['stability'][f'{v}/{name}'] = compare(i1, l1, i2, l2, f'stab-{v}-{name}', A)['whole']
             except Exception as e:
-                out['pairs'][f'{v}/run{run}/{pname}'] = {'error': str(e)}
-                print(f'{v} run{run} {pname} ERROR {e}', flush=True)
-                continue
-            tag = f'{v}-run{run}-{pname}'
-            r = out['pairs'][f'{v}/run{run}/{pname}'] = compare(ia, la, ib, lb, tag)
-            print(f'{v} run{run} {pname}: pm {r["whole"]["pm"]}% ssim {r["whole"]["ssim"]} ink-pm {r["whole"]["pm_ink"]}% masks {len(r["masks"])} ({r["masked_px"]}px)', flush=True)
-    for name in ['real-home', 'real-share', 'real-share-computer', 'clone-home', 'clone-task', 'clone-task-closed', 'real-share-n', 'clone-task-n']:
-        try:
-            i1, l1 = load(sdir, 1, name); i2, l2 = load(sdir, 2, name)
-            out['stability'][f'{v}/{name}'] = compare(i1, l1, i2, l2, f'stab-{v}-{name}')['whole']
-        except Exception as e:
-            out['stability'][f'{v}/{name}'] = {'error': str(e)}
-json.dump(out, open(f'{A.out}/results.json', 'w'), indent=1)
-print('->', f'{A.out}/results.json')
+                out['stability'][f'{v}/{name}'] = {'error': str(e)}
+    json.dump(out, open(f'{A.out}/results.json', 'w'), indent=1)
+    print('->', f'{A.out}/results.json')
+
+
+if __name__ == '__main__':
+    main()

@@ -10,6 +10,7 @@ from ..config import settings
 from ..db import get_db
 from ..events import streams
 from ..llm import ModelRequestError, get_llm, managed_agent_models, repair_json
+from ..ops import bugs, lessons
 from ..personal import agent_preferences
 from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
@@ -271,6 +272,7 @@ class Runner:
     async def run(self, message: str, *, context="", prepare=None, extract=None, explicit_title=None,
                   attachments=None, interactive=True):
         s, db = self.s, get_db()
+        kind = lessons.task_kind(message)
         limits = {max(1, int(next(g for g in match.groups() if g))) for match in _REQUEST_TIMEOUT.finditer(message)}
         self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
         self.distinct_request_timeouts = len(limits) > 1
@@ -290,6 +292,8 @@ class Runner:
                 await prepare(sbx)
             mem = "\n".join(m["content"] for m in relevant_memory(message, db.search_memory(message)))
             ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
+            prior = lessons.planning_note(kind)
+            planning_context = f"\n\nLessons from comparable tasks (apply only when relevant):\n{prior}" if prior else ""
             if context:
                 ctx += "\n\n" + context
             preferences = agent_preferences()
@@ -315,7 +319,7 @@ class Runner:
             plan_sys = PLAN_FAST_SYS if mode.plan_steps else PLAN_SYS
             try:
                 plan = await self._model_json(self.planner, [{"role": "system", "content": plan_sys.format(n=cap) + PLAN_GUIDE},
-                                                             {"role": "user", "content": ctx}])
+                                                             {"role": "user", "content": ctx + planning_context}])
                 if not _descriptions(plan, cap):
                     raise ValueError("plan without steps")
             except Exception:  # do the work directly instead of failing the whole run
@@ -335,6 +339,8 @@ class Runner:
             await s.emit("plan", self._plan_ev(steps))
             history: list[str] = []
             replanned = False
+            failed_steps = []
+            recovery_source = None
             idx = 0
             while idx < len(steps):
                 st = steps[idx]
@@ -344,6 +350,15 @@ class Runner:
                 if res is None:
                     return  # waiting for user
                 st.update(status="completed" if res[0] else "failed", result=res[1])
+                if res[0] and st.get("lesson_recovery"):
+                    tool, error, strategy = st["lesson_recovery"]
+                    lessons.record(kind, tool, error, strategy)
+                if not res[0]:
+                    failed_steps.append(st)
+                    tool, cause = st.get("lesson_cause", ("none", "step_failed"))
+                    is_tool_failure = cause in bugs.TOOL_ERRORS
+                    bugs.record("tool" if is_tool_failure else "task", cause, tool if tool in TOOLS else "none",
+                                impact=True, increment=not is_tool_failure)
                 history.append(f"Step {st['id']} ({st['description']}) {st['status']}: {res[1][:1200]}"
                                + (f"; last tool failure: {st['failure_evidence']}" if st.get("failure_evidence") else ""))
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
@@ -355,8 +370,19 @@ class Runner:
                                        for i, desc in enumerate(recovered)]
                         steps[idx + 1:] = replacement
                         st["replanned"] = True
+                        recovery_source = st
                         await s.emit("plan", self._plan_ev(steps))
                 idx += 1
+            for st in failed_steps:
+                tool, error = st.get("lesson_cause", ("none", "step_failed"))
+                strategy = "failed"
+                if st is recovery_source:
+                    strategy = ("recovered_by_replan" if all(
+                        step["status"] == "completed" for step in steps[steps.index(st) + 1:]
+                    ) else "replan_failed")
+                elif st is failed_steps[0] and replanned:
+                    strategy = "replan_failed"
+                lessons.record(kind, tool, error, strategy)
             summary = _without_preview_links(final_report(steps, message)).rstrip()
             if self.preview_urls:
                 korean = ack_for(message) == ACK_KO
@@ -372,7 +398,12 @@ class Runner:
             await s.emit("done", {"structured_output": await extract(self.llm, summary)} if extract else {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")
+        except asyncio.CancelledError:
+            bugs.record("task", "cancelled", impact=True)
+            raise
         except Exception as e:  # keep failures in the log
+            bugs.exception("agent", e)
+            lessons.record(kind, "none", "runtime_exception", "failed")
             await s.emit("error", {"error": f"{type(e).__name__}: {e}"})
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
@@ -490,6 +521,7 @@ class Runner:
                                                         'JSON object only: {"thought": str, "tool": name, "args": {...}}. '
                                                         f"Tools: {', '.join(names)}"})
                 if bad >= 3:
+                    st["lesson_cause"] = ("none", "model_format")
                     return False, f"model could not produce a valid tool call ({type(e).__name__})"
                 continue
             tool, args = normalize_call(d)
@@ -501,6 +533,7 @@ class Runner:
                                                         '{"thought": str, "tool": name, "args": {...}}. '
                                                         f"Tools: {', '.join(names)}"})
                 if bad >= 3:
+                    st["lesson_cause"] = ("none", "model_format")
                     return False, "model could not produce a valid tool call (no tool)"
                 continue
             named = any(d.get(k) for k in ("tool", "name", "function"))
@@ -511,6 +544,7 @@ class Runner:
                                                         'JSON object: {"thought": str, "tool": name, "args": {...}}. '
                                                         f"Tools: {', '.join(names)}"})
                 if bad >= 3:
+                    st["lesson_cause"] = ("none", "model_format")
                     return False, "model could not produce a valid tool call (no tool)"
                 continue
             call_key = (tool, json.dumps(args, sort_keys=True, ensure_ascii=False, default=str))
@@ -553,6 +587,7 @@ class Runner:
                         await s.emit("thinking", {"step_id": st["id"], "text": "Correcting unverified work", "retry": True, **tag})
                         ok = None  # go back to the turn loop
                     else:
+                        st["lesson_cause"] = ("none", "verification")
                         return False, f"unverified: {issue}"
                     break
                 if ok is None:
@@ -596,15 +631,26 @@ class Runner:
                     obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
             await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
             if content.get("search_exhausted") or (tool == "browser_extract" and content.get("missing_selector")):
+                st["lesson_cause"] = (tool, "search_exhausted" if content.get("search_exhausted") else "missing_selector")
+                bugs.record("tool", st["lesson_cause"][1], tool)
                 return False, content["error"]
             evidence = (evidence + [obs])[-3:]
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
                 bool(content.get("error")) or content.get("exit_code") not in (None, 0)
                 or any(c.get("exit_code") not in (None, 0) for c in content.get("console") or [] if isinstance(c, dict))))
             if failed:
+                error = ("unknown_tool" if tool not in TOOLS else "tool_error" if content.get("error")
+                         else "exit_nonzero")
+                tool_name = tool if tool in TOOLS else "none"
+                st["lesson_cause"] = (tool_name, error)
+                bugs.record("tool", error, tool_name)
                 last_error = obs[:500]
                 failures[call_key] = last_error, attempts + 1
             else:
+                if last_error and st.get("lesson_cause"):
+                    failed_tool, error = st["lesson_cause"]
+                    strategy = "recovered_same_tool" if failed_tool == tool else "recovered_alternate_tool"
+                    st["lesson_recovery"] = (failed_tool, error, strategy)
                 succeeded[call_key] = obs
                 last_error = ""
                 failures.clear()  # a changed browser or workspace may make the earlier call valid
@@ -615,6 +661,8 @@ class Runner:
                 return False, f"model kept choosing unknown tools (last: {tool!r})"
         if last_error:
             st["failure_evidence"] = last_error
+        else:
+            st["lesson_cause"] = ("none", "turn_limit")
         return False, "turn limit reached"
 
     async def _subagents(self, sbx, st, tasks, ctx, parent_cid):

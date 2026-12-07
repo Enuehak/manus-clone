@@ -80,12 +80,24 @@ async def tick(now: float | None = None) -> list[str]:
 
 
 async def loop(period: float = 15.0):
-    while True:
-        try:
-            await tick()
-        except Exception:
-            pass
-        await asyncio.sleep(period)
+    from .ops import self_improve
+
+    improvement = None
+    try:
+        while True:
+            try:
+                await tick()
+                if self_improve.enabled() and (improvement is None or improvement.done()):
+                    if improvement:
+                        await asyncio.gather(improvement, return_exceptions=True)
+                    improvement = asyncio.create_task(self_improve.tick())
+            except Exception:
+                pass
+            await asyncio.sleep(period)
+    finally:
+        if improvement:
+            improvement.cancel()
+            await asyncio.gather(improvement, return_exceptions=True)
 
 
 def enabled() -> bool:

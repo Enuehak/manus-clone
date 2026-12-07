@@ -4,13 +4,15 @@ on:
     - cron: '37 3 * * *'
   workflow_dispatch:
 
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 concurrency:
   group: nightly-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   verify:
+    outputs:
+      eval_regressions: ${{ steps.eval.outputs.regressions }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -44,6 +46,28 @@ jobs:
       - name: Playwright e2e
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browser.outcome == 'success' }}
         run: sh qa/run_all.sh
+      - name: Mock autonomy evaluation
+        id: eval
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=completed -X GET --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id" | head -1)
+          if [ -n "$run" ]; then
+            gh run download "$run" -n autonomy-eval -D previous || [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts | map(select(.name == "autonomy-eval" and (.expired | not))) | length')" = 0 ]
+          fi
+          result=0
+          sh qa/run_all.sh --eval --thinking fast --timeout 15 --out autonomy-eval --raw "$RUNNER_TEMP/unused-eval-raw.jsonl" --previous previous/scores.json || result=$?
+          if [ -f autonomy-eval/scores.json ]; then
+            echo "regressions=$(jq -c .regressions autonomy-eval/scores.json)" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.eval.outcome != 'skipped' }}
+        with:
+          name: autonomy-eval
+          path: autonomy-eval/scores.json
+          retention-days: 30
 
   report:
     needs: verify
@@ -55,12 +79,15 @@ jobs:
       - uses: actions/github-script@v7
         env:
           RESULT: ${{ needs.verify.result }}
+          EVAL_REGRESSIONS: ${{ needs.verify.outputs.eval_regressions }}
         with:
           script: |
             const repo = { owner: context.repo.owner, repo: context.repo.repo };
             const label = 'autonomy-regression';
             const title = 'Nightly regression: tests, build, or e2e';
             const run = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
+            const drops = JSON.parse(process.env.EVAL_REGRESSIONS || '[]');
+            const detail = drops.length ? '\n\nAutonomy evaluation regressions:\n' + drops.map(d => '- ' + d).join('\n') : '';
             if (!['success', 'failure'].includes(process.env.RESULT)) return;
             if (process.env.RESULT === 'failure') {
               try {
@@ -78,7 +105,7 @@ jobs:
                 await github.rest.issues.update({ ...repo, issue_number: existing.number, state: 'closed', state_reason: 'completed' });
               }
             } else if (existing) {
-              await github.rest.issues.createComment({ ...repo, issue_number: existing.number, body: `Nightly failed again: ${run}` });
+              await github.rest.issues.createComment({ ...repo, issue_number: existing.number, body: `Nightly failed again: ${run}${detail}` });
             } else {
-              await github.rest.issues.create({ ...repo, title, labels: [label], body: `Nightly failed: ${run}` });
+              await github.rest.issues.create({ ...repo, title, labels: [label], body: `Nightly failed: ${run}${detail}` });
             }
