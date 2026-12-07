@@ -5,7 +5,7 @@ How much of that runs is set by the thinking mode (fast | balanced | deep, see t
 """
 from __future__ import annotations
 import asyncio, json, re, time
-from contextlib import nullcontext
+from contextlib import AsyncExitStack, nullcontext
 from functools import partial
 from posixpath import normpath
 from ..config import settings
@@ -365,27 +365,33 @@ class Runner:
 
     async def run(self, message: str, *, context="", prepare=None, extract=None, explicit_title=None,
                   attachments=None, interactive=True):
-        kwargs = dict(context=context, prepare=prepare, extract=extract, explicit_title=explicit_title,
-                      attachments=attachments, interactive=interactive)
-        if not self.thinking.think_pass:
-            return await self._run(message, **kwargs)
-        token = active_budget.set(ModelBudget(DEEP_CALL_LIMIT, DEEP_CALL_LIMIT))
-        self._deep_budget = Budget(DEEP_TIME_LIMIT, settings.agent_token_budget)
-        try:
-            return await self._deep_budget.run(partial(self._run, message, **kwargs))
-        except (BudgetExceeded, ModelBudgetExceeded):
-            note = ("심층 사고 예산에 도달해 작업을 멈췄습니다. 작업 완료를 확인하지 못했습니다."
-                    if is_korean(message) else
-                    "I reached the deep reasoning budget before confirming the task was complete.")
-            await self.s.emit("message", {"role": "assistant", "content": note})
-            await self.s.emit("error", {"error": "deep reasoning budget exhausted"})
-            await self.s.emit("status_update", {"agent_status": "error"})
-            get_db().update_session(self.sid, status="error")
-        finally:
-            self._deep_budget = None
-            active_budget.reset(token)
+        async with AsyncExitStack() as cleanup:
+            execute = partial(self._run, message, context=context, prepare=prepare, extract=extract,
+                              explicit_title=explicit_title, attachments=attachments, interactive=interactive,
+                              cleanup=cleanup)
+            if not self.thinking.think_pass:
+                return await execute()
+            token = active_budget.set(ModelBudget(DEEP_CALL_LIMIT, DEEP_CALL_LIMIT))
+            self._deep_budget = Budget(DEEP_TIME_LIMIT, settings.agent_token_budget)
+            try:
+                return await self._deep_budget.run(execute)
+            except (BudgetExceeded, ModelBudgetExceeded):
+                note = ("심층 사고 예산에 도달해 작업을 멈췄습니다. 작업 완료를 확인하지 못했습니다."
+                        if is_korean(message) else
+                        "I reached the deep reasoning budget before confirming the task was complete.")
+                await self.s.emit("message", {"role": "assistant", "content": note})
+                await self.s.emit("error", {"error": "deep reasoning budget exhausted"})
+                await self.s.emit("status_update", {"agent_status": "error"})
+                get_db().update_session(self.sid, status="error")
+            finally:
+                self._deep_budget = None
+                active_budget.reset(token)
 
-    async def _run(self, message, *, context, prepare, extract, explicit_title, attachments, interactive):
+    async def _stop_sandbox(self, sbx):
+        self.cleaning_up = True
+        await sbx.stop()
+
+    async def _run(self, message, *, context, prepare, extract, explicit_title, attachments, interactive, cleanup):
         s, db = self.s, get_db()
         limits = {max(1, int(next(g for g in match.groups() if g))) for match in _REQUEST_TIMEOUT.finditer(message)}
         self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
@@ -401,6 +407,7 @@ class Runner:
         await s.emit("model_selected", {"model": self.llm.model})
         db.update_session(self.sid, status="running")
         sbx = make_sandbox(self.sid)
+        cleanup.push_async_callback(self._stop_sandbox, sbx)
         try:
             await s.emit("sandbox", await self.budget.run(sbx.start))
             if prepare:
@@ -527,10 +534,6 @@ class Runner:
             await s.emit("error", {"error": f"{type(e).__name__}: {e}"})
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
-        finally:
-            self.cleaning_up = True
-            await sbx.stop()
-
     async def _replan(self, ctx, history, pending, cap):
         try:
             await self.s.emit("thinking", {"text": "Replanning from observed progress", "retry": True})

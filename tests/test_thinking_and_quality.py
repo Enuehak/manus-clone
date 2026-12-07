@@ -259,6 +259,37 @@ def test_deep_active_time_budget_pauses_only_during_browser_handoff(monkeypatch)
     assert runner._deep_budget is None
 
 
+@pytest.mark.parametrize("expire", [False, True])
+def test_deep_sandbox_cleanup_runs_after_active_deadline_exits(monkeypatch, expire):
+    from app.model_budget import active_budget
+
+    sid = get_db().create_session()
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: ScriptLLM())
+    runner = Runner(sid, model="mock", thinking_mode="deep")
+    stopped = []
+
+    class Sandbox:
+        async def start(self):
+            return {}
+
+        async def stop(self):
+            assert runner.cleaning_up
+            assert runner._deep_budget is None and active_budget.get() is None
+            await asyncio.sleep(0)
+            stopped.append(True)
+
+    async def prepare(sbx):
+        if expire:
+            scope, = runner._deep_budget._timeouts
+            scope.reschedule(asyncio.get_running_loop().time())
+            await asyncio.Future()
+
+    monkeypatch.setattr(loopmod, "make_sandbox", lambda sid: Sandbox())
+    asyncio.run(runner.run("Complete the task", prepare=prepare))
+    assert stopped == [True]
+    assert get_db().get_session(sid)["status"] == ("error" if expire else "completed")
+
+
 def test_failed_self_check_sends_the_step_back(monkeypatch):
     plan = [{"id": "1", "description": "one"}]
     llm = ScriptLLM(plan=plan, verify=[{"ok": False, "issue": "no proof"}, {"ok": True, "issue": ""}])
