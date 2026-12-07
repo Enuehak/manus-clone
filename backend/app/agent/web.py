@@ -1,10 +1,12 @@
-"""web_search (DuckDuckGo HTML endpoint, no key) + web_fetch (URL -> plain text).
+"""Keyless web search and web_fetch (URL -> plain text).
 Runs in the backend process, so web_fetch refuses private/loopback/link-local/cluster addresses (SSRF guard)
 and re-checks every redirect hop."""
 from __future__ import annotations
 import asyncio, html, ipaddress, os, re, socket
+from base64 import urlsafe_b64decode
+from binascii import Error as Base64Error
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 import httpx
 from ..config import settings
 
@@ -13,8 +15,8 @@ _transport: httpx.AsyncBaseTransport | None = None  # tests inject httpx.MockTra
 _resolve = socket.getaddrinfo                        # tests patch DNS; the SSRF check always runs
 
 
-def _client(**kw) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=_transport, headers={"user-agent": UA}, timeout=20, **kw)
+def _client(timeout=20, **kw) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=_transport, headers={"user-agent": UA}, timeout=timeout, **kw)
 
 
 def _strip(s: str) -> str:
@@ -68,31 +70,86 @@ def _challenged(r: httpx.Response) -> bool:
     return r.status_code in (202, 403, 429) or "anomaly" in r.text[:20000].lower()
 
 
+def parse_bing(page: str, limit: int) -> list[dict]:
+    out = []
+    for block in re.split(r"""<li\b[^>]*\bclass=["'][^"']*\bb_algo\b[^"']*["'][^>]*>""", page)[1:]:
+        heading = re.search(r"""<h2\b[^>]*>\s*<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>(.*?)</a>""", block, re.S)
+        if not heading:
+            continue
+        url = html.unescape(heading[1])
+        if url.startswith("https://www.bing.com/ck/a?"):
+            encoded = parse_qs(urlparse(url).query).get("u", [""])[0]
+            if encoded.startswith("a1"):
+                value = encoded[2:]
+                try:
+                    url = urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode()
+                except (Base64Error, UnicodeError):
+                    continue
+        snippet = re.search(r"<p\b[^>]*>(.*?)</p>", block, re.S)
+        out.append({"title": _strip(heading[2]), "url": url, "snippet": _strip(snippet[1]) if snippet else ""})
+        if len(out) >= limit:
+            break
+    return out
+
+
+_SEARCH_TIMEOUT = 3
+
+
 async def web_search(query: str, max_results: int = 8) -> dict:
-    """DDG html -> DDG lite -> SEARXNG_URL (optional self-hosted, JSON api). First non-challenged answer wins."""
+    """Return the first nonempty result set, without retrying a challenged provider."""
     if not query.strip():
         raise ValueError("empty query")
     n = max(1, min(int(max_results), 20))
     tried = []
-    async with _client(follow_redirects=True) as c:
-        for name, url, parser in (("duckduckgo-html", settings.search_endpoint, parse_ddg),
-                                  ("duckduckgo-lite", "https://lite.duckduckgo.com/lite/", parse_ddg_lite)):
+    ddg_blocked = False
+    empty = False
+    ddg_args = {"data": {"q": query, "kl": "wt-wt"}}
+    sources = [("duckduckgo-html", "POST", settings.search_endpoint, ddg_args, parse_ddg),
+               ("duckduckgo-lite", "POST", "https://lite.duckduckgo.com/lite/", ddg_args, parse_ddg_lite),
+               ("bing", "GET", "https://www.bing.com/search", {"params": {"q": query}}, parse_bing),
+               ("wikipedia", "GET", "https://en.wikipedia.org/w/rest.php/v1/search/page",
+                {"params": {"q": query, "limit": n}}, None)]
+    if sx := os.environ.get("SEARXNG_URL"):
+        sources.append(("searxng", "GET", sx.rstrip("/") + "/search", {"params": {"q": query, "format": "json"}}, None))
+    async with _client(timeout=_SEARCH_TIMEOUT, follow_redirects=True) as c:
+        for name, method, url, kw, parser in sources:
+            if name == "duckduckgo-lite" and ddg_blocked:
+                continue
             try:
-                r = await c.post(url, data={"q": query, "kl": "wt-wt"})
+                async with asyncio.timeout(_SEARCH_TIMEOUT):
+                    r = await c.request(method, url, **kw)
+                challenged = _challenged(r) if name.startswith("duckduckgo") else r.status_code in (202, 403, 429)
+                if challenged:
+                    ddg_blocked |= name.startswith("duckduckgo")
+                    tried.append(f"{name}: 요청 제한 또는 챌린지(HTTP {r.status_code})")
+                    continue
+                if not r.is_success:
+                    tried.append(f"{name}: 응답 오류(HTTP {r.status_code})")
+                    continue
+                if parser:
+                    results = parser(r.text, n)
+                elif name == "wikipedia":
+                    results = [{"title": x["title"], "url": "https://en.wikipedia.org/wiki/" + quote(x["key"], safe=""),
+                                "snippet": _strip(x.get("excerpt") or "")} for x in r.json().get("pages", [])[:n]]
+                else:
+                    results = [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": x.get("content", "")}
+                               for x in r.json().get("results", [])[:n]]
+                results = [x for x in results if x["url"].startswith(("http://", "https://"))]
+                if results:
+                    return {"query": query, "results": results, "engine": name}
+                empty = True
+                tried.append(f"{name}: 검색 결과 없음")
+            except (TimeoutError, httpx.TimeoutException):
+                tried.append(f"{name}: 시간 초과")
             except httpx.HTTPError as e:
-                tried.append(f"{name}: {type(e).__name__}"); continue
-            if _challenged(r):
-                tried.append(f"{name}: bot challenge (HTTP {r.status_code})"); continue
-            return {"query": query, "results": parser(r.text, n), "engine": name}
-        sx = os.environ.get("SEARXNG_URL", "")
-        if sx:
-            r = await c.get(sx.rstrip("/") + "/search", params={"q": query, "format": "json"})
-            if r.status_code == 200:
-                res = [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": x.get("content", "")}
-                       for x in r.json().get("results", [])[:n]]
-                return {"query": query, "results": res, "engine": "searxng"}
-            tried.append(f"searxng: HTTP {r.status_code}")
-    raise SearchBlocked("all search engines refused: " + "; ".join(tried))
+                tried.append(f"{name}: 연결 오류({type(e).__name__})")
+            except (KeyError, TypeError, ValueError, AttributeError):
+                tried.append(f"{name}: 응답 형식을 읽을 수 없음")
+    reasons = "; ".join(tried)
+    if empty:
+        return {"query": query, "results": [],
+                "error": f"검색 결과가 없어요. 검색어를 바꿔 다시 시도해 보세요. {reasons}"}
+    raise SearchBlocked("웹 검색에 실패했어요. " + reasons)
 
 
 class _Text(HTMLParser):

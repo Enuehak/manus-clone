@@ -13,6 +13,7 @@ from app.db import get_db
 from app.llm import LLM, MockLLM, clean_messages, normalize, parse_json, strip_think
 from app import memory_seed, crypto
 from app.models import keychat
+from app.sandbox.base import preview_route_manifest
 
 
 # ---------------------------------------------------------------- scripted model
@@ -302,12 +303,84 @@ def test_unknown_tool_is_corrected(monkeypatch):
 
 
 # ---------------------------------------------------------------- memory seed + model continuity
+@pytest.mark.parametrize("timeout_words", ["1초 안에", "timeout=1"])
+def test_user_timeout_is_enforced_when_model_omits_argument(monkeypatch, timeout_words):
+    llm = ScriptLLM(first_tool=("code_exec", {"code": "import time; time.sleep(3)"}))
+    _, frames, _ = run_ws(monkeypatch, message=f"코드를 {timeout_words} 실행해 주세요.",
+                          thinking_mode="fast", llm=llm)
+    tool = next(e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called")
+    assert tool["args"]["timeout"] == 1
+    assert tool["content"]["timed_out"] and tool["content"]["duration_ms"] < 2500
+
+
+def test_distinct_user_timeouts_do_not_shorten_the_second_command(monkeypatch):
+    class TwoCommands(ScriptLLM):
+        async def json(self, messages):
+            if "You operate your own Linux computer" in messages[0]["content"]:
+                calls = sum(m["content"].startswith("Tool result: ") for m in messages)
+                if calls < 2:
+                    return {"tool": "code_exec", "args": {
+                        "code": "import time; time.sleep(2)", "timeout": [1, 10][calls],
+                    }}
+            return await super().json(messages)
+
+    _, frames, _ = run_ws(monkeypatch, message="첫 코드를 1초 안에, 두 번째 코드를 10초 안에 실행해 주세요.",
+                          thinking_mode="fast", llm=TwoCommands())
+    calls = [e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called"]
+    assert [c["args"]["timeout"] for c in calls] == [1, 10]
+    assert [c["content"]["timed_out"] for c in calls] == [True, False]
+
+
 def test_memory_seed_is_idempotent_and_recallable():
     added = memory_seed.ensure_seeded()
     assert memory_seed.ensure_seeded() == 0
     hits = get_db().search_memory("Linux computer tool results")
     blob = json.dumps(hits)
     assert "own Linux computer" in blob or "bash shell" in blob
+
+
+def test_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatch):
+    stale = "/api/v1/preview/old-session/8788/"
+    external = "https://example.org/documentation"
+    get_db().add_memory("task_result", f"Preview startup: Port 8788 at {stale}; docs at {external}")
+    _, _, llm = run_ws(monkeypatch, message="Preview startup port 8788", thinking_mode="fast")
+    assert any(external in prompt for prompt in llm.users)
+    assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
+
+
+def test_openshift_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatch):
+    pod = "sbx-123456789abc-abcd"
+    route = preview_route_manifest(pod, 8788, domain="apps.example.org")
+    default_route = preview_route_manifest(pod, 8788)
+    configured = f"https://{route['spec']['host']}/"
+    assigned = f"https://{default_route['metadata']['name']}-manus-sandbox.apps.example.org/"
+    external = "https://docs.apps.example.org/manual"
+    get_db().add_memory("task_result", f"OpenShift preview routes: [{configured}]({assigned}); docs at {external}")
+    _, _, llm = run_ws(monkeypatch, message="OpenShift preview routes", thinking_mode="fast")
+    assert any(external in prompt for prompt in llm.users)
+    assert all(configured not in prompt and assigned not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
+
+
+def test_final_preview_report_shows_only_current_tool_url(monkeypatch):
+    stale = "/api/v1/preview/old-session/8788/"
+    sid = "fresh-preview"
+    current = f"/api/v1/preview/{sid}/8788/"
+    get_db().add_memory("task_result", f"Preview startup: Old preview {stale} [expired preview]")
+
+    class PreviewLLM(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = f"The old address was {stale} [expired preview]. (URL: /api/v1/preview/.../8788/)"
+            return reply
+
+    _, frames, llm = run_ws(monkeypatch, message="Preview startup 8788", thinking_mode="fast", sid=sid,
+                           llm=PreviewLLM(first_tool=("preview_port", {"port": 8788})))
+    report = [e["data"]["content"] for e in events(frames, "message") if e["data"]["role"] == "assistant"][-1]
+    assert current in report
+    assert stale not in report and "[expired preview]" not in report
+    assert "/api/v1/preview/.../" not in report and "(URL:" not in report
+    assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
 
 
 def test_model_switch_keeps_the_session_context(monkeypatch):

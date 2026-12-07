@@ -13,8 +13,9 @@ from ..llm import get_llm
 from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from . import thinking
-from .reply import ack_for, final_report, sanitize
+from .reply import ACK_KO, ack_for, final_report, sanitize
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, tools_for_task, run_tool, observation
+from .web import SearchBlocked
 
 INTENT_SYS = ("INTENT. Expand the user's request into what they actually need: goals, constraints, edge_cases, "
               "assumptions, the implied_goal behind a short or partial instruction, and success_criteria (how a tool "
@@ -79,6 +80,16 @@ def plan_text(description: object) -> str:
 
 MEMORY_NOTE = ("Relevant memory (notes from earlier, separate tasks; their files are NOT in this workspace -- "
                "do not plan steps about them unless the request names them):")
+_REQUEST_TIMEOUT = re.compile(
+    r"""\btimeout\s*["']?\s*[:=]\s*(\d{1,9})(?![\d.])"""
+    r"|(?<![\d.])(\d{1,9})\s*초\s*(?:안에|이내|제한)|\b(?:within|timeout of)\s+(\d{1,9})\s*(?:seconds?|secs?)\b",
+    re.I,
+)
+_PREVIEW_LINK = re.compile(
+    r"(?:https?://[^/\s<>()`\[\]]+)?/api/v1/preview/(?:[A-Za-z0-9_-]+|\.{3}|…)/[0-9]+(?:/[^\s<>\"'\x60)\]]*)?"
+    r"|https://sbx-[a-z0-9-]{1,12}-[0-9a-f]{4}-p[0-9]+(?:-[a-z0-9-]+)?"
+    r"(?:\.[a-z0-9-]+)+(?:/[^\s<>\"'\x60)\]]*)?(?![a-z0-9.-])"
+)
 _STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "file", "files", "folder", "working",
          "write", "read", "make", "create", "list", "show", "tell", "print", "run", "use", "text", "line", "back",
          "containing", "named", "inside", "output", "command", "shell", "current", "today", "please"}
@@ -87,6 +98,11 @@ _STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "f
 def _words(text: object) -> set[str]:
     raw = "".join(c.lower() if c.isalnum() else " " for c in str(text or "")).split()
     return {w for w in raw if len(w) > 2 and w not in _STOP}
+
+
+def _without_preview_links(text: str) -> str:
+    text = _PREVIEW_LINK.sub("", text).replace("[expired preview]", "")
+    return re.sub(r"\s*\(URL:\s*\)", "", text)
 
 
 def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
@@ -102,7 +118,14 @@ def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
         # saved as "<title>: <summary>": naming the task itself is enough
         return bool(want & _words(text.split(":", 1)[0])) or len(want & _words(text)) >= 2
 
-    return [m for m in rows or [] if keep(m)]
+    out = []
+    for m in rows or []:
+        if not keep(m):
+            continue
+        if m.get("kind") == "task_result":
+            m = {**m, "content": _without_preview_links(m["content"])}
+        out.append(m)
+    return out
 
 
 def normalize_call(d: dict) -> tuple[str, dict]:
@@ -138,6 +161,10 @@ class Runner:
         self.thinking = thinking.resolve(thinking_mode)
         self.criteria = ""      # what "finished" looks like, from intent expansion (used by the verifier)
         self.task: asyncio.Task | None = None
+        self.cleaning_up = False
+        self.request_timeout: int | None = None
+        self.distinct_request_timeouts = False
+        self.preview_urls: dict[int, str] = {}
 
     def _plan_ev(self, steps: list[dict]) -> dict:
         return {"steps": steps, "thinking_mode": self.thinking.name}
@@ -150,6 +177,9 @@ class Runner:
 
     async def run(self, message: str):
         s, db = self.s, get_db()
+        limits = {max(1, int(next(g for g in match.groups() if g))) for match in _REQUEST_TIMEOUT.finditer(message)}
+        self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
+        self.distinct_request_timeouts = len(limits) > 1
         await s.emit("status_update", {"agent_status": "running"})
         await s.emit("message", {"role": "user", "content": message})
         await s.emit("message", {"role": "assistant", "content": ack_for(message)})  # instant ack, no LLM
@@ -208,7 +238,14 @@ class Runner:
                 st.update(status="completed" if res[0] else "failed", result=res[1])
                 history.append(f"Step {st['id']} ({st['description']}): {res[1]}")
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
-            summary = final_report(steps, message)
+            summary = _without_preview_links(final_report(steps, message)).rstrip()
+            if self.preview_urls:
+                korean = ack_for(message) == ACK_KO
+                label = "미리보기" if korean else "Preview"
+                lifetime = ("미리보기 주소는 샌드박스가 실행 중일 때만 열려요. 작업이 끝나면 닫혀요."
+                            if korean else "Preview links work only while the sandbox is running and close when the task ends.")
+                summary += f"\n\n{lifetime}\n\n" + "\n".join(
+                    f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
             db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
             await s.emit("done", {})
@@ -219,6 +256,7 @@ class Runner:
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
         finally:
+            self.cleaning_up = True
             await sbx.stop()
 
     async def _review_plan(self, plan: dict, ctx: str, cap: int) -> dict:
@@ -281,6 +319,8 @@ class Runner:
                 {"role": "user", "content": ctx + ("\nDone so far:\n" + "\n".join(history) if history
                                                    else "\nDone so far: nothing yet.")
                  + f"\n\nDo this step now, with a tool: {task}"}]
+        if self.distinct_request_timeouts:
+            msgs[1]["content"] += "\nSet each execution tool's timeout to the limit requested for that command."
         tag = {"subagent_id": subagent_id} if sub else {}
         depth_tag = {"depth": "deep"} if deep else {}
         if deep and not sub:  # deep: reason before acting (sub-agents stay lean)
@@ -310,6 +350,8 @@ class Runner:
                     return False, f"model could not produce a valid tool call ({type(e).__name__})"
                 continue
             tool, args = normalize_call(d)
+            if self.request_timeout is not None and tool in ("code_exec", "shell_exec"):
+                args = {**args, "timeout": self.request_timeout}
             if not tool:  # valid JSON but no tool chosen: a format retry, not a tool call
                 bad += 1
                 msgs.append({"role": "user", "content": 'Your reply had no "tool". Reply with ONE JSON object: '
@@ -379,13 +421,19 @@ class Runner:
                     content = await self._subagents(sbx, st, args.get("tasks") or [], ctx, cid)
                 else:
                     content = await run_tool(sbx, tool, args, ToolCtx(s, self.sid, cid, st["id"], subagent_id))
+                if tool == "preview_port" and content.get("url"):
+                    self.preview_urls[content["port"]] = content["url"]
                 obs = observation(content)
+            except SearchBlocked as e:
+                content, obs = {"error": str(e), "search_exhausted": True}, f"ERROR: {e}"
             except Exception as e:
                 content, obs = {"error": str(e)}, f"ERROR: {e}"
                 if tool not in TOOLS:  # hallucinated name: name the real ones so the next turn can correct
                     bad += 1
                     obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
             await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
+            if content.get("search_exhausted") or (tool == "browser_extract" and content.get("missing_selector")):
+                return False, content["error"]
             evidence = (evidence + [obs])[-3:]
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
                 bool(content.get("error")) or content.get("exit_code") not in (None, 0)

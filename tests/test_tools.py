@@ -79,6 +79,10 @@ class _H(BaseHTTPRequestHandler):
         if self.command != "HEAD": self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/delayed-heading":
+            return self._send(200, b"<html><body><script>setTimeout(() => {"
+                              b"document.body.insertAdjacentHTML('beforeend', '<h1>Late heading</h1>')"
+                              b"}, 700)</script></body></html>")
         if self.path.startswith("/two"):
             return self._send(200, b"<html><title>Two</title><body>page two</body></html>")
         if self.path.startswith("/echo"):
@@ -160,6 +164,26 @@ def test_code_exec_timeout_clamped_and_validated():
 
 
 # ================================================================ shell / file safety
+def test_execution_tools_have_distinct_defaults_and_shell_respects_explicit_timeout():
+    seen = []
+
+    class Fake:
+        async def write(self, path, content):
+            return {}
+
+        async def shell(self, cmd, timeout=60):
+            seen.append((cmd, timeout))
+            return {"exit_code": 0, "output": ""}
+
+    sbx = Fake()
+    run(run_tool(sbx, "shell_exec", {"command": "true"}))
+    run(run_tool(sbx, "code_exec", {"code": "pass"}))
+    run(run_tool(sbx, "shell_exec", {"command": "true", "timeout": 1}))
+    assert seen[0] == ("true", 60)
+    assert seen[1][0].startswith("timeout -k 2 30 ") and seen[1][1] == 40
+    assert seen[2] == ("true", 1)
+
+
 def test_shell_timeout_kills_process_group(sbx):
     t0 = time.time()
     r = run(sbx.shell("sleep 30 & sleep 30; echo never", timeout=1))
@@ -228,13 +252,40 @@ def test_web_search_primary(mock_http):
     assert r["engine"] == "duckduckgo-html" and r["results"][1]["url"] == "https://example.org/b"
 
 
-def test_web_search_challenge_falls_back_to_lite(mock_http):
-    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(202, text="<html>anomaly detected</html>")
+def test_web_search_empty_html_falls_back_to_lite(mock_http):
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(200, text="<html>no results</html>")
     mock_http["POST lite.duckduckgo.com/lite/"] = lambda r: httpx.Response(200, text=DDG_LITE)
     r = run(web.web_search("q", 10))
     assert r["engine"] == "duckduckgo-lite"
     assert r["results"] == [{"title": "Lite One", "url": "https://lite.example/1", "snippet": "first snip"},
                             {"title": "Lite Two", "url": "https://lite.example/2", "snippet": "second"}]
+
+
+def test_web_search_challenge_switches_to_bing_without_retrying_duckduckgo(mock_http):
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(202, text="anomaly detected")
+    mock_http["POST lite.duckduckgo.com/lite/"] = lambda r: pytest.fail("challenged provider was retried")
+    mock_http["GET www.bing.com/search"] = lambda r: httpx.Response(200, text=(
+        '<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9kb2NzLnB5dGhvbi5vcmcv">'
+        'Python <b>Docs</b></a></h2><p>Official documentation</p></li>'))
+    assert run(web.web_search("Python documentation"))["results"] == [
+        {"title": "Python Docs", "url": "https://docs.python.org/", "snippet": "Official documentation"}]
+
+
+def test_web_search_times_out_and_uses_wikipedia(monkeypatch):
+    async def handler(req):
+        if req.url.host == "html.duckduckgo.com":
+            await asyncio.sleep(1)
+        if req.url.host == "en.wikipedia.org":
+            return httpx.Response(200, json={"pages": [{"key": "Python_(programming_language)", "title": "Python",
+                                                       "excerpt": "<b>Python</b> is a language."}]})
+        return httpx.Response(200, text="<html>no results</html>")
+
+    monkeypatch.setattr(web, "_SEARCH_TIMEOUT", 0.05)
+    monkeypatch.setattr(web, "_transport", httpx.MockTransport(handler))
+    r = run(web.web_search("Python"))
+    assert r["engine"] == "wikipedia"
+    assert r["results"] == [{"title": "Python", "url": "https://en.wikipedia.org/wiki/Python_%28programming_language%29",
+                             "snippet": "Python is a language."}]
 
 
 def test_web_search_searxng_fallback(mock_http, monkeypatch):
@@ -251,6 +302,8 @@ def test_web_search_network_down(mock_http, monkeypatch):
     with pytest.raises(web.SearchBlocked) as e:
         run(web.web_search("q"))
     assert "ConnectError" in str(e.value)
+    assert "웹 검색에 실패했어요." in str(e.value)
+    assert "bing: 연결 오류" in str(e.value) and "wikipedia: 연결 오류" in str(e.value)
 
 
 @pytest.mark.parametrize("q", ["", "   "])
@@ -362,6 +415,14 @@ def test_browser_navigate_extract_type_click_screenshot(sbx, site):
 
 
 @needs_chromium
+def test_browser_extract_waits_briefly_for_a_client_rendered_heading(sbx, site):
+    url, _ = site
+    run(run_tool(sbx, "browser_navigate", {"url": url + "/delayed-heading"}))
+    result = run(run_tool(sbx, "browser_extract", {"selector": "h1"}))
+    assert result["text"] == "Late heading"
+
+
+@needs_chromium
 def test_browser_bad_selector_and_bad_url_fail_cleanly(sbx, site):
     url, _ = site
     run(run_tool(sbx, "browser_navigate", {"url": url}, Ctx()))
@@ -449,6 +510,20 @@ def test_preview_local_proxy_roundtrip(sbx, site):
     assert c.get(f"/api/v1/preview/other-session/{port}/").status_code == 404                      # other session
     run(sbx.stop())
     assert c.get(f"/api/v1/preview/{sbx.sid}/{port}/").status_code == 404                           # gone after stop
+
+
+def test_ws_final_message_warns_that_preview_is_temporary(site):
+    _, port = site
+    sid = "preview-expiry-report"
+    evs = _ws_run(_script([["preview_port", {"port": port}]]), sid)
+    url = f"/api/v1/preview/{sid}/{port}/"
+    for _ in range(50):
+        if sid not in PREVIEWS:
+            break
+        time.sleep(0.02)
+    assert TestClient(app).get(url).status_code == 404
+    report = [f["data"]["content"] for f in evs if f["event"] == "message" and f["data"]["role"] == "assistant"][-1]
+    assert url in report and "only while the sandbox is running" in report
 
 
 def test_preview_upstream_down_502(sbx):
@@ -572,6 +647,52 @@ def _ws_run(msg, sid, n=600):
 
 def _script(steps):
     return "do the scripted thing\nMOCK_SCRIPT: " + json.dumps(steps) + "\n"
+
+
+def test_ws_all_search_providers_failed_reports_korean_reason_in_final_chat(mock_http, monkeypatch):
+    monkeypatch.delenv("SEARXNG_URL", raising=False)
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(202)
+    mock_http["GET www.bing.com/search"] = lambda r: httpx.Response(403)
+    mock_http["GET en.wikipedia.org/w/rest.php/v1/search/page"] = lambda r: httpx.Response(503)
+    evs = _ws_run(_script([["web_search", {"query": "Python"}], ["web_search", {"query": "Python again"}]]),
+                  "search-exhausted")
+    searches = [f["data"] for f in evs if f["event"] == "tool" and f["data"]["status"] == "called"]
+    assert len(searches) == 1
+    messages = [f["data"]["content"] for f in evs if f["event"] == "message" and f["data"]["role"] == "assistant"]
+    assert "웹 검색에 실패했어요." in messages[-1]
+    assert "bing: 요청 제한 또는 챌린지(HTTP 403)" in messages[-1]
+    assert "wikipedia: 응답 오류(HTTP 503)" in messages[-1]
+
+
+def test_ws_empty_search_allows_a_broader_query(mock_http, monkeypatch):
+    monkeypatch.delenv("SEARXNG_URL", raising=False)
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(
+        200, text=DDG_HTML if r.content == b"q=Python&kl=wt-wt" else "<html>No results</html>")
+    mock_http["GET en.wikipedia.org/w/rest.php/v1/search/page"] = lambda r: httpx.Response(200, json={"pages": []})
+    evs = _ws_run(_script([["web_search", {"query": "obscure Python query"}],
+                          ["web_search", {"query": "Python"}]]), "search-broadened")
+    results = [f["data"]["content"] for f in evs if f["event"] == "tool" and f["data"]["status"] == "called"]
+    assert len(results) == 2
+    assert results[0]["results"] == [] and not results[0].get("search_exhausted")
+    assert "검색 결과가 없어요." in results[0]["error"]
+    assert results[1]["results"]
+
+
+@needs_chromium
+def test_ws_missing_browser_selector_is_terminal_without_waiting_or_substituting_body(site):
+    url, _ = site
+    evs = _ws_run(_script([
+        ["browser_navigate", {"url": url + "/two"}],
+        ["browser_extract", {"selector": "h1"}],
+        ["browser_extract", {"selector": "body"}],
+    ]), "missing-heading")
+    extracts = [f["data"] for f in evs if f["event"] == "tool" and f["data"]["status"] == "called"
+                and f["data"]["function"] == "browser_extract"]
+    assert len(extracts) == 1 and extracts[0]["duration_ms"] < 2500
+    assert extracts[0]["content"]["missing_selector"] == "h1" and "text" not in extracts[0]["content"]
+    messages = [f["data"]["content"] for f in evs if f["event"] == "message" and f["data"]["role"] == "assistant"]
+    assert "페이지에 해당 요소가 없어요. 선택자: h1" in messages[-1]
+    assert "page two" not in messages[-1]
 
 
 @needs_chromium

@@ -8,11 +8,11 @@ from ..config import settings
 from . import media, web
 
 TOOLS = {
-    "shell_exec": "Run a bash command in your computer's working folder. args: {command}",
+    "shell_exec": "Run a bash command in your computer's working folder. args: {command, timeout?: seconds<=120}",
     "file_read": "Read a file. args: {path}",
     "file_write": "Write a file. args: {path, content}",
     "code_exec": "Run a code snippet and get stdout/stderr. args: {language: python|node, code, timeout?: seconds<=120}",
-    "web_search": "Search the web (DuckDuckGo). args: {query, max_results?}",
+    "web_search": "Search for public web results. args: {query, max_results?}",
     "web_fetch": "Fetch a URL as plain text. args: {url, max_chars?}",
     "browser_navigate": "Open a URL in your browser (screenshot returned). args: {url}",
     "browser_click": "Click an element in the browser. args: {selector} or {x, y}",
@@ -88,12 +88,16 @@ def _q(s: str) -> str:
     return "'" + s.replace("'", "'\"'\"'") + "'"
 
 
+def _exec_timeout(args: dict, default: int) -> int:
+    return max(1, min(int(args.get("timeout", default) or default), 120))
+
+
 async def code_exec(sbx, args: dict) -> dict:
     lang = str(args.get("language", "python")).lower()
     if lang not in LANGS:
         raise ValueError(f"unsupported language {lang} (python|node)")
     ext, interp = LANGS[lang]
-    t = max(1, min(int(args.get("timeout", 30) or 30), 120))
+    t = _exec_timeout(args, 30)
     path = f".mc/code_{uuid.uuid4().hex[:8]}.{ext}"
     await sbx.write(path, str(args.get("code", "")))
     t0 = time.time()
@@ -135,6 +139,8 @@ async def _browser_call(sbx, action: str, args: dict, ctx=None) -> dict:
         res = json.loads(marked[-1][len("__MC_RESULT__"):])
     except (ValueError, IndexError):
         res = {"error": f"browser driver failed (exit {r['exit_code']}): {r['output'][-800:]}"}
+    if selector := res.get("missing_selector"):
+        return {**res, "error": f"페이지에 해당 요소가 없어요. 선택자: {selector}"}
     shot_path = res.pop("screenshot_path", None)
     shot = None
     if shot_path:
@@ -289,8 +295,9 @@ def schedule_task(args: dict, sid: str = "") -> dict:
 
 async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
     if name == "shell_exec":
-        r = await sbx.shell(str(args.get("command", "")))
-        return {"console": [{"command": args.get("command"), "output": r["output"], "exit_code": r["exit_code"]}]}
+        r = await sbx.shell(str(args.get("command", "")), timeout=_exec_timeout(args, 60))
+        return {"timed_out": r["exit_code"] in (-1, 124),
+                "console": [{"command": args.get("command"), "output": r["output"], "exit_code": r["exit_code"]}]}
     if name == "file_read":
         return await sbx.read(str(args.get("path", "")))
     if name == "file_write":
