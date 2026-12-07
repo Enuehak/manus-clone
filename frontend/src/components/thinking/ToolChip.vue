@@ -46,9 +46,9 @@ function onClick() { emit('select', { stepId: props.stepId, toolId: props.toolId
   gap: 6px;
   max-width: 100%;
   padding: 3px 10px;
-  border: 1px solid rgba(52, 50, 45, 0.08);
+  border: 1px solid var(--t08);
   border-radius: 999px;
-  background: rgba(52, 50, 45, 0.04);
+  background: var(--t04);
   color: var(--th-muted);
   font-family: var(--th-font);
   font-size: 13px;
@@ -56,8 +56,8 @@ function onClick() { emit('select', { stepId: props.stepId, toolId: props.toolId
   cursor: pointer;
   transition: background-color 150ms var(--ease-tw), border-color 150ms var(--ease-tw), color 150ms var(--ease-tw);
 }
-.tool-chip:hover { background: rgba(52, 50, 45, 0.08); color: var(--th-text); }
-.tool-chip.is-selected { border-color: var(--th-accent); color: var(--th-text); background: rgba(0, 129, 242, 0.06); }
+.tool-chip:hover { background: var(--t08); color: var(--th-text); }
+.tool-chip.is-selected { border-color: var(--th-accent); color: var(--th-text); background: var(--ac06); }
 .tool-chip:focus-visible { outline: 2px solid var(--th-accent); outline-offset: 2px; }
 .icon { flex: none; }
 .verb { flex: none; white-space: nowrap; }

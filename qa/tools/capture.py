@@ -24,6 +24,7 @@ ap.add_argument('--run', type=int, default=1)
 ap.add_argument('--targets', default='')
 ap.add_argument('--dist', default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'frontend', 'dist'))
 ap.add_argument('--port', type=int, default=4185)
+ap.add_argument('--scheme', default='light', choices=['light', 'dark'])
 ap.add_argument('--out', default='/workspace/tmp/qa-capture')
 A = ap.parse_args()
 OUT = f'{A.out}/{A.w}x{A.h}/run{A.run}'
@@ -168,7 +169,7 @@ def main():
         b = pw.chromium.launch(args=['--disable-gpu', '--no-sandbox', '--font-render-hinting=none'])
         for t in TARGETS:
             ctx = b.new_context(viewport={'width': A.w, 'height': A.h}, device_scale_factor=1, locale='en-US',
-                                timezone_id='America/Los_Angeles', color_scheme='light')
+                                timezone_id='America/Los_Angeles', color_scheme=A.scheme)
             p = ctx.new_page()
             try:
                 p.goto(t['url'], wait_until='domcontentloaded', timeout=60000)

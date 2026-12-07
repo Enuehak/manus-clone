@@ -132,7 +132,7 @@ function leave(el, done) {
    1px top border, row 20px at padding 10px 16px, thumb 30x20 at x=349, 16px state icon at x=391, current-step title at x=415 (14/20),
    "Step 4/4" 13/18 #737373 at the right. The card tucks 20px under the composer below it. */
 .plan { font-family: var(--th-font); color: var(--th-text); font-size: 14px; height: 62px; box-sizing: border-box;
-  background: #fafafa; border: 1px solid rgba(0,0,0,.06); border-bottom: 0; border-radius: 22px 22px 0 0;
+  background: var(--card-gray); border: 1px solid var(--a06); border-bottom: 0; border-radius: 22px 22px 0 0;
   padding: 10px 16px 32px; box-shadow: 0 8px 16px rgba(0,0,0,.02); overflow: hidden; }
 .plan.is-open { height: auto; max-height: 320px; padding-bottom: 12px; overflow: auto; }
 .plan-header, .step-row {
@@ -140,12 +140,12 @@ function leave(el, done) {
 }
 .plan-header { height: 20px; color: var(--th-text); font-weight: 400; font-size: 14px; line-height: 20px; gap: 8px; }
 .plan-header:focus-visible, .step-row:focus-visible { outline: 2px solid var(--th-accent); outline-offset: 2px; border-radius: 6px; }
-.plan-thumb { width: 30px; height: 20px; margin-right: 4px; flex: none; border-radius: 3px; background: #fff; border: 1px solid rgba(0,0,0,.08); display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 3px; overflow: hidden; }
+.plan-thumb { width: 30px; height: 20px; margin-right: 4px; flex: none; border-radius: 3px; background: var(--surface); border: 1px solid var(--a08); display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 3px; overflow: hidden; }
 .plan-thumb i { display: block; height: 2px; border-radius: 1px; background: #d6d6d4; }
 .plan-thumb i:first-child { width: 60%; background: #b9c6d8; }
 .plan-thumb i:nth-child(2) { width: 85%; }
 .plan-thumb i:last-child { width: 45%; }
-.plan-done { color: var(--function-success, #3da546); }
+.plan-done { color: var(--function-success, var(--ok)); }
 .plan-chev { margin-left: -4px; }
 .plan-state { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--th-muted); }
 .ticker { position: relative; flex: 1; min-width: 0; height: 20px; overflow: hidden; }
@@ -158,14 +158,14 @@ function leave(el, done) {
 .plan-list { margin-top: 8px; }
 .step { position: relative; }
 .step-row { min-height: 28px; padding: 4px 6px; border-radius: 8px; transition: background-color 150ms var(--ease-tw); }
-.step-row:hover { background: rgba(52, 50, 45, 0.04); }
-.step.is-doing > .step-row { background: rgba(0, 129, 242, 0.06); }
+.step-row:hover { background: var(--t04); }
+.step.is-doing > .step-row { background: var(--ac06); }
 .step.is-doing .step-title { color: var(--th-text); font-weight: 500; }
 .step.is-done .step-title, .step.is-todo .step-title { color: var(--th-muted); }
 .step-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-chev { color: var(--th-muted); flex: none; }
 .step-icon { width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--th-muted); }
-.check { width: 17px; height: 17px; border-radius: 50%; background: rgba(52, 50, 45, 0.08); display: inline-flex; align-items: center; justify-content: center; color: var(--th-muted); }
+.check { width: 17px; height: 17px; border-radius: 50%; background: var(--t08); display: inline-flex; align-items: center; justify-content: center; color: var(--th-muted); }
 .todo { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(133, 132, 129, 0.5); }
 .step-body { padding: 2px 0 6px 31px; border-left: 1px dashed rgba(133, 132, 129, 0.35); margin-left: 14px; }
 .item { padding: 3px 0; }
