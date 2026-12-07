@@ -270,6 +270,8 @@ def test_rotation_passes_over_keys_whose_account_lacks_the_model(tmp_path):
              "VALUES(?,?,?,?,?,?,?,?)", (f"k{i}", "openrouter", "x", "0000", "a", json.dumps(models), i, i))
     got = [pool.take("openrouter", db=db, model="openrouter/b")["id"] for _ in range(4)]
     assert set(got) == {"k1", "k2"}  # k0 does not list "b"; a key with no list is not ruled out
+    db.x("DELETE FROM api_keys WHERE id IN ('k1','k2')")
+    assert pool.take("openrouter", db=db, model="openrouter/b")["id"] == "k0"  # nobody lists it: still tried
 
 
 def test_deleting_a_key_moves_schedules_to_the_surviving_key(tmp_path):

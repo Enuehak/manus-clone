@@ -82,12 +82,14 @@ def _lists(row, model: str | None) -> bool:
 def take(provider: str, base_url: str | None = None, skip: set[str] | None = None, db: DB | None = None,
          now: float | None = None, model: str | None = None):
     """The next usable key of the pool (least recently used first), counted as used. None when none is left.
-    With `model`, keys whose account does not list it are passed over."""
+    With `model`, keys whose account lists it go first."""
     db = db or get_db()
     now = now or time.time()
     with _TAKE:  # pick + stamp in one step so two concurrent calls get different keys
         rows = [r for r in members(provider, base_url, db)
-                if r["id"] not in (skip or ()) and key_status(r, now) == OK and _lists(r, model)]
+                if r["id"] not in (skip or ()) and key_status(r, now) == OK]
+        # a model no stored list names (an override, or past the stored part of a long catalog) is tried on any key
+        rows = [r for r in rows if _lists(r, model)] or rows
         if not rows:
             return None
         row = min(rows, key=lambda r: (r["rr"] or 0))
