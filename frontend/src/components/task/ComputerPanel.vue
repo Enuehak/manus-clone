@@ -17,6 +17,7 @@ const props = defineProps({
   selectedToolId: { type: String, default: null },
   steps: { type: Array, default: () => [] },         // [{id,description,status}]
   fileToOpen: { type: Object, default: null },        // attachment/file requested from the chat
+  phoneSheet: { type: Boolean, default: false },
   sessionId: { type: String, default: '' }            // needed by take-control (/api/v1/sandbox/{sid})
 })
 const emit = defineEmits(['close', 'maximize', 'update:step'])
@@ -30,11 +31,6 @@ let timer = null
 const isLive = computed(() => index.value < 0 || index.value >= total.value - 1)
 const curIdx = computed(() => (index.value < 0 ? total.value - 1 : Math.min(index.value, total.value - 1)))
 const current = computed(() => frames.value[curIdx.value] || null)
-watch(() => props.selectedToolId, id => {
-  if (!id) return
-  const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
-  if (i >= 0) { opened.value = null; stop(); index.value = i }
-})
 
 function toolKind(f) {
   const n = (f?.data?.name || f?.data?.tool || f?.data?.function || '').toLowerCase()
@@ -64,6 +60,11 @@ watch(() => props.fileToOpen, a => {
     fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
   }
 }, { immediate: true })
+watch(() => props.selectedToolId, id => {
+  if (!id) return
+  const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
+  if (i >= 0) { opened.value = null; stop(); index.value = i }
+}, { immediate: props.phoneSheet })
 const view = computed(() => (mode.value !== 'auto' ? mode.value
   : opened.value ? (openedIsImage.value ? 'image' : 'editor')
   : current.value ? toolKind(current.value) : 'editor'))
@@ -160,7 +161,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 </script>
 
 <template>
-  <aside class="pc" data-test="pc">
+  <aside class="pc" :class="{ 'pc--sheet': phoneSheet }" data-test="pc">
     <header class="pc__head">
       <div ref="menuRef" class="pc__pillwrap">
         <button class="pc__pill" :aria-expanded="menu" :title="computerTitle" @click="menu = !menu">
@@ -185,11 +186,19 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
     </header>
 
     <div class="pc__status" :title="usingTitle || undefined" data-test="pc-status">
-      <span class="pc__using">{{ usingPrefix }}</span>
-      <span class="pc__tool" data-test="pc-tool"><template v-if="isKo"><b>{{ t(viewLabel) }}</b>를 사용 중입니다</template><template v-else>{{ viewLabel }}</template></span>
+      <span v-if="phoneSheet && isKo" class="pc__using" data-test="pc-tool">{{ usingTitle }}</span>
+      <template v-else>
+        <span class="pc__using">{{ usingPrefix }}</span>
+        <span class="pc__tool" data-test="pc-tool"><template v-if="isKo"><b>{{ t(viewLabel) }}</b>를 사용 중입니다</template><template v-else>{{ viewLabel }}</template></span>
+      </template>
       <span class="pc__sep" aria-hidden="true" />
-      <span class="pc__act" data-test="pc-action">{{ current ? verb : 'Waiting for the first tool' }}</span>
-      <code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
+      <span v-if="phoneSheet" class="pc__act pc__act--inline" data-test="pc-action">
+        {{ current ? verb : 'Waiting for the first tool' }}<code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
+      </span>
+      <template v-else>
+        <span class="pc__act" data-test="pc-action">{{ current ? verb : 'Waiting for the first tool' }}</span>
+        <code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
+      </template>
     </div>
 
     <div class="pc__body">
@@ -223,7 +232,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         <div v-else class="pc__empty">No deck yet.</div>
       </div>
       <div v-else class="pc__doc" data-test="pc-editor">
-        <pre class="code"><code v-html="docText ? mdSource(docText) : 'No file open.'"></code></pre>
+        <pre class="code"><code v-html="docText ? mdSource(docText, phoneSheet) : 'No file open.'"></code></pre>
       </div>
     </div>
 
@@ -352,4 +361,10 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .pc__ok{color:var(--function-success,var(--ok))}
 .pc__chev{transition:transform 200ms cubic-bezier(.4,0,.2,1)}
 .pc__chev.open{transform:rotate(180deg)}
+.pc--sheet{box-shadow:none}
+.pc--sheet .pc__status{padding:12px 24px 12px 16px}
+.pc--sheet .pc__using{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
+.pc--sheet .pc__act--inline{flex:1}
+.pc--sheet .pc__file{margin-left:4px}
+.pc--sheet .pc__doc :deep(.k-h){font-weight:400}
 </style>

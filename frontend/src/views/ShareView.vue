@@ -12,12 +12,18 @@ import '../components/thinking/animations.css'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { newState, apply } from '../stores/session.js'
 import { t } from '../lib/i18n.js'
+import logoSvg from '../assets/manus-logo.svg?raw'
 
 const props = defineProps({ token: { type: String, required: true } })
 
 const wide = typeof window === 'undefined' ? true : window.innerWidth > 900
 const showComputer = ref(wide)
 const maximized = ref(false)
+const phoneQuery = typeof matchMedia === 'function' ? matchMedia('(width < 768px)') : null
+const phone = ref(Boolean(phoneQuery?.matches))
+const updatePhone = e => { phone.value = e.matches }
+onMounted(() => phoneQuery?.addEventListener('change', updatePhone))
+onBeforeUnmount(() => phoneQuery?.removeEventListener('change', updatePhone))
 
 const payload = ref(null)
 const events = ref([])          // [{event, data, ts}]
@@ -28,6 +34,10 @@ const playing = ref(false)
 const speed = ref(1)
 const chosenTool = ref(null)
 const openFile = ref(null)
+const more = ref(false)
+const moreButton = ref(null)
+const computer = ref(null)
+let computerBack = null
 let timer = null
 
 const state = ref(newState('shared', 'Shared task'))
@@ -50,6 +60,12 @@ const title = computed(() => payload.value?.session?.title || s.value.title || '
 const MAP = { pending: 'todo', running: 'doing', completed: 'done', failed: 'failed' }
 const planSteps = computed(() => (s.value.plan || []).map(p => ({ id: p.id, title: p.description, status: MAP[p.status] || 'todo', description: p.description, raw: p.status })))
 const panelSteps = computed(() => (s.value.plan || []).map(p => ({ id: p.id, description: p.description, status: p.status })))
+const lastTool = computed(() => s.value.events.findLast(e => e.type === 'tool')?.data)
+const thumbText = computed(() => {
+  const d = lastTool.value
+  const content = d?.content?.content || d?.args?.content || d?.args?.command
+  return typeof content === 'string' ? content.slice(0, 600) : ''
+})
 const modelShort = computed(() => payload.value?.session?.model_badge || modelBadge(s.value.model))
 const modelText = computed(() => payload.value?.session?.model_label
   || modelLabel(s.value.model))
@@ -58,6 +74,7 @@ const pct = computed(() => (total.value ? (shown.value / total.value) * 100 : 0)
 const atEnd = computed(() => shown.value >= total.value)
 const replaying = ref(false)     // transport controls are up (Watch again pressed, or scrubbing)
 const home = () => { location.hash = '#/' }
+const computerTitle = t("Agent's computer")
 
 function stop() { playing.value = false; clearInterval(timer); timer = null }
 
@@ -80,19 +97,35 @@ function play() {
   clearInterval(timer)
   timer = setTimeout(tick, 200)
 }
+function watchAgain() {
+  if (phone.value && replaying.value) jumpEnd()
+  else play()
+}
 function toggle() { playing.value ? stop() : play() }
 function stepBy(d) { stop(); shown.value = Math.max(0, Math.min(total.value, shown.value + d)) }
-function jumpEnd() { stop(); shown.value = total.value; replaying.value = false }
+function jumpEnd() {
+  stop(); shown.value = total.value; replaying.value = false
+  if (phone.value) nextTick(scrollToEnd)
+}
 function onTrack(e) {
   stop()
   const r = e.currentTarget.getBoundingClientRect()
   shown.value = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total.value)
 }
 function setSpeed(v) { speed.value = v; if (playing.value) { stop(); play() } }
-const selectTool = id => { chosenTool.value = id; openFile.value = null; showComputer.value = true }
+function openComputer() {
+  if (phone.value && !showComputer.value) computerBack = document.activeElement
+  showComputer.value = true
+}
+const openFromThumb = () => { chosenTool.value = null; openFile.value = null; openComputer() }
+const selectTool = id => { chosenTool.value = id; openFile.value = null; openComputer() }
 const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so clicking the same file again reopens it
-   chosenTool.value = null; filesShown.value = null; showComputer.value = true }
+   chosenTool.value = null; filesShown.value = null; openComputer() }
 const filesShown = ref(null)   // attachments listed by "View all files in this task" (a page-wide dialog, as on the live share page)
+const attachments = computed(() => {
+  const files = s.value.events.flatMap(e => e.data?.attachments || [])
+  return [...new Map(files.map(f => [f.asset || f.filename, f])).values()]
+})
 const fdEl = ref(null)
 let fdBack = null
 watch(filesShown, (v, was) => {
@@ -109,7 +142,18 @@ function fdKey(e) {
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
 }
 const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
-const closePanel = () => { showComputer.value = false; maximized.value = false }
+function dismissMore() {
+  more.value = false
+  moreButton.value?.focus()
+}
+function closePanel() {
+  showComputer.value = false
+  maximized.value = false
+  if (phone.value) nextTick(() => { (computerBack?.isConnected ? computerBack : moreButton.value)?.focus() })
+}
+watch(showComputer, open => {
+  if (open && phone.value) nextTick(() => computer.value?.querySelector('[data-test=pc-hide]')?.focus({ preventScroll: true }))
+})
 
 async function load() {
   loading.value = true
@@ -168,15 +212,25 @@ function bindBar() {
   syncBar()
 }
 watch([loading, shown, showComputer], () => nextTick(bindBar), { flush: 'post' })
+function scrollToEnd() {
+  const el = col.value?.querySelector('[data-test=chat-scroll]')
+  if (el) el.scrollTop = el.scrollHeight
+}
+watch(loading, async busy => {
+  if (busy || !phone.value || err.value) return
+  await nextTick()
+  scrollToEnd()
+}, { flush: 'post' })
 onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.disconnect() })
 </script>
 
 <template>
   <div class="share" :class="{ split: showComputer && s && !err, max: maximized }">
-    <div ref="col" class="chatcol" data-test="chat-col">
+    <div ref="col" class="chatcol" data-test="chat-col" :inert="phone && showComputer && !loading && !err || undefined">
       <div v-if="bar.show" class="sbar" aria-hidden="true" :style="{ height: bar.height + 'px', transform: `translateY(${bar.top}px)` }" />
       <header data-test="share-header">
         <a class="mark" href="#/" aria-label="Home" title="Home">
+          <span class="mobile-mark" v-html="logoSvg" aria-hidden="true" />
           <svg width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
         </a>
         <button class="model" data-test="share-badge" title="Shared task"><span>{{ modelText }}</span>
@@ -190,10 +244,18 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
           <button class="ib" :aria-label="showComputer ? 'Hide computer' : 'Show computer'" title="Files and computer" data-test="share-show-computer" @click="showComputer = !showComputer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.1 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.589 3.588A2.4 2.4 0 0 1 20 8v3.25"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m21 22-2.88-2.88"/><circle cx="16" cy="17" r="3"/></svg>
           </button>
-          <button class="ib" aria-label="Replay controls" title="Replay controls" data-test="share-more" @click="replaying = !replaying">
+          <button ref="moreButton" class="ib" :aria-label="phone ? t('More') : 'Replay controls'" :title="phone ? t('More') : 'Replay controls'"
+            :aria-expanded="phone ? more : undefined" data-test="share-more" @click="phone ? more = !more : replaying = !replaying" @keydown.escape="dismissMore">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
           </button>
           <a class="signin" href="#/" data-test="share-signin">{{ t('Sign in') }}</a>
+          <template v-if="phone && more">
+            <div class="more-backdrop" aria-hidden="true" @click="dismissMore" />
+            <div class="more-menu" @keydown.escape.stop="dismissMore">
+              <button @click="copyLink(); dismissMore()">{{ t('Copy link') }}</button>
+              <button @click="dismissMore(); filesShown = attachments">{{ t('View all files') }}</button>
+            </div>
+          </template>
         </div>
       </header>
 
@@ -203,17 +265,32 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
       <div v-else class="chatwrap">
         <ChatColumn :events="s.events" :steps="s.plan" :step-items="s.stepItems" :tools="s.tools"
           :subagents="s.subagents" :model-short="modelShort" :readonly="true"
-          :tail="showComputer ? 148 : 150" :split="showComputer"
+          :tail="phone ? (atEnd && !replaying ? 174.5 : 132) : showComputer ? 148 : 150"
+          :split="showComputer && !phone" :phone-share="phone"
           :selected-tool-id="chosenTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="l => filesShown = l || []" @branch="home" />
         <div class="bottom">
-          <div v-if="atEnd && !replaying" class="bbar" data-test="replay-done">
-            <PlanSteps v-if="planSteps.length && !showComputer" class="planner" :steps="planSteps" :default-open="false"
-              title="Task progress" :current="currentStep?.description || ''" />
+          <div v-if="phone || atEnd && !replaying" class="bbar" :data-test="replaying ? 'replay-bar' : 'replay-done'">
+            <PlanSteps v-if="atEnd && !replaying && planSteps.length && (!showComputer || phone)" class="planner" :steps="planSteps" :default-open="false"
+              title="Task progress" :current="currentStep?.description || ''">
+              <template v-if="phone" #thumbnail>
+                <button class="computer-thumb" type="button" :aria-label="t('Show computer')" data-test="share-computer-thumb" @click="openFromThumb">
+                  <pre v-if="thumbText" aria-hidden="true">{{ thumbText }}</pre>
+                  <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+                </button>
+              </template>
+            </PlanSteps>
             <div class="done" :class="{ attached: planSteps.length && !showComputer }">
+              <span class="mobile-mark" v-html="logoSvg" aria-hidden="true" />
               <svg class="done__mark" width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
-              <p>{{ t('Agent task replay completed.') }}</p>
-              <button class="again" data-test="replay-again" @click="play">{{ t('Watch again') }}</button>
-              <button class="try" data-test="replay-try" @click="home">{{ t('Try it yourself') }}</button>
+              <p>{{ t(replaying ? 'Agent is replaying the task...' : 'Agent task replay completed.') }}</p>
+              <button class="again" :data-test="replaying ? 'replay-live' : 'replay-again'" @click="watchAgain">{{ t(replaying ? 'Go to result' : 'Watch again') }}</button>
+              <button class="try" data-test="replay-try" @click="home">
+                <svg class="try-icon" width="30" height="24" viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14.8 18.3c-2.2 4-7.4 3.3-9.6.9l-3.5-4.3c-1.1-1.4.3-2.6 1.6-1.6l2.5 2.1L2.4 7c-.5-1.3 1.2-2 1.8-.8l2.4 4.6-1.7-6.3c-.4-1.3 1.4-1.9 1.9-.6l2.2 5.8-.8-5.1c-.2-1.4 1.6-1.8 2-.4l1.4 5.6.2-3.1c.2-1.4 2-1.3 2 .1l.2 5.5"/>
+                  <path d="M14.9 18.3c2.2 4 7.4 3.3 9.6.9l3.5-4.3c1.1-1.4-.3-2.6-1.6-1.6l-2.5 2.1L27.3 7c.5-1.3-1.2-2-1.8-.8l-2.4 4.6 1.7-6.3c.4-1.3-1.4-1.9-1.9-.6l-2.2 5.8.8-5.1c.2-1.4-1.6-1.8-2-.4l-1.4 5.6-.2-3.1c-.2-1.4-2-1.3-2 .1l-.2 5.5"/>
+                </svg>
+                {{ t('Try it yourself') }}
+              </button>
             </div>
           </div>
           <div v-else class="rbar" data-test="replay-bar">
@@ -240,7 +317,7 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
             </div>
             <button class="live" :class="{ on: atEnd }" data-test="replay-live" @click="jumpEnd">End</button>
           </div>
-          <p v-if="!atEnd || replaying" class="ro-note">Read-only shared task · credentials are masked</p>
+          <p v-if="!phone && (!atEnd || replaying)" class="ro-note">Read-only shared task · credentials are masked</p>
         </div>
       </div>
     </div>
@@ -256,9 +333,11 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
     </div>
 
     <Transition name="pc">
-      <aside v-if="showComputer && !err && !loading" class="computer" data-test="computer">
+      <aside v-if="showComputer && !err && !loading" ref="computer" class="computer" data-test="computer"
+        :role="phone ? 'dialog' : undefined" :aria-modal="phone || undefined"
+        :aria-label="phone ? computerTitle : undefined" @keydown.esc="phone && closePanel()">
         <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="chosenTool"
-          :file-to-open="openFile" @close="closePanel" @maximize="maximized = !maximized" />
+          :file-to-open="openFile" :phone-sheet="phone" @close="closePanel" @maximize="maximized = !maximized" />
       </aside>
     </Transition>
   </div>
@@ -331,6 +410,7 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .fdname{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fdmeta{font-size:12px;line-height:16px;color:var(--text-3)}
 .fdempty{color:var(--text-3);font-size:14px;padding:8px;margin:0}
+.mobile-mark,.try-icon{display:none}
 @media (max-width:900px){
   .share.split{grid-template-columns:1fr}
   .share.split .chatcol{display:none}
@@ -339,5 +419,36 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
   .rbar,.ro-note,.bbar{width:calc(100% - 24px)}
   .model{font-size:16px;padding-left:8px}
   .speeds{display:none}
+}
+@media (width < 768px){
+  .share,.share.split,.share.split.max{grid-template-columns:minmax(0,1fr)}
+  .share.split .chatcol{display:flex}
+  .share.split.max .chatcol{visibility:visible}
+  .chatcol > header,.share.split .chatcol > header{height:48px;padding:0 16px 0 12px;background:transparent;z-index:6}
+  .chatcol > header::before{content:"";position:absolute;inset:0;background:var(--bg);z-index:-1}
+  .mark,.share.split .mark{width:24px;height:24px}
+  .mark .mobile-mark{transform:translateX(4px)}
+  .mobile-mark{display:flex;width:24px;height:24px;flex:none;color:var(--text)}
+  .mark > svg,.done__mark,.model,.signin,[data-test=share-copy],[data-test=share-show-computer]{display:none}
+  .ttl,.share.split .ttl{margin:0;font-size:16px}
+  .hr{margin:0}
+  .ib,.share.split .ib{width:28px;height:28px}
+  .more-backdrop{position:fixed;inset:0}
+  .more-menu{position:absolute;z-index:1;top:34px;right:0;min-width:160px;padding:4px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 24px var(--mask)}
+  .more-menu button{display:block;width:100%;padding:8px 10px;border:0;border-radius:6px;background:none;color:var(--text);text-align:left;font-size:14px;line-height:20px}
+  .more-menu button:hover,.more-menu button:focus-visible{background:var(--a06)}
+  .bottom{bottom:.5px}
+  .done{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:24px 36px;gap:12px 8px;height:90px;padding:8px}
+  .done .mobile-mark{grid-area:1/1;z-index:1}
+  .done p{grid-area:1/1/2/3;margin:0 0 0 26px}
+  .again{grid-area:2/1;background:transparent;margin-right:.5px}
+  .try{grid-area:2/2;display:flex;align-items:center;justify-content:center;gap:6px;padding-inline:6px;margin-left:-.5px}
+  .try-icon{display:block;flex:none}
+  .planner{font-family:var(--font-ui-ref)}
+  .planner :deep(.plan-count){font-variant-numeric:normal}
+  .computer-thumb{display:grid;place-items:center;width:30px;height:20px;padding:0;border:1px solid var(--a08);border-radius:4px;background:var(--bg);color:var(--text-2);overflow:hidden;cursor:pointer}
+  .computer-thumb pre{align-self:start;width:100%;margin:0;padding:1px;color:var(--code-fg);text-align:left;font:1.5px/1.6px var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none}
+  .sbar{right:2px;width:10px}
+  .computer{position:fixed;inset:0;z-index:50;height:auto;background:var(--bg)}
 }
 </style>

@@ -65,9 +65,9 @@ export function md(src) {
 }
 
 // Markdown source for the computer panel's editor: GitHub-light-ish colours, no line numbers.
-export function mdSource(src) {
+export function mdSource(src, wrapPaths = false) {
   const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n')
-  return lines.map(line => {
+  const markup = lines.map(line => {
     let h = esc(line)
     if (/^\s*(#{1,6})\s/.test(line)) return `<span class="k-h">${h}</span>`
     if (/^\s*([-*_]\s*){3,}$/.test(line)) return `<span class="k-h">${h}</span>`
@@ -77,4 +77,6 @@ export function mdSource(src) {
     h = h.split(/(<span class="k-[bu]">.*?<\/span>|<[^>]+>)/).map((t, i) => (i % 2 ? t : t.replace(/[()[\]{}]/g, '<span class="k-p">$&</span>'))).join('')
     return h || '&nbsp;'
   }).join('\n')
+  return wrapPaths ? markup.split(/(<[^>]+>)/).map((part, i) =>
+    i % 2 ? part : part.replace(/\/(?!\/)(?=\S)/g, '/<wbr>')).join('') : markup
 }

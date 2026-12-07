@@ -617,6 +617,83 @@ def mobile_task_layout(c):
             ctx.close()
 
 
+@test
+def mobile_share_replay_and_computer_sheet(c):
+    ctx = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, device_scale_factor=3,
+                                    is_mobile=True, has_touch=True, color_scheme='dark', locale='ko-KR')
+    try:
+        p = ctx.new_page()
+        errors = []
+        p.on('pageerror', lambda error: errors.append(str(error)))
+        p.goto(BASE + '/?demo=1#/share/demo')
+        replay = p.locator('[data-test=replay-done]')
+        expect(replay).to_be_visible()
+        for selector in ('share-badge', 'share-copy', 'share-show-computer', 'share-signin', 'computer'):
+            expect(p.locator(f'[data-test={selector}]')).to_be_hidden()
+
+        header = p.locator('[data-test=share-header]').bounding_box()
+        title = p.locator('[data-test=share-title]').bounding_box()
+        assert header == {'x': 0, 'y': 0, 'width': 393, 'height': 48}, header
+        assert title == {'x': 44, 'y': 13, 'width': 297, 'height': 22}, title
+        assert p.locator('[data-test=chat-scroll]').evaluate(
+            'e => Math.abs(e.scrollHeight - e.scrollTop - e.clientHeight) <= 1')
+        images = p.locator('.imgs .img')
+        expect(images).to_have_count(2)
+        first, second = [i.bounding_box() for i in images.all()]
+        assert first == {'x': 24, 'y': 0.5, 'width': 204, 'height': 204}, first
+        assert (second['x'], second['y'] - first['y']) == (24, 212), second
+        expect(images.first).to_have_css('border-top-color', 'rgba(255, 255, 255, 0.03)')
+        files = p.locator('[data-test=view-all-files]')
+        expect(files).to_have_text('모든 파일 보기')
+        files_box, chip = files.bounding_box(), p.locator('.fchip').bounding_box()
+        assert files_box['y'] == chip['y'] and files_box['x'] == chip['x'] + chip['width'] + 8
+        expect(p.locator('.fchip__meta')).to_have_text('마크다운 · 3.76 KB')
+        bar = p.locator('.bbar .done').bounding_box()
+        assert bar == {'x': 12, 'y': 592.5, 'width': 369, 'height': 90}, bar
+        p.screenshot(path=f'{A.shots}/e2e-mobile-share.png')
+
+        more = p.locator('[data-test=share-more]')
+        more.tap()
+        expect(more).to_have_attribute('aria-expanded', 'true')
+        p.locator('[data-test=share-header]').get_by_role('button', name='모든 파일 보기', exact=True).tap()
+        dialog = p.locator('[data-test=files-dialog]')
+        expect(dialog).to_be_visible()
+        assert dialog.locator('.fdrow').count() == 4
+        dialog.get_by_role('button', name='Close', exact=True).tap()
+        expect(dialog).to_be_hidden()
+
+        steps = p.locator('.planner .plan-header')
+        steps.tap()
+        expect(steps).to_have_attribute('aria-expanded', 'true')
+        expect(p.locator('.planner .step')).to_have_count(4)
+        steps.tap()
+        expect(steps).to_have_attribute('aria-expanded', 'false')
+
+        thumb = p.locator('[data-test=share-computer-thumb]')
+        thumb.tap()
+        sheet = p.get_by_role('dialog', name='Manus의 컴퓨터')
+        expect(sheet.locator('[data-test=pc-editor]')).to_be_visible()
+        assert sheet.bounding_box() == {'x': 0, 'y': 0, 'width': 393, 'height': 695}
+        expect(p.locator('[data-test=chat-col]')).to_have_attribute('inert', '')
+        p.screenshot(path=f'{A.shots}/e2e-mobile-share-computer.png')
+        sheet.locator('[data-test=pc-hide]').tap()
+        expect(sheet).to_be_hidden()
+        expect(thumb).to_be_focused()
+        assert p.locator('[data-test=chat-scroll]').evaluate(
+            'e => Math.abs(e.scrollHeight - e.scrollTop - e.clientHeight) <= 1')
+
+        replay.locator('[data-test=replay-again]').tap()
+        skip = p.locator('[data-test=replay-bar] [data-test=replay-live]')
+        expect(skip).to_have_text('결과로 이동')
+        skip.tap()
+        expect(replay).to_be_visible()
+        replay.locator('[data-test=replay-try]').tap()
+        p.wait_for_url(re.compile(r'#/\s*$'))
+        assert not errors, errors
+    finally:
+        ctx.close()
+
+
 def main():
     res = []
     with sync_playwright() as pw:
