@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: {interval: weekly, day: wednesday, time: "05:15", timezone: Etc/UTC}
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: {interval: weekly, day: wednesday, time: "05:15", timezone: Etc/UTC}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly, day: wednesday, time: "05:15", timezone: Etc/UTC}
+  - package-ecosystem: docker
+    directories: [/backend, /sandbox, /deploy/worker]
+    schedule: {interval: weekly, day: wednesday, time: "05:15", timezone: Etc/UTC}

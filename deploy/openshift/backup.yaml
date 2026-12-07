@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: manus-db-backup}
+spec:
+  schedule: "45 3 * * *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 300
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector: {matchLabels: {app: backend}}
+                  topologyKey: kubernetes.io/hostname
+          containers:
+            - name: sqlite-backup
+              image: BACKEND_IMAGE
+              command: ["python", "-m", "app.ops.sqlite"]
+              env:
+                - {name: DATA_DIR, value: /data}
+                - {name: OPS_BACKUP_DIR, value: /data/cron-backups}
+              resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {cpu: 100m, memory: 128Mi}}
+              volumeMounts: [{name: data, mountPath: /data}]
+          volumes: [{name: data, persistentVolumeClaim: {claimName: manus-data}}]

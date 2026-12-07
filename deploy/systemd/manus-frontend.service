@@ -1,0 +1,14 @@
+[Unit]
+Description=Manus Clone local frontend
+Wants=manus-backend.service
+After=manus-backend.service
+
+[Service]
+WorkingDirectory=%h/repos/manus-clone/frontend
+EnvironmentFile=-%h/.config/manus-clone/frontend.env
+ExecStart=/usr/bin/env node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4180 --strictPort
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

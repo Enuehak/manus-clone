@@ -8,6 +8,7 @@ spec:
   template:
     metadata: {labels: {app: ollama}}
     spec:
+      restartPolicy: Always
       containers:
         - name: ollama
           image: docker.io/ollama/ollama:latest
@@ -19,6 +20,9 @@ spec:
             - {name: OLLAMA_KEEP_ALIVE, value: "24h"}
             - {name: OLLAMA_NUM_PARALLEL, value: "1"}
           ports: [{containerPort: 11434}]
+          startupProbe: {httpGet: {path: /api/tags, port: 11434}, periodSeconds: 5, failureThreshold: 24}
+          livenessProbe: {httpGet: {path: /api/tags, port: 11434}, periodSeconds: 30, timeoutSeconds: 3}
+          readinessProbe: {httpGet: {path: /api/tags, port: 11434}, periodSeconds: 10, timeoutSeconds: 3}
           resources:
             requests: {cpu: 500m, memory: 2Gi}
             limits: {cpu: 1500m, memory: 4Gi}
