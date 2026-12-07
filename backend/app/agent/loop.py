@@ -15,6 +15,7 @@ from ..workers import distributed as dw
 from . import thinking
 from .reply import ACK_KO, ack_for, final_report, sanitize
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, tools_for_task, run_tool, observation
+from .web import SearchBlocked
 
 INTENT_SYS = ("INTENT. Expand the user's request into what they actually need: goals, constraints, edge_cases, "
               "assumptions, the implied_goal behind a short or partial instruction, and success_criteria (how a tool "
@@ -415,13 +416,15 @@ class Runner:
                 if tool == "preview_port" and content.get("url"):
                     self.preview_urls[content["port"]] = content["url"]
                 obs = observation(content)
+            except SearchBlocked as e:
+                content, obs = {"error": str(e), "search_exhausted": True}, f"ERROR: {e}"
             except Exception as e:
                 content, obs = {"error": str(e)}, f"ERROR: {e}"
                 if tool not in TOOLS:  # hallucinated name: name the real ones so the next turn can correct
                     bad += 1
                     obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
             await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
-            if tool == "browser_extract" and content.get("missing_selector"):
+            if content.get("search_exhausted") or (tool == "browser_extract" and content.get("missing_selector")):
                 return False, content["error"]
             evidence = (evidence + [obs])[-3:]
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (

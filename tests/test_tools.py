@@ -623,6 +623,21 @@ def _script(steps):
     return "do the scripted thing\nMOCK_SCRIPT: " + json.dumps(steps) + "\n"
 
 
+def test_ws_all_search_providers_failed_reports_korean_reason_in_final_chat(mock_http, monkeypatch):
+    monkeypatch.delenv("SEARXNG_URL", raising=False)
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(202)
+    mock_http["GET www.bing.com/search"] = lambda r: httpx.Response(403)
+    mock_http["GET en.wikipedia.org/w/rest.php/v1/search/page"] = lambda r: httpx.Response(200, json={"pages": []})
+    evs = _ws_run(_script([["web_search", {"query": "Python"}], ["web_search", {"query": "Python again"}]]),
+                  "search-exhausted")
+    searches = [f["data"] for f in evs if f["event"] == "tool" and f["data"]["status"] == "called"]
+    assert len(searches) == 1
+    messages = [f["data"]["content"] for f in evs if f["event"] == "message" and f["data"]["role"] == "assistant"]
+    assert "웹 검색에 실패했어요." in messages[-1]
+    assert "bing: 요청 제한 또는 챌린지(HTTP 403)" in messages[-1]
+    assert "wikipedia: 검색 결과 없음" in messages[-1]
+
+
 @needs_chromium
 def test_ws_missing_browser_selector_is_terminal_without_waiting_or_substituting_body(site):
     url, _ = site
