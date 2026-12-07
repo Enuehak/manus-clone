@@ -218,6 +218,7 @@ class Runner:
         self.requested_port: int | None = None
         self.preview_code: dict | None = None
         self.preview_code_ran = False
+        self.preview_shell_succeeded = False
         self.search_sources: dict[str, list[dict]] = {}
         self.search_request = ""
         self.search_attempted = False
@@ -383,10 +384,11 @@ class Runner:
             return False, "작동하는 미리보기 주소를 확인하지 못했어요." if korean else "No working preview URL was verified."
         port = self.requested_port
         if self.preview_code and not self.preview_code_ran:
-            args = dict(self.preview_code)
-            if self.request_timeout is not None:
-                args["timeout"] = self.request_timeout
-            await self._call_tool(sbx, st, "code_exec", args, "preview_launch")
+            if not (self.preview_shell_succeeded and await sbx.preview_ready(port)):
+                args = dict(self.preview_code)
+                if self.request_timeout is not None:
+                    args["timeout"] = self.request_timeout
+                await self._call_tool(sbx, st, "code_exec", args, "preview_launch")
         content, _ = await self._call_tool(sbx, st, "preview_port", {"port": port}, "preview_check")
         if content.get("url"):
             return True, opened
@@ -412,8 +414,8 @@ class Runner:
                     raise ValueError("preview_port needs args.port between 1024 and 65535.")
                 if self.requested_port is not None and port != self.requested_port:
                     raise ValueError(f"Use the requested preview port {self.requested_port}.")
-                if self.preview_code and not self.preview_code_ran:
-                    raise ValueError("Run the user's full code block with code_exec before calling preview_port.")
+                if self.preview_code and not (self.preview_code_ran or self.preview_shell_succeeded):
+                    raise ValueError("Start the server from the user's code before calling preview_port.")
                 if not await sbx.preview_ready(port):
                     raise ValueError(f"No working HTTP server on port {port}. Start it before calling preview_port.")
             if tool == "spawn_subagents":
@@ -425,6 +427,9 @@ class Runner:
             if (tool == "code_exec" and self.preview_code and content.get("exit_code") == 0
                     and args["code"].strip() == self.preview_code["code"].strip()):
                 self.preview_code_ran = True
+            if tool == "shell_exec" and self.preview_code and any(
+                    line.get("exit_code") == 0 for line in content.get("console", [])):
+                self.preview_shell_succeeded = True
             if tool == "preview_port" and content.get("url"):
                 self.preview_urls[content["port"]] = content["url"]
             if tool == "web_search" and content.get("results"):

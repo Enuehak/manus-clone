@@ -442,6 +442,27 @@ def test_new_preview_can_reuse_a_retained_local_port(monkeypatch):
         assert client.get(urls[0]).status_code == 404
 
 
+def test_preview_reuses_a_server_started_with_shell_without_replaying_setup(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    code = (
+        "import subprocess, sys\n"
+        "with open('index.html', 'a') as f:\n"
+        "    f.write('setup once')\n"
+        f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)"
+    )
+    launch = f"python3 <<'PY'\n{code}\nPY"
+    with TestClient(app) as client:
+        _, frames, _ = run_ws(
+            monkeypatch, message=f"Use code_exec then open preview_port {port}.\n```python\n{code}\n```",
+            thinking_mode="fast", llm=ScriptLLM(first_tool=("shell_exec", {"command": launch})), client=client)
+        url = events(frames, "preview")[-1]["data"]["url"]
+        assert client.get(url).text == "setup once"
+        assert not any(e["data"]["function"] == "code_exec" for e in events(frames, "tool"))
+
+
 def test_korean_preview_question_preserves_the_explanation(monkeypatch):
     explanation = "미리보기는 실행 중인 서버를 화면에 보여 줍니다."
 
