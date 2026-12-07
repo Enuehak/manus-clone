@@ -31,10 +31,16 @@ def storage_dir():
     return Path(settings.data_dir) / "manus-v2-files"
 
 
+def private_storage_dir(directory):
+    root = storage_dir()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory != root:
+        directory.mkdir(mode=0o700, exist_ok=True)
+    return directory
+
+
 def filepath(identifier):
-    parent = storage_dir()
-    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return parent / identifier
+    return private_storage_dir(storage_dir()) / identifier
 
 
 def attachment_dir():
@@ -43,9 +49,7 @@ def attachment_dir():
 
 
 def attachment_filepath(identifier):
-    parent = attachment_dir()
-    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return parent / identifier
+    return private_storage_dir(attachment_dir()) / identifier
 
 
 def uploaded(fid):

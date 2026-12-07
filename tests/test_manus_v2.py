@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import stat
 import time
 import zipfile
@@ -182,6 +183,20 @@ def test_task_uploaded_and_inline_attachments_are_staged(local, monkeypatch):
     assert [f["path"] for f in attachments] == ["attachments/0/source.txt", "attachments/1/inline.txt"]
     parts[-1]["file_data"] = "data:text/plain;base64,SGVsbG8h"
     failure(post(local, "task.create", message={"content": parts}), 400, "invalid_argument")
+
+
+def test_attachment_first_creates_private_storage_directories(local):
+    assert not files.storage_dir().exists()
+    previous_umask = os.umask(0o022)
+    try:
+        sid = success(post(local, "task.create", message={"content": [
+            {"type": "file", "file_data": "data:text/plain;base64,MTIzNA=="},
+        ]}))["task_id"]
+    finally:
+        os.umask(previous_umask)
+    settled(local, sid)
+    assert stat.S_IMODE(files.storage_dir().stat().st_mode) == 0o700
+    assert stat.S_IMODE(files.attachment_dir().stat().st_mode) == 0o700
 
 
 def test_url_attachment_rejects_short_disk_write(local, monkeypatch):
