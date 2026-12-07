@@ -137,8 +137,16 @@ async def _browser_call(sbx, action: str, args: dict, ctx=None) -> dict:
     await _ensure_browserd(sbx)
     a = {"action": action, **{k: v for k, v in args.items() if k != "action"}}
     port = getattr(sbx, "browser_port", 9339)
-    r = await sbx.shell(f"MC_BROWSER_PORT={port} python3 .mc/browserd.py call {_q(json.dumps(a))}", timeout=90)
-    marked = [l for l in r["output"].splitlines() if l.startswith("__MC_RESULT__")]
+    command = f"MC_BROWSER_PORT={port} python3 .mc/browserd.py call {_q(json.dumps(a))}"
+    result_path = ".mc/browser-inspect-result" if action == "inspect" else None
+    r = await sbx.shell(command + (f" > {result_path}" if result_path else ""), timeout=90)
+    output = r["output"]
+    if result_path and r["exit_code"] == 0:
+        try:
+            output = base64.b64decode(await sbx.read_b64(result_path)).decode()
+        except (OSError, ValueError) as e:
+            raise RuntimeError("could not read browser inspection result") from e
+    marked = [l for l in output.splitlines() if l.startswith("__MC_RESULT__")]
     try:
         res = json.loads(marked[-1][len("__MC_RESULT__"):])
     except (ValueError, IndexError):
