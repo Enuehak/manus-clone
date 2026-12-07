@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>example domain at DuckDuckGo</title></head>
+<body>
+<!-- Offline stand-in for https://html.duckduckgo.com/html/ so the qa e2e suite exercises the real
+     parse_ddg() (backend/app/agent/web.py) without depending on DuckDuckGo's bot check.
+     Same markup shape the parser reads: div.result blocks with a.result__a and .result__snippet. -->
+<form class="search-form"><input name="q" value="example domain"></form>
+<div class="serp__results">
+
+  <div class="result results_links results_links_deep web-result">
+    <div class="links_main links_deep result__body">
+      <h2 class="result__title">
+        <a rel="nofollow" class="result__a" href="https://example.com/">Example Domain</a>
+      </h2>
+      <a class="result__snippet" href="https://example.com/">This domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination.</a>
+    </div>
+  </div>
+
+  <div class="result results_links results_links_deep web-result">
+    <div class="links_main links_deep result__body">
+      <h2 class="result__title">
+        <a rel="nofollow" class="result__a" href="https://www.iana.org/help/example-domains">IANA — Example Domains</a>
+      </h2>
+      <a class="result__snippet" href="https://www.iana.org/help/example-domains">As described in RFC 2606, example domains are reserved for documentation and testing.</a>
+    </div>
+  </div>
+
+  <div class="result results_links results_links_deep web-result">
+    <div class="links_main links_deep result__body">
+      <h2 class="result__title">
+        <a rel="nofollow" class="result__a" href="https://en.wikipedia.org/wiki/Example.com">example.com - Wikipedia</a>
+      </h2>
+      <a class="result__snippet" href="https://en.wikipedia.org/wiki/Example.com">example.com is a reserved domain name used in examples; the domain was registered in 1992.</a>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

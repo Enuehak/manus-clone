@@ -1,0 +1,31 @@
+# secrets & credentials
+.secrets/
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+backend/data/.fernet.key
+backend/data/*.db
+*.db
+*.sqlite
+*.sqlite3
+
+# dependencies & build
+node_modules/
+frontend/dist/
+dist/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# runtime & logs
+*.log
+mc-runs/

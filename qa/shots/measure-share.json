@@ -1,0 +1,303 @@
+{
+ "header": {
+  "box": [
+   0,
+   0,
+   1440,
+   52
+  ],
+  "tag": "header",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "header_title": {
+  "box": [
+   222,
+   15,
+   1010,
+   22
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "model_selector": {
+  "box": [
+   60,
+   15,
+   124,
+   22
+  ],
+  "tag": "span",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "18px",
+  "lineHeight": "22px",
+  "fontWeight": "500",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "signin_btn": {
+  "box": [
+   1369,
+   17,
+   39,
+   18
+  ],
+  "tag": "span",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "13px",
+  "lineHeight": "18px",
+  "fontWeight": "500",
+  "color": "rgb(255, 255, 255)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)",
+  "textAlign": "center"
+ },
+ "user_bubble": null,
+ "plan_row_text": {
+  "box": [
+   373,
+   859,
+   317,
+   20
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "14px",
+  "lineHeight": "20px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "tool_chip": null,
+ "task_completed": {
+  "box": [
+   368,
+   686,
+   88,
+   20
+  ],
+  "tag": "span",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "14px",
+  "lineHeight": "20px",
+  "fontWeight": "400",
+  "color": "rgb(61, 165, 70)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "file_card": {
+  "box": [
+   344,
+   614,
+   280,
+   56
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgb(255, 255, 255)",
+  "borderTopWidth": "1px",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgba(0, 0, 0, 0.14)",
+  "borderBottomWidth": "1px",
+  "borderBottomColor": "rgba(0, 0, 0, 0.14)",
+  "borderRightWidth": "1px",
+  "borderRightColor": "rgba(0, 0, 0, 0.14)",
+  "borderRadius": "12px",
+  "paddingTop": "8px",
+  "paddingRight": "10px",
+  "paddingBottom": "8px",
+  "paddingLeft": "8px",
+  "gap": "6px"
+ },
+ "planner_bar": {
+  "box": [
+   332,
+   790,
+   776,
+   62
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgb(250, 250, 250)",
+  "borderTopWidth": "1px",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgba(0, 0, 0, 0.06)",
+  "borderBottomWidth": "1px",
+  "borderBottomColor": "rgba(0, 0, 0, 0.06)",
+  "borderRightWidth": "1px",
+  "borderRightColor": "rgba(0, 0, 0, 0.06)",
+  "borderRadius": "22px 22px 0px 0px",
+  "paddingBottom": "20px",
+  "marginBottom": "-20px",
+  "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.02) 0px 8px 16px 0px"
+ },
+ "planner_step_count": {
+  "box": [
+   1026,
+   802,
+   45,
+   18
+  ],
+  "tag": "span",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "13px",
+  "lineHeight": "18px",
+  "fontWeight": "400",
+  "color": "rgb(115, 115, 115)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)",
+  "textAlign": "center"
+ },
+ "replay_bar": {
+  "box": [
+   332,
+   832,
+   776,
+   56
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgb(255, 255, 255)",
+  "borderTopWidth": "1px",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgba(0, 0, 0, 0.06)",
+  "borderBottomWidth": "1px",
+  "borderBottomColor": "rgba(0, 0, 0, 0.06)",
+  "borderRightWidth": "1px",
+  "borderRightColor": "rgba(0, 0, 0, 0.06)",
+  "borderRadius": "12px",
+  "paddingTop": "9px",
+  "paddingRight": "12px",
+  "paddingBottom": "9px",
+  "paddingLeft": "16px"
+ },
+ "replay_text": {
+  "box": [
+   375,
+   850,
+   168,
+   20
+  ],
+  "tag": "p",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "14px",
+  "lineHeight": "20px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "watch_again_btn": {
+  "box": [
+   332,
+   832,
+   776,
+   56
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgb(255, 255, 255)",
+  "borderTopWidth": "1px",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgba(0, 0, 0, 0.06)",
+  "borderBottomWidth": "1px",
+  "borderBottomColor": "rgba(0, 0, 0, 0.06)",
+  "borderRightWidth": "1px",
+  "borderRightColor": "rgba(0, 0, 0, 0.06)",
+  "borderRadius": "12px",
+  "paddingTop": "9px",
+  "paddingRight": "12px",
+  "paddingBottom": "9px",
+  "paddingLeft": "16px"
+ },
+ "try_it_btn": {
+  "box": [
+   955,
+   842,
+   140,
+   36
+  ],
+  "tag": "button",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "14px",
+  "lineHeight": "20px",
+  "fontWeight": "500",
+  "color": "rgb(255, 255, 255)",
+  "backgroundColor": "rgb(26, 26, 25)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)",
+  "borderRadius": "10px",
+  "paddingTop": "8px",
+  "paddingRight": "12px",
+  "paddingBottom": "8px",
+  "paddingLeft": "48px",
+  "gap": "4px",
+  "textAlign": "center"
+ },
+ "agent_paragraph": {
+  "box": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "tag": "p",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "22px",
+  "fontWeight": "600",
+  "letterSpacing": "-0.304px",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ }
+}

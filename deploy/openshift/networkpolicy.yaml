@@ -1,0 +1,25 @@
+# sandbox pods (untrusted code) may not reach ollama/backend; only backend may reach ollama
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ollama-only-from-backend}
+spec:
+  podSelector: {matchLabels: {app: ollama}}
+  ingress: [{from: [{podSelector: {matchLabels: {app: backend}}}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: sandbox-ingress-backend-only}
+spec:
+  podSelector: {matchLabels: {app: manus-sandbox}}
+  ingress: [{from: [{podSelector: {matchLabels: {app: backend}}}]}]
+---
+# preview_port: let the OpenShift router reach sandbox pods (only those with a Route created by the backend are routable).
+# Ports < 1024 are excluded; noVNC (6080) is only reachable if a Route targets it, which preview_port never creates.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: sandbox-ingress-from-router}
+spec:
+  podSelector: {matchLabels: {app: manus-sandbox}}
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {policy-group.network.openshift.io/ingress: ""}}}]
+      ports: [{protocol: TCP, port: 1024, endPort: 65535}]

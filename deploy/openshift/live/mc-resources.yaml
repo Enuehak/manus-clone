@@ -1,0 +1,150 @@
+# manus-clone live deployment on Red Hat OpenShift Developer Sandbox (namespace enuehak-dev)
+# Applied 2026-12-07. Images come from in-cluster ImageStreams built by binary builds
+# (BuildConfigs mc-backend / mc-frontend / mc-sandbox).
+# NOTE: the Developer Sandbox service account used for deployment (salt-ci) may not create
+# Role/RoleBinding objects, so the backend runs AS salt-ci, whose existing permissions already
+# cover pods, pods/exec, services and routes (verified with `oc auth can-i` on 2026-12-07).
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mc-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mc-ollama-models
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mc-ollama
+  labels: {app: mc-ollama}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: mc-ollama}}
+  template:
+    metadata: {labels: {app: mc-ollama}}
+    spec:
+      containers:
+        - name: ollama
+          image: docker.io/ollama/ollama:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: HOME, value: /models}
+            - {name: OLLAMA_MODELS, value: /models}
+            - {name: OLLAMA_HOST, value: "0.0.0.0:11434"}
+            - {name: OLLAMA_KEEP_ALIVE, value: "24h"}
+            - {name: OLLAMA_NUM_PARALLEL, value: "1"}
+          ports: [{containerPort: 11434}]
+          resources:
+            requests: {cpu: 300m, memory: 2Gi}
+            limits: {cpu: "1500m", memory: 4Gi}
+          volumeMounts: [{name: models, mountPath: /models}]
+      volumes: [{name: models, persistentVolumeClaim: {claimName: mc-ollama-models}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mc-ollama}
+spec:
+  selector: {app: mc-ollama}
+  ports: [{port: 11434, targetPort: 11434}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mc-backend
+  labels: {app: mc-backend}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}          # SQLite on RWO PVC -> one replica
+  selector: {matchLabels: {app: mc-backend}}
+  template:
+    metadata: {labels: {app: mc-backend}}
+    spec:
+      serviceAccountName: salt-ci
+      containers:
+        - name: backend
+          image: image-registry.openshift-image-registry.svc:5000/enuehak-dev/mc-backend:latest
+          imagePullPolicy: Always
+          env:
+            - {name: SANDBOX_MODE, value: kubernetes}
+            - {name: SANDBOX_IMAGE, value: "image-registry.openshift-image-registry.svc:5000/enuehak-dev/mc-sandbox:latest"}
+            - {name: DEFAULT_MODEL, value: "ollama_chat/lfm3:1.7b"}
+            - {name: OLLAMA_BASE_URL, value: "http://mc-ollama:11434"}
+            - {name: DATA_DIR, value: /data}
+            - {name: SCHEDULER_ENABLED, value: "1"}
+            - {name: MAX_SUBAGENTS, value: "2"}
+            - {name: SANDBOX_CPU_REQUEST, value: "100m"}
+            - {name: SANDBOX_MEM_REQUEST, value: "384Mi"}
+            - {name: SANDBOX_CPU_LIMIT, value: "500m"}
+            - {name: SANDBOX_MEM_LIMIT, value: "1Gi"}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: mc-secrets, key: SECRET_KEY}}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /api/health, port: 8000}, periodSeconds: 10, initialDelaySeconds: 5}
+          livenessProbe: {httpGet: {path: /api/health, port: 8000}, periodSeconds: 30, initialDelaySeconds: 30, failureThreshold: 3}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: "800m", memory: "1500Mi"}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: mc-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mc-backend}
+spec:
+  selector: {app: mc-backend}
+  ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mc-frontend
+  labels: {app: mc-frontend}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mc-frontend}}
+  template:
+    metadata: {labels: {app: mc-frontend}}
+    spec:
+      containers:
+        - name: frontend
+          image: image-registry.openshift-image-registry.svc:5000/enuehak-dev/mc-frontend:latest
+          imagePullPolicy: Always
+          env:
+            - {name: BACKEND_URL, value: "http://mc-backend.enuehak-dev.svc.cluster.local:8000"}
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mc-frontend}
+spec:
+  selector: {app: mc-frontend}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: mc-frontend
+  annotations:
+    haproxy.router.openshift.io/timeout: 3600s
+spec:
+  to: {kind: Service, name: mc-frontend}
+  port: {targetPort: 8080}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}

@@ -1,0 +1,1 @@
+module.exports=function(){const u=process.env.HTTPS_PROXY||process.env.https_proxy||process.env.HTTP_PROXY||process.env.http_proxy;if(!u)return undefined;const x=new URL(u);return{server:`${x.protocol}//${x.host}`,username:decodeURIComponent(x.username)||undefined,password:decodeURIComponent(x.password)||undefined,bypass:'localhost,127.0.0.1'}}

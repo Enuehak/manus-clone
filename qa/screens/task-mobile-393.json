@@ -1,0 +1,452 @@
+{
+ "viewport": [
+  393,
+  852,
+  3
+ ],
+ "checks": [
+  {
+   "check": "top: no horizontal overflow",
+   "ok": true,
+   "detail": {
+    "sw": 393,
+    "cw": 393,
+    "iw": 393,
+    "ih": 852,
+    "dpr": 3
+   }
+  },
+  {
+   "check": "top: widest element within viewport",
+   "ok": true,
+   "detail": [
+    [
+     393,
+     "DIV.col"
+    ],
+    [
+     377,
+     "DIV.date"
+    ],
+    [
+     377,
+     "DIV.row row--user"
+    ]
+   ]
+  },
+  {
+   "check": "top: header inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 52,
+    "right": 393,
+    "bottom": 52
+   }
+  },
+  {
+   "check": "top: chat inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 852,
+    "right": 393,
+    "bottom": 852
+   }
+  },
+  {
+   "check": "top: composer inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 12,
+    "y": 784,
+    "w": 369,
+    "h": 56,
+    "right": 381,
+    "bottom": 840
+   }
+  },
+  {
+   "check": "tail: no horizontal overflow",
+   "ok": true,
+   "detail": {
+    "sw": 393,
+    "cw": 393,
+    "iw": 393,
+    "ih": 852,
+    "dpr": 3
+   }
+  },
+  {
+   "check": "tail: widest element within viewport",
+   "ok": true,
+   "detail": [
+    [
+     393,
+     "DIV.col"
+    ],
+    [
+     377,
+     "DIV.date"
+    ],
+    [
+     377,
+     "DIV.row row--user"
+    ]
+   ]
+  },
+  {
+   "check": "tail: header inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 52,
+    "right": 393,
+    "bottom": 52
+   }
+  },
+  {
+   "check": "tail: chat inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 852,
+    "right": 393,
+    "bottom": 852
+   }
+  },
+  {
+   "check": "tail: composer inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 12,
+    "y": 784,
+    "w": 369,
+    "h": 56,
+    "right": 381,
+    "bottom": 840
+   }
+  },
+  {
+   "check": "computer panel hidden on phone",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "user bubble inside column",
+   "ok": true,
+   "detail": {
+    "x": 30.5,
+    "y": -1176,
+    "w": 346.5,
+    "h": 96,
+    "right": 377,
+    "bottom": -1080
+   }
+  },
+  {
+   "check": "report card inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 16,
+    "y": -74,
+    "w": 361,
+    "h": 383,
+    "right": 377,
+    "bottom": 309
+   }
+  },
+  {
+   "check": "charts inside viewport",
+   "ok": true,
+   "detail": {
+    "x": 16,
+    "y": 317,
+    "w": 361,
+    "h": 176.5,
+    "right": 377,
+    "bottom": 493.5
+   }
+  },
+  {
+   "check": "thinking button in composer",
+   "ok": true,
+   "detail": {
+    "x": 29,
+    "y": 796,
+    "w": 32,
+    "h": 32,
+    "right": 61,
+    "bottom": 828
+   }
+  },
+  {
+   "check": "tail: done row visible width",
+   "ok": true,
+   "detail": {
+    "x": 16,
+    "y": 633.5,
+    "w": 361,
+    "h": 28,
+    "right": 377,
+    "bottom": 661.5
+   }
+  }
+ ],
+ "raw": {
+  "top": {
+   "doc": {
+    "sw": 393,
+    "cw": 393,
+    "iw": 393,
+    "ih": 852,
+    "dpr": 3
+   },
+   "lists": {
+    "chat": 1
+   },
+   "header": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 52,
+    "right": 393,
+    "bottom": 52
+   },
+   "title": {
+    "x": 44,
+    "y": 15,
+    "w": 257,
+    "h": 22,
+    "right": 301,
+    "bottom": 37
+   },
+   "chat": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 852,
+    "right": 393,
+    "bottom": 852
+   },
+   "computer": null,
+   "bubble": {
+    "x": 30.5,
+    "y": -1176,
+    "w": 346.5,
+    "h": 96,
+    "right": 377,
+    "bottom": -1080
+   },
+   "card": {
+    "x": 16,
+    "y": -74,
+    "w": 361,
+    "h": 383,
+    "right": 377,
+    "bottom": 309
+   },
+   "imgs": {
+    "x": 16,
+    "y": 317,
+    "w": 361,
+    "h": 176.5,
+    "right": 377,
+    "bottom": 493.5
+   },
+   "chips": {
+    "x": 16,
+    "y": 501.5,
+    "w": 361,
+    "h": 120,
+    "right": 377,
+    "bottom": 621.5
+   },
+   "done": {
+    "x": 16,
+    "y": 633.5,
+    "w": 361,
+    "h": 28,
+    "right": 377,
+    "bottom": 661.5
+   },
+   "composer": {
+    "x": 12,
+    "y": 784,
+    "w": 369,
+    "h": 56,
+    "right": 381,
+    "bottom": 840
+   },
+   "planner": {
+    "x": 12,
+    "y": 742,
+    "w": 369,
+    "h": 62,
+    "right": 381,
+    "bottom": 804
+   },
+   "thinking": {
+    "x": 29,
+    "y": 796,
+    "w": 32,
+    "h": 32,
+    "right": 61,
+    "bottom": 828
+   },
+   "widest": [
+    [
+     393,
+     "DIV.col"
+    ],
+    [
+     377,
+     "DIV.date"
+    ],
+    [
+     377,
+     "DIV.row row--user"
+    ],
+    [
+     377,
+     "DIV.bubble bubble--user"
+    ],
+    [
+     377,
+     "DIV.row row--agent msg"
+    ]
+   ]
+  },
+  "tail": {
+   "doc": {
+    "sw": 393,
+    "cw": 393,
+    "iw": 393,
+    "ih": 852,
+    "dpr": 3
+   },
+   "lists": {
+    "chat": 1
+   },
+   "header": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 52,
+    "right": 393,
+    "bottom": 52
+   },
+   "title": {
+    "x": 44,
+    "y": 15,
+    "w": 257,
+    "h": 22,
+    "right": 301,
+    "bottom": 37
+   },
+   "chat": {
+    "x": 0,
+    "y": 0,
+    "w": 393,
+    "h": 852,
+    "right": 393,
+    "bottom": 852
+   },
+   "computer": null,
+   "bubble": {
+    "x": 30.5,
+    "y": -1176,
+    "w": 346.5,
+    "h": 96,
+    "right": 377,
+    "bottom": -1080
+   },
+   "card": {
+    "x": 16,
+    "y": -74,
+    "w": 361,
+    "h": 383,
+    "right": 377,
+    "bottom": 309
+   },
+   "imgs": {
+    "x": 16,
+    "y": 317,
+    "w": 361,
+    "h": 176.5,
+    "right": 377,
+    "bottom": 493.5
+   },
+   "chips": {
+    "x": 16,
+    "y": 501.5,
+    "w": 361,
+    "h": 120,
+    "right": 377,
+    "bottom": 621.5
+   },
+   "done": {
+    "x": 16,
+    "y": 633.5,
+    "w": 361,
+    "h": 28,
+    "right": 377,
+    "bottom": 661.5
+   },
+   "composer": {
+    "x": 12,
+    "y": 784,
+    "w": 369,
+    "h": 56,
+    "right": 381,
+    "bottom": 840
+   },
+   "planner": {
+    "x": 12,
+    "y": 742,
+    "w": 369,
+    "h": 62,
+    "right": 381,
+    "bottom": 804
+   },
+   "thinking": {
+    "x": 29,
+    "y": 796,
+    "w": 32,
+    "h": 32,
+    "right": 61,
+    "bottom": 828
+   },
+   "widest": [
+    [
+     393,
+     "DIV.col"
+    ],
+    [
+     377,
+     "DIV.date"
+    ],
+    [
+     377,
+     "DIV.row row--user"
+    ],
+    [
+     377,
+     "DIV.bubble bubble--user"
+    ],
+    [
+     377,
+     "DIV.row row--agent msg"
+    ]
+   ]
+  }
+ }
+}

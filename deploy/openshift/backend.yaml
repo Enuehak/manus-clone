@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: backend}
+spec:
+  replicas: 1            # SQLite on RWO PVC -> single replica
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: backend}}
+  template:
+    metadata: {labels: {app: backend}}
+    spec:
+      serviceAccountName: manus-backend
+      containers:
+        - name: backend
+          image: BACKEND_IMAGE
+          imagePullPolicy: Always
+          env:
+            - {name: SANDBOX_MODE, value: kubernetes}
+            - {name: SANDBOX_IMAGE, value: "ghcr.io/OWNER/manus-clone-sandbox:latest"}
+            - {name: DEFAULT_MODEL, value: "ollama_chat/lfm3:1.7b"}
+            - {name: OLLAMA_BASE_URL, value: "http://ollama:11434"}
+            - {name: DATA_DIR, value: /data}
+            - {name: SCHEDULER_ENABLED, value: "1"}   # single replica -> scheduler runs here
+            - {name: MAX_SUBAGENTS, value: "2"}       # workers share the task's one sandbox pod (0.5 CPU)
+            # Alexa custom skill (NUGU candle): set the skill id so only your skill may call
+            # /api/v1/alexa/webhook; empty = any caller (local dev only). See deploy/alexa/README.md
+            # - {name: ALEXA_SKILL_ID, value: "amzn1.ask.skill.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"}
+            # - {name: ALEXA_BACKGROUND_RUN, value: "auto"}   # auto | always | off
+            # - {name: SEARXNG_URL, value: "http://searxng:8080"}  # optional self-hosted fallback if DDG bot-challenges
+            # PUBLIC_BASE_URL unset -> preview proxy URLs are relative (/api/v1/preview/...), same origin as the UI
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: manus-secrets, key: SECRET_KEY}}
+            - name: APP_TOKEN
+              valueFrom: {secretKeyRef: {name: manus-secrets, key: APP_TOKEN}}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /api/health, port: 8000}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: 400m, memory: 1Gi}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: manus-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: backend}
+spec: {selector: {app: backend}, ports: [{port: 8000, targetPort: 8000}]}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: backend
+  annotations:
+    haproxy.router.openshift.io/timeout: 3600s
+spec:
+  path: /api
+  to: {kind: Service, name: backend}
+  port: {targetPort: 8000}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}

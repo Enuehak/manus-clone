@@ -1,0 +1,982 @@
+{
+ "pairs": {
+  "1440x900/run1/home": {
+   "whole": {
+    "pixels": 1291570,
+    "ink_px": 386132,
+    "pm_ink": 82.87,
+    "pm": 94.88,
+    "ssim": 0.9017
+   },
+   "masked_px": 4430,
+   "masks": [
+    [
+     714,
+     69,
+     42,
+     17,
+     "brand-word:Manus"
+    ],
+    [
+     204,
+     12,
+     101,
+     32,
+     "logo:header-link"
+    ],
+    [
+     15,
+     13,
+     22,
+     22,
+     "logo:svg"
+    ]
+   ],
+   "regions": {
+    "sidebar": {
+     "pixels": 46316,
+     "ink_px": 46315,
+     "pm_ink": 93.27,
+     "pm": 93.27,
+     "ssim": 0.843,
+     "rect_xywh": [
+      0,
+      0,
+      52,
+      900
+     ],
+     "real_box": null,
+     "clone_box": [
+      0,
+      0,
+      52,
+      900
+     ]
+    },
+    "header": {
+     "pixels": 76924,
+     "ink_px": 10586,
+     "pm_ink": 50.21,
+     "pm": 93.15,
+     "ssim": 0.8138,
+     "rect_xywh": [
+      0,
+      0,
+      1440,
+      56
+     ],
+     "real_box": [
+      0,
+      0,
+      1440,
+      56
+     ],
+     "clone_box": null
+    },
+    "composer": {
+     "pixels": 98304,
+     "ink_px": 97716,
+     "pm_ink": 93.66,
+     "pm": 93.7,
+     "ssim": 0.8339,
+     "rect_xywh": [
+      336,
+      449,
+      768,
+      128
+     ],
+     "real_box": [
+      336,
+      449,
+      768,
+      128
+     ],
+     "clone_box": null
+    },
+    "chat": null,
+    "computer": null
+   }
+  },
+  "1440x900/run1/task-computer": {
+   "whole": {
+    "pixels": 1293167,
+    "ink_px": 472332,
+    "pm_ink": 69.56,
+    "pm": 88.88,
+    "ssim": 0.7287
+   },
+   "masked_px": 2833,
+   "masks": [
+    [
+     55,
+     853,
+     37,
+     14,
+     "brand-word:Manus"
+    ],
+    [
+     763,
+     17,
+     34,
+     13,
+     "brand-word:Manus"
+    ],
+    [
+     736,
+     70,
+     32,
+     12,
+     "brand-word:Manus"
+    ],
+    [
+     18,
+     12,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     21,
+     15,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     29,
+     848,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     740,
+     16,
+     16,
+     16,
+     "logo:svg"
+    ],
+    [
+     761,
+     17,
+     39,
+     13,
+     "brand-word:Agent's"
+    ],
+    [
+     737,
+     70,
+     29,
+     12,
+     "brand-word:Agent"
+    ],
+    [
+     21,
+     15,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     741,
+     16,
+     16,
+     16,
+     "logo:svg"
+    ],
+    [
+     20,
+     14,
+     20,
+     20,
+     "logo:clone"
+    ]
+   ],
+   "regions": {
+    "sidebar": null,
+    "header": {
+     "pixels": 33984,
+     "ink_px": 4089,
+     "pm_ink": 24.75,
+     "pm": 90.95,
+     "ssim": 0.8129,
+     "rect_xywh": [
+      0,
+      0,
+      720,
+      48
+     ],
+     "real_box": [
+      0,
+      0,
+      720,
+      48
+     ],
+     "clone_box": [
+      0,
+      0,
+      720,
+      48
+     ]
+    },
+    "composer": {
+     "pixels": 78106,
+     "ink_px": 41439,
+     "pm_ink": 76.6,
+     "pm": 87.58,
+     "ssim": 0.7353,
+     "rect_xywh": [
+      0,
+      790,
+      720,
+      110
+     ],
+     "real_box": [
+      0,
+      832,
+      720,
+      68
+     ],
+     "clone_box": [
+      24,
+      790,
+      672,
+      98
+     ]
+    },
+    "chat": {
+     "pixels": 646330,
+     "ink_px": 377731,
+     "pm_ink": 82.0,
+     "pm": 89.48,
+     "ssim": 0.7497,
+     "rect_xywh": [
+      0,
+      0,
+      720,
+      900
+     ],
+     "real_box": [
+      0,
+      0,
+      720,
+      900
+     ],
+     "clone_box": [
+      0,
+      0,
+      720,
+      900
+     ]
+    },
+    "computer": {
+     "pixels": 646837,
+     "ink_px": 94601,
+     "pm_ink": 19.88,
+     "pm": 88.28,
+     "ssim": 0.7078,
+     "rect_xywh": [
+      720,
+      0,
+      720,
+      900
+     ],
+     "real_box": [
+      720,
+      0,
+      720,
+      900
+     ],
+     "clone_box": [
+      720,
+      0,
+      720,
+      900
+     ]
+    }
+   }
+  },
+  "1440x900/run1/task-chat": {
+   "whole": {
+    "pixels": 1289746,
+    "ink_px": 118656,
+    "pm_ink": 79.97,
+    "pm": 98.16,
+    "ssim": 0.9577
+   },
+   "masked_px": 6254,
+   "masks": [
+    [
+     60,
+     15,
+     54,
+     22,
+     "brand-word:Manus"
+    ],
+    [
+     375,
+     853,
+     37,
+     14,
+     "brand-word:Manus"
+    ],
+    [
+     22,
+     14,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     25,
+     17,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     349,
+     861,
+     16,
+     16,
+     "logo:svg"
+    ],
+    [
+     349,
+     848,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     367,
+     242,
+     42,
+     26,
+     "brand-word:agent"
+    ],
+    [
+     367,
+     428,
+     42,
+     26,
+     "brand-word:agent"
+    ],
+    [
+     367,
+     698,
+     42,
+     26,
+     "brand-word:agent"
+    ],
+    [
+     21,
+     17,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     20,
+     16,
+     20,
+     20,
+     "logo:clone"
+    ]
+   ],
+   "regions": {
+    "sidebar": null,
+    "header": {
+     "pixels": 73076,
+     "ink_px": 7137,
+     "pm_ink": 12.32,
+     "pm": 91.44,
+     "ssim": 0.8232,
+     "rect_xywh": [
+      0,
+      0,
+      1440,
+      52
+     ],
+     "real_box": [
+      0,
+      0,
+      1440,
+      52
+     ],
+     "clone_box": [
+      0,
+      0,
+      1440,
+      52
+     ]
+    },
+    "composer": {
+     "pixels": 86826,
+     "ink_px": 49148,
+     "pm_ink": 77.59,
+     "pm": 87.31,
+     "ssim": 0.7064,
+     "rect_xywh": [
+      320,
+      790,
+      800,
+      110
+     ],
+     "real_box": [
+      320,
+      790,
+      800,
+      110
+     ],
+     "clone_box": [
+      332,
+      790,
+      776,
+      98
+     ]
+    },
+    "chat": {
+     "pixels": 1289746,
+     "ink_px": 118656,
+     "pm_ink": 79.97,
+     "pm": 98.16,
+     "ssim": 0.9577,
+     "rect_xywh": [
+      0,
+      0,
+      1440,
+      900
+     ],
+     "real_box": [
+      0,
+      0,
+      1440,
+      900
+     ],
+     "clone_box": [
+      0,
+      0,
+      1440,
+      900
+     ]
+    },
+    "computer": null
+   }
+  },
+  "1440x900/run2/home": {
+   "whole": {
+    "pixels": 1291570,
+    "ink_px": 386132,
+    "pm_ink": 82.87,
+    "pm": 94.88,
+    "ssim": 0.9017
+   },
+   "masked_px": 4430,
+   "masks": [
+    [
+     714,
+     69,
+     42,
+     17,
+     "brand-word:Manus"
+    ],
+    [
+     204,
+     12,
+     101,
+     32,
+     "logo:header-link"
+    ],
+    [
+     15,
+     13,
+     22,
+     22,
+     "logo:svg"
+    ]
+   ],
+   "regions": {
+    "sidebar": {
+     "pixels": 46316,
+     "ink_px": 46315,
+     "pm_ink": 93.27,
+     "pm": 93.27,
+     "ssim": 0.843,
+     "rect_xywh": [
+      0,
+      0,
+      52,
+      900
+     ],
+     "real_box": null,
+     "clone_box": [
+      0,
+      0,
+      52,
+      900
+     ]
+    },
+    "header": {
+     "pixels": 76924,
+     "ink_px": 10586,
+     "pm_ink": 50.21,
+     "pm": 93.15,
+     "ssim": 0.8138,
+     "rect_xywh": [
+      0,
+      0,
+      1440,
+      56
+     ],
+     "real_box": [
+      0,
+      0,
+      1440,
+      56
+     ],
+     "clone_box": null
+    },
+    "composer": {
+     "pixels": 98304,
+     "ink_px": 97716,
+     "pm_ink": 93.66,
+     "pm": 93.7,
+     "ssim": 0.8339,
+     "rect_xywh": [
+      336,
+      449,
+      768,
+      128
+     ],
+     "real_box": [
+      336,
+      449,
+      768,
+      128
+     ],
+     "clone_box": null
+    },
+    "chat": null,
+    "computer": null
+   }
+  },
+  "1440x900/run2/task-computer": {
+   "whole": {
+    "pixels": 1293167,
+    "ink_px": 472332,
+    "pm_ink": 69.56,
+    "pm": 88.88,
+    "ssim": 0.7287
+   },
+   "masked_px": 2833,
+   "masks": [
+    [
+     55,
+     853,
+     37,
+     14,
+     "brand-word:Manus"
+    ],
+    [
+     763,
+     17,
+     34,
+     13,
+     "brand-word:Manus"
+    ],
+    [
+     736,
+     70,
+     32,
+     12,
+     "brand-word:Manus"
+    ],
+    [
+     18,
+     12,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     21,
+     15,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     29,
+     848,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     740,
+     16,
+     16,
+     16,
+     "logo:svg"
+    ],
+    [
+     761,
+     17,
+     39,
+     13,
+     "brand-word:Agent's"
+    ],
+    [
+     737,
+     70,
+     29,
+     12,
+     "brand-word:Agent"
+    ],
+    [
+     21,
+     15,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     741,
+     16,
+     16,
+     16,
+     "logo:svg"
+    ],
+    [
+     20,
+     14,
+     20,
+     20,
+     "logo:clone"
+    ]
+   ],
+   "regions": {
+    "sidebar": null,
+    "header": {
+     "pixels": 33984,
+     "ink_px": 4089,
+     "pm_ink": 24.75,
+     "pm": 90.95,
+     "ssim": 0.8129,
+     "rect_xywh": [
+      0,
+      0,
+      720,
+      48
+     ],
+     "real_box": [
+      0,
+      0,
+      720,
+      48
+     ],
+     "clone_box": [
+      0,
+      0,
+      720,
+      48
+     ]
+    },
+    "composer": {
+     "pixels": 78106,
+     "ink_px": 41439,
+     "pm_ink": 76.6,
+     "pm": 87.58,
+     "ssim": 0.7353,
+     "rect_xywh": [
+      0,
+      790,
+      720,
+      110
+     ],
+     "real_box": [
+      0,
+      832,
+      720,
+      68
+     ],
+     "clone_box": [
+      24,
+      790,
+      672,
+      98
+     ]
+    },
+    "chat": {
+     "pixels": 646330,
+     "ink_px": 377731,
+     "pm_ink": 82.0,
+     "pm": 89.48,
+     "ssim": 0.7497,
+     "rect_xywh": [
+      0,
+      0,
+      720,
+      900
+     ],
+     "real_box": [
+      0,
+      0,
+      720,
+      900
+     ],
+     "clone_box": [
+      0,
+      0,
+      720,
+      900
+     ]
+    },
+    "computer": {
+     "pixels": 646837,
+     "ink_px": 94601,
+     "pm_ink": 19.88,
+     "pm": 88.28,
+     "ssim": 0.7078,
+     "rect_xywh": [
+      720,
+      0,
+      720,
+      900
+     ],
+     "real_box": [
+      720,
+      0,
+      720,
+      900
+     ],
+     "clone_box": [
+      720,
+      0,
+      720,
+      900
+     ]
+    }
+   }
+  },
+  "1440x900/run2/task-chat": {
+   "whole": {
+    "pixels": 1289746,
+    "ink_px": 118656,
+    "pm_ink": 79.97,
+    "pm": 98.16,
+    "ssim": 0.9577
+   },
+   "masked_px": 6254,
+   "masks": [
+    [
+     60,
+     15,
+     54,
+     22,
+     "brand-word:Manus"
+    ],
+    [
+     375,
+     853,
+     37,
+     14,
+     "brand-word:Manus"
+    ],
+    [
+     22,
+     14,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     25,
+     17,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     349,
+     861,
+     16,
+     16,
+     "logo:svg"
+    ],
+    [
+     349,
+     848,
+     24,
+     24,
+     "logo:svg"
+    ],
+    [
+     367,
+     242,
+     42,
+     26,
+     "brand-word:agent"
+    ],
+    [
+     367,
+     428,
+     42,
+     26,
+     "brand-word:agent"
+    ],
+    [
+     367,
+     698,
+     42,
+     26,
+     "brand-word:agent"
+    ],
+    [
+     21,
+     17,
+     18,
+     18,
+     "logo:svg"
+    ],
+    [
+     20,
+     16,
+     20,
+     20,
+     "logo:clone"
+    ]
+   ],
+   "regions": {
+    "sidebar": null,
+    "header": {
+     "pixels": 73076,
+     "ink_px": 7137,
+     "pm_ink": 12.32,
+     "pm": 91.44,
+     "ssim": 0.8232,
+     "rect_xywh": [
+      0,
+      0,
+      1440,
+      52
+     ],
+     "real_box": [
+      0,
+      0,
+      1440,
+      52
+     ],
+     "clone_box": [
+      0,
+      0,
+      1440,
+      52
+     ]
+    },
+    "composer": {
+     "pixels": 86826,
+     "ink_px": 49148,
+     "pm_ink": 77.59,
+     "pm": 87.31,
+     "ssim": 0.7064,
+     "rect_xywh": [
+      320,
+      790,
+      800,
+      110
+     ],
+     "real_box": [
+      320,
+      790,
+      800,
+      110
+     ],
+     "clone_box": [
+      332,
+      790,
+      776,
+      98
+     ]
+    },
+    "chat": {
+     "pixels": 1289746,
+     "ink_px": 118656,
+     "pm_ink": 79.97,
+     "pm": 98.16,
+     "ssim": 0.9577,
+     "rect_xywh": [
+      0,
+      0,
+      1440,
+      900
+     ],
+     "real_box": [
+      0,
+      0,
+      1440,
+      900
+     ],
+     "clone_box": [
+      0,
+      0,
+      1440,
+      900
+     ]
+    },
+    "computer": null
+   }
+  }
+ },
+ "stability": {
+  "1440x900/real-home": {
+   "pixels": 1292054,
+   "ink_px": 208425,
+   "pm_ink": 100.0,
+   "pm": 100.0,
+   "ssim": 1.0
+  },
+  "1440x900/real-share": {
+   "pixels": 1293062,
+   "ink_px": 112351,
+   "pm_ink": 100.0,
+   "pm": 100.0,
+   "ssim": 1.0
+  },
+  "1440x900/real-share-computer": {
+   "pixels": 1293248,
+   "ink_px": 427312,
+   "pm_ink": 100.0,
+   "pm": 100.0,
+   "ssim": 1.0
+  },
+  "1440x900/clone-home": {
+   "pixels": 1295516,
+   "ink_px": 224329,
+   "pm_ink": 100.0,
+   "pm": 100.0,
+   "ssim": 1.0
+  },
+  "1440x900/clone-task": {
+   "pixels": 1294489,
+   "ink_px": 408777,
+   "pm_ink": 100.0,
+   "pm": 100.0,
+   "ssim": 1.0
+  },
+  "1440x900/clone-task-closed": {
+   "pixels": 1292324,
+   "ink_px": 86747,
+   "pm_ink": 100.0,
+   "pm": 100.0,
+   "ssim": 1.0
+  },
+  "1440x900/real-share-n": {
+   "error": "[Errno 2] No such file or directory: '/workspace/tmp/qa-capture/1440x900/run2/real-share-n.png'"
+  },
+  "1440x900/clone-task-n": {
+   "error": "[Errno 2] No such file or directory: '/workspace/tmp/qa-capture/1440x900/run2/clone-task-n.png'"
+  }
+ }
+}

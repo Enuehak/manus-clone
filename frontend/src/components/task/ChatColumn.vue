@@ -1,0 +1,429 @@
+<script setup>
+import { computed, ref, watch, nextTick } from 'vue'
+import ToolChip from '../thinking/ToolChip.vue'
+import WebCard from './WebCard.vue'
+import SubagentGroup from './SubagentGroup.vue'
+import { toolChip } from '../../lib/toolLabel.js'
+import { md } from '../../lib/markdown.js'
+import '../thinking/animations.css'
+
+// events: [{event,type,data,ts}] from store.current.events (backend field names, see stores/session.js)
+// steps: store.current.plan; stepItems: {step_id:[{id,type:'text'|'tool',text?}]}; tools: {tool_call_id: merged tool data}
+// Layout mirrors the live share page (qa/live-measurements.md):
+//   date stamp 12/18 #737373 centred, user bubble white radius 12 12 4 right aligned,
+//   per assistant message: 26px name row + 16/24 markdown + plan rows (28px) + message footer,
+//   attachments: report preview card 570px, chart images 204x204, file chip 280x56 + "View all files".
+const props = defineProps({
+  events: { type: Array, default: () => [] },
+  steps: { type: Array, default: () => [] },
+  stepItems: { type: Object, default: () => ({}) },
+  tools: { type: Object, default: () => ({}) },
+  subagents: { type: Object, default: () => ({}) },   // subagent_id -> {parent_tool_call_id,task,status,items,result}
+  agentName: { type: String, default: 'Agent' },
+  modelShort: { type: String, default: 'Local' },     // agent badge: follows `model_selected`
+  selectedToolId: { type: String, default: null },
+  dateTs: { type: Number, default: null },
+  tail: { type: Number, default: 190 },        // bottom padding: 190 on the live page / 144 with the panel open
+  split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
+  readonly: { type: Boolean, default: false }  // shared replay: no retry / share actions
+})
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share'])
+const scroller = ref(null)
+
+// ---- blocks -------------------------------------------------------------------------------
+const view = computed(() => {
+  const out = []
+  let cur = []            // running plan snapshot (objects are replaced on each `plan` event)
+  let agent = null
+  let firstUserTs = null
+  props.events.forEach((e, i) => {
+    const d = e.data || {}
+    const key = d.event_id || `l-${i}`
+    if (e.event === 'message' && d.role === 'user') {
+      if (firstUserTs == null) firstUserTs = e.ts || d.ts_ms || null
+      agent = null
+      out.push({ kind: 'user', key, text: d.content ?? d.text ?? '', local: !!e.local, attachments: d.attachments || [] })
+    } else if (e.event === 'message') {
+      agent = { kind: 'agent', key, text: d.content ?? d.text ?? '', attachments: d.attachments || [], plan: null }
+      out.push(agent)
+    } else if (e.event === 'plan') {
+      cur = (d.steps || []).map(s => ({ ...s }))
+      if (agent) agent.plan = cur
+    } else if (e.event === 'image_generated') {
+      // generate_image: {url, width, height, kind, title, mime} -> an image card under the message
+      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      ;(agent.images ||= []).push({ key, ...d })
+    } else if (e.event === 'artifact') {
+      // create_slides_doc: {kind: slides|doc, title, url, slides, preview:{title,bullets}} -> deck card
+      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      ;(agent.artifacts ||= []).push({ key, ...d })
+    } else if (e.event === 'step') {
+      const s = cur.find(x => x.id === d.id)
+      if (s) Object.assign(s, d); else cur.push({ ...d })
+      if (agent) agent.plan = cur.slice()
+    } else if (e.event === 'wait') {
+      if (agent) agent.wait = true
+    } else if (e.event === 'done') {
+      if (agent) agent.done = true
+      else out.push({ kind: 'done', key })
+    } else if (e.event === 'error') {
+      out.push({ kind: 'error', key, text: d.error })
+    }
+  })
+  firstUserTs = firstUserTs || props.dateTs
+  return { items: out, dateTs: firstUserTs }
+})
+const blocks = computed(() => view.value.items)
+const dateTs = computed(() => view.value.dateTs)
+const fmtDate = ts => {
+  if (!ts) return ''
+  const d = new Date(ts)
+  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  return `${day} ${time}`
+}
+
+// plan rows shown under a message: the non-pending steps as of the end of that message's segment
+// (the live page attaches the plan to the message that progressed it and shows none to messages
+// that did not); statuses come from the final plan so finished steps show a check.
+const rowsOf = a => {
+  if (!a.plan) return []
+  return a.plan.filter(s => s.status !== 'pending').map(s => {
+    const fin = props.steps.find(x => x.id === s.id) || s
+    return { id: s.id, title: s.description || fin.description || '', status: fin.status || s.status }
+  })
+}
+// ---- new tool results (API_CONTRACT 2026-12-07) ---------------------------------------------
+//   web_search / web_fetch -> result card under the chip (WebCard)
+//   preview_port           -> "Open preview" button; the panel opens its iframe tab
+//   spawn_subagents        -> nested worker group (SubagentGroup) under the spawn chip
+const fn = t => String(t?.function || t?.name || '').toLowerCase()
+const toolKind = t => /preview/.test(fn(t)) ? 'preview'
+  : (/fetch/.test(fn(t)) || /search/.test(fn(t)) || t?.name === 'search' || t?.name === 'fetch') ? 'web'
+  : (/subagent|spawn/.test(fn(t)) || t?.name === 'subagent') ? 'subagent' : ''
+const previewUrl = id => {
+  const ev = [...props.events].reverse().find(e => e.event === 'preview' && e.data?.tool_call_id === id)
+  return ev?.data?.url || props.tools[id]?.content?.url || ''
+}
+const workersOf = id => Object.values(props.subagents || {}).filter(w => w.parent_tool_call_id === id)
+
+const collapsed = ref({})
+// a step that is still running (or failed) shows its tool chips; finished steps fold like the live page
+const isOpen = (mkey, id, status) => collapsed.value[`${mkey}:${id}`] === undefined ? status === 'running' : !collapsed.value[`${mkey}:${id}`]
+const toggle = (mkey, id, status) => { collapsed.value[`${mkey}:${id}`] = isOpen(mkey, id, status) }
+
+// ---- attachments --------------------------------------------------------------------------
+const filesOf = a => (a.attachments || []).filter(x => x.type !== 'image')
+const imagesOf = a => (a.attachments || []).filter(x => x.type === 'image')
+const previewOf = a => filesOf(a)[0] || null
+const chipsOf = a => filesOf(a).slice(1)
+// ---- generated images and decks (backend `image_generated` / `artifact` events) -----------------
+const imagesOfGen = a => a.images || []
+const artifactsOf = a => a.artifacts || []
+const deckSub = a => a.kind === 'doc' ? 'Document · HTML' : `${a.slides || 0} slide${a.slides === 1 ? '' : 's'} · HTML`
+const fmtSize = b => (b == null ? '' : b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1024).toFixed(2) + ' KB')
+const kindOf = a => a.content_type?.includes('markdown') ? 'Markdown' : a.content_type?.includes('image') ? 'Image' : (a.filename || '').split('.').pop().toUpperCase()
+
+// file text for the preview card: the file_write result of the same path, else the static asset
+const texts = ref({})
+const textOf = a => {
+  if (!a) return ''
+  if (texts.value[a.filename] != null) return texts.value[a.filename]
+  const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(a.filename))
+  if (t) { texts.value[a.filename] = t.data.content.content; return texts.value[a.filename] }
+  if (a.asset) {
+    texts.value[a.filename] = ''
+    fetch(a.asset).then(r => r.text()).then(txt => { texts.value[a.filename] = txt }).catch(() => {})
+  }
+  return ''
+}
+const previewTitle = a => a?.title || a?.filename || ''
+const html = s => md(s)
+// the card header already shows the document title, so the body starts after the leading H1
+const cardHtml = a => {
+  const src = textOf(a).replace(/^\s*#\s+.*(\n|$)/, '')
+  return md(src) || '<p class="ph">Preview unavailable</p>'
+}
+const copyText = t => { try { navigator.clipboard?.writeText(t) } catch {} }
+const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
+
+const atBottom = ref(true)
+const onScroll = () => { const el = scroller.value; if (el) atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }
+watch(() => props.events.length, async () => {
+  await nextTick()
+  const el = scroller.value
+  if (el && atBottom.value) el.scrollTop = el.scrollHeight
+})
+defineExpose({ scroller })
+</script>
+
+<template>
+  <div class="chatcolscroll">
+    <div ref="scroller" class="chat__scroll" data-test="chat-scroll" @scroll="onScroll">
+      <div class="col" :class="{ split }" :style="{ paddingBottom: tail + 'px' }">
+        <div v-if="dateTs" class="date" data-test="date-stamp">{{ fmtDate(dateTs) }}</div>
+
+        <template v-for="b in blocks" :key="b.key">
+          <div v-if="b.kind === 'user'" class="row row--user">
+            <div class="bubble bubble--user" :class="{ pending: b.local }">
+              <div class="md" v-html="html(b.text)" />
+              <div v-if="b.attachments.length" class="atts">
+                <button v-for="(a, i) in b.attachments" :key="i" class="att" @click="emit('open-file', a)">
+                  <span class="att__icon">📄</span>
+                  <span class="att__meta"><span class="att__name">{{ a.filename }}</span><span class="att__size">{{ fmtSize(a.bytes) }}</span></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div v-else-if="b.kind === 'agent'" class="row row--agent msg">
+            <div class="agent__name"><span class="logo" aria-hidden="true">◆</span><span class="who">{{ agentName.toLowerCase() }}</span><span class="badge" data-test="model-badge">{{ modelShort }}</span></div>
+            <div class="md" v-html="html(b.text)" />
+
+            <div v-if="rowsOf(b).length" class="steps">
+              <div v-for="st in rowsOf(b)" :key="st.id" class="stepgrp" :class="'is-' + st.status">
+                <button type="button" class="step" :aria-expanded="isOpen(b.key, st.id, st.status)" :data-step="st.id" @click="toggle(b.key, st.id, st.status)">
+                  <span class="step-icon">
+                    <svg v-if="st.status === 'running'" class="th-spin" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                      <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-opacity=".2" stroke-width="1.5" />
+                      <path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5" stroke="var(--th-accent)" stroke-width="1.5" stroke-linecap="round" /></svg>
+                    <span v-else-if="st.status === 'completed'" class="check"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.2l2 2L8 3" /></svg></span>
+                    <span v-else-if="st.status === 'failed'" class="fail">!</span>
+                    <span v-else class="todo" />
+                  </span>
+                  <span class="step__title">{{ st.title }}</span>
+                  <svg class="th-chevron" :class="{ 'is-open': isOpen(b.key, st.id, st.status) }" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 6l4 4 4-4" /></svg>
+                </button>
+                <TransitionGroup v-if="isOpen(b.key, st.id, st.status)" name="th-item" tag="ul" class="step__items" appear>
+                  <li v-for="(x, i) in (stepItems[st.id] || [])" :key="x.id" class="step__item" :style="{ transitionDelay: Math.min(i, 6) * 40 + 'ms' }">
+                    <p v-if="x.type === 'text'" class="narration">{{ x.text }}</p>
+                    <template v-else>
+                      <ToolChip v-bind="toolChip(tools[x.id])" :tool-id="x.id" :step-id="st.id"
+                        :selected="selectedToolId === x.id" :running="tools[x.id]?.status === 'calling'"
+                        @select="emit('select-tool', $event.toolId)" />
+                      <WebCard v-if="toolKind(tools[x.id]) === 'web' && tools[x.id]?.status === 'called'" :tool="tools[x.id]" />
+                      <button v-if="toolKind(tools[x.id]) === 'preview' && previewUrl(x.id)" type="button" class="openprev"
+                        data-test="open-preview" @click="emit('select-tool', x.id)">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3H3.4v9.6H13V9.6"/><path d="M9.4 2.6h4v4M13.4 2.6L7.6 8.4"/></svg>
+                        <span>Open preview</span><code class="openprev__port">:{{ tools[x.id]?.args?.port || '' }}</code>
+                      </button>
+                      <SubagentGroup v-if="toolKind(tools[x.id]) === 'subagent'" :workers="workersOf(x.id)"
+                        :tools="tools" :selected-tool-id="selectedToolId" @select-tool="emit('select-tool', $event)" />
+                    </template>
+                  </li>
+                </TransitionGroup>
+              </div>
+            </div>
+
+            <div v-if="imagesOfGen(b).length" class="genimgs" data-test="generated-images">
+              <a v-for="im in imagesOfGen(b)" :key="im.key" class="genimg" :href="im.url" target="_blank" rel="noopener"
+                :title="im.title || im.prompt" :data-test="'gen-image-' + im.kind">
+                <img :src="im.url" :alt="im.title || im.prompt" loading="lazy" data-test="gen-image" />
+              </a>
+            </div>
+
+            <div v-if="artifactsOf(b).length" class="dcards">
+              <a v-for="a in artifactsOf(b)" :key="a.key" class="dcard" :href="a.url" target="_blank" rel="noopener"
+                data-test="deck-card">
+                <span class="dcard__peek" aria-hidden="true">
+                  <b>{{ a.preview?.title || a.title }}</b>
+                  <span v-for="(x, i) in (a.preview?.bullets || []).slice(0, 3)" :key="i" class="dcard__b">{{ x }}</span>
+                </span>
+                <span class="dcard__meta">
+                  <span class="dcard__title">{{ a.title }}</span>
+                  <span class="dcard__sub" data-test="deck-sub">{{ deckSub(a) }}</span>
+                </span>
+                <span class="dcard__open">Open
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3H3.4v9.6H13V9.6"/><path d="M9.4 2.6h4v4M13.4 2.6L7.6 8.4"/></svg>
+                </span>
+              </a>
+            </div>
+
+            <div v-if="b.attachments.length" class="atts" data-test="attachments">
+              <div v-if="previewOf(b)" class="pcard" data-test="file-preview">
+                <div class="pcard__head">
+                  <span class="pcard__ico" aria-hidden="true">
+                    <svg width="18" height="20" viewBox="0 0 18 20" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  </span>
+                  <span class="pcard__title" :title="previewTitle(previewOf(b))">{{ previewTitle(previewOf(b)) }}</span>
+                  <a class="pcard__btn" :href="previewOf(b).asset" :download="previewOf(b).filename" aria-label="Download">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5M4.8 7l3.2 3.2L11.2 7M2.8 13.2h10.4"/></svg></a>
+                  <button class="pcard__btn" aria-label="Open in computer" @click="emit('open-file', previewOf(b))">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="3.2" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="12.8" cy="8" r=".9" fill="currentColor" stroke="none"/></svg></button>
+                </div>
+                <div class="pcard__body">
+                  <div class="md md--card" v-html="cardHtml(previewOf(b))" />
+                  <div class="pcard__fade" />
+                </div>
+              </div>
+
+              <div v-if="imagesOf(b).length" class="imgs">
+                <a v-for="(im, i) in imagesOf(b)" :key="i" class="img" :href="im.asset" target="_blank" rel="noopener" @click.prevent="emit('open-file', im)">
+                  <img :src="im.asset" :alt="im.filename" loading="eager" />
+                </a>
+              </div>
+
+              <div v-if="chipsOf(b).length || filesOf(b).length > 1" class="fchips">
+                <button v-for="f in chipsOf(b)" :key="f.filename" class="fchip" :title="f.title || f.filename" @click="emit('open-file', f)">
+                  <span class="fchip__ico" aria-hidden="true">
+                    <svg width="20" height="24" viewBox="0 0 18 20" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  </span>
+                  <span class="fchip__txt">
+                    <span class="fchip__name">{{ f.title || f.filename }}</span>
+                    <span class="fchip__meta">{{ kindOf(f) }} · {{ fmtSize(f.bytes) }}</span>
+                  </span>
+                </button>
+                <button class="fall" data-test="view-all-files" @click="emit('open-files', b.attachments)">
+                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 2h5.2l3 3v7.2H4.8z"/><path d="M3 5v9.2h8"/><path d="M7.4 9h3.4M7.4 11h2.2"/></svg>
+                  <span>View all files in this task</span>
+                </button>
+              </div>
+            </div>
+
+            <div v-if="b.done" class="notice notice--done" data-test="task-done">
+              <span class="notice__main">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg>
+                <span>Task completed</span>
+              </span>
+              <span class="mfdiv" />
+              <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2.2" y="2.2" width="9" height="11" rx="2"/><path d="M5 13.4h6.6a2 2 0 0 0 2-2V5"/></svg></button>
+              <button v-if="!readonly" class="mib" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
+            </div>
+            <div v-else-if="b.wait" class="notice">Waiting for your reply…</div>
+            <div v-else class="mfoot">
+              <button class="mib" aria-label="Copy message" @click="copyText(b.text)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2.2" y="2.2" width="9" height="11" rx="2"/><path d="M5 13.4h6.6a2 2 0 0 0 2-2V5"/></svg></button>
+              <button v-if="!readonly" class="mib" aria-label="Retry"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
+            </div>
+          </div>
+
+          <div v-else-if="b.kind === 'done'" class="notice notice--done"><span class="notice__main"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg><span>Task completed</span></span></div>
+          <div v-else-if="b.kind === 'error'" class="notice notice--err">{{ b.text }}</div>
+        </template>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* Live-measured (share page, 1440x900): column 752 wide centred (672 with the computer panel open),
+   wrapper padding 16 24, 190 to the bottom so the tail sits at y=710 above the planner/composer. */
+.chatcolscroll{position:absolute;inset:0;overflow:hidden}
+.chat__scroll{height:100%;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.chat__scroll::-webkit-scrollbar{width:0;height:0}
+.col{max-width:800px;margin:0 auto;padding:16px 24px 190px}
+.date{padding:24px 0 8px;text-align:center;font-size:12px;line-height:18px;color:var(--text-3)}
+.row{display:flex;flex-direction:column}
+.row--user{align-items:flex-end;margin:24px 0 40px}
+.bubble--user{max-width:96%;background:#fff;border:0;border-radius:12px 12px 4px 12px;padding:12px}
+.pending{opacity:.7}
+.msg{padding-top:12px}
+.bubble--user .md{margin-top:0}
+.agent__name{display:flex;align-items:center;gap:8px;height:26px;color:var(--text)}
+.agent__name .logo{font-size:15px;line-height:20px;color:var(--text);transform:translateY(-1px)}
+.agent__name .who{font-family:var(--font-serif);font-size:17px;line-height:26px;font-weight:700;letter-spacing:.1px}
+.agent__name .badge{font-family:var(--font-ui);font-size:12px;line-height:16px;font-weight:400;color:var(--accent);border:1px solid rgba(0,129,242,.28);border-radius:6px;padding:2px 6px}
+.md{font-size:16px;line-height:24px;word-break:break-word;margin-top:8px}
+.md :deep(p){margin:0;padding:2px 0}
+.md :deep(p:first-child){padding-top:0}
+.md :deep(p:last-child){padding-bottom:0}
+.md :deep(h1:first-child),.md :deep(h2:first-child),.md :deep(h3:first-child){margin-top:0}
+.md :deep(strong){font-weight:600}
+.md :deep(a){color:var(--accent);text-decoration:none}
+.md :deep(code){background:#f0f0ef;border-radius:4px;padding:1px 4px;font-size:14px;font-family:var(--font-mono)}
+.md :deep(pre.code){background:#f0f0ef;border-radius:8px;padding:12px;overflow-x:auto;font-size:14px;line-height:20px}
+.md :deep(pre.code code){background:none;padding:0}
+.md :deep(ul),.md :deep(ol){margin:2px 0;padding-left:24px}
+.md :deep(hr){border:0;border-top:1px solid rgba(0,0,0,.08);margin:14px 0}
+.md :deep(h1),.md :deep(h2),.md :deep(h3){font-weight:600;color:var(--text);letter-spacing:-.1px}
+.md :deep(h1){font-size:30px;line-height:39px;margin:18px 0 6px}
+.md :deep(h2){font-size:24px;line-height:31.2px;margin:26px 0 6px}
+.md :deep(h3){font-size:20px;line-height:26px;margin:20px 0 6px}
+.md :deep(.tblwrap){overflow-x:auto;margin:10px 0}
+.md :deep(table){border-collapse:separate;border-spacing:0;font-size:14px;line-height:20px;width:100%}
+.md :deep(th){background:rgba(55,53,47,.04);font-weight:500;text-align:left;padding:7px 9px}
+.md :deep(td){padding:7px 9px;vertical-align:top}
+.md :deep(th:first-child){border-radius:8px 0 0 0}
+.md :deep(th:last-child){border-radius:0 8px 0 0}
+/* plan rows under a message */
+.steps{margin-top:8px;padding-bottom:8px}
+.stepgrp{position:relative}
+.step{display:flex;align-items:center;gap:4px;height:28px;background:none;border:0;padding:0;cursor:pointer;font:inherit;color:var(--text-2);font-size:14px;line-height:20px;text-align:left;max-width:100%;width:100%}
+.step .th-chevron{color:var(--text-3);opacity:0;transition:opacity 150ms,transform 300ms cubic-bezier(.4,0,.2,1)}
+.step:hover .th-chevron,.step[aria-expanded="true"] .th-chevron{opacity:1}
+.step-icon{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--text-2)}
+.check{width:17px;height:17px;border-radius:9999px;background:var(--fill-tsp);display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
+.todo{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--text-disable)}
+.fail{width:17px;height:17px;border-radius:50%;background:#f25a5a14;color:var(--err);font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.step__title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.step__items{list-style:none;margin:0;padding:0 0 0 24px;position:relative;display:flex;flex-direction:column;align-items:flex-start}
+.step__items::before{content:'';position:absolute;left:9.5px;top:0;bottom:0;width:1px;border-left:1px dashed #0000001a}
+.step__item{max-width:100%;padding:4px 0}
+.narration{margin:0;font-size:14px;line-height:22px;color:var(--text)}
+/* preview_port result: opens the panel's iframe tab for the exposed port */
+.openprev{display:inline-flex;align-items:center;gap:6px;margin:6px 0 2px;padding:5px 11px;border:1px solid rgba(0,129,242,.28);border-radius:999px;background:rgba(0,129,242,.04);color:var(--accent);font-size:13px;line-height:18px;font-family:var(--font-ui)}
+.openprev:hover{background:rgba(0,129,242,.09)}
+.openprev__port{font-family:var(--font-mono);font-size:12px;opacity:.75}
+/* message footer (copy / retry) — live: 28px row then 20px space */
+.mfoot{display:flex;align-items:center;gap:20px;height:28px;margin:0 0 20px;color:#c2c2c2}
+.mib,.pcard__btn{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:inherit;cursor:pointer}
+.mib:hover{color:var(--text-3)}
+.fall{display:flex;align-items:center;justify-content:center;gap:10px;height:56px;width:280px;background:#fff;border:1px solid var(--border);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
+.fall:hover{border-color:rgba(0,0,0,.12)}
+/* attachments */
+.atts{margin-top:8px;padding-top:4px}
+.pcard{width:570px;max-width:100%;background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.pcard__head{display:flex;align-items:center;gap:8px;height:61px;padding:14px 12px 14px 14px}
+.pcard__ico{display:inline-flex;flex:none}
+.pcard__title{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard__btn{color:var(--text-2);width:32px;height:32px;border-radius:8px;flex:none}
+.pcard__btn:hover{background:rgba(0,0,0,.04)}
+.pcard__body{position:relative;max-height:320px;overflow:hidden;padding:8px 16px}
+.md--card{margin-top:0;font-size:16px;line-height:24px;zoom:.75;width:714.7px}
+.md--card :deep(.ph){color:var(--text-3)}
+.pcard__fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(rgba(255,255,255,0),#fff 80%)}
+.imgs{display:flex;gap:8px;margin-top:8px}.img{display:block;width:204px;height:204px;border-radius:8px;overflow:hidden;background:#fff;border:1px solid var(--border)}
+.img img{width:100%;height:100%;object-fit:cover;display:block}
+/* generate_image / create_slides_doc results */
+.genimgs{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.genimg{display:block;width:420px;max-width:100%;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff}
+.genimg:hover{border-color:rgba(0,0,0,.14)}
+.genimg img{display:block;width:100%;height:auto}
+.dcards{display:grid;gap:8px;margin-top:10px;max-width:570px}
+.dcard{display:flex;align-items:center;gap:12px;padding:10px;background:#fff;border:1px solid var(--border);border-radius:12px;text-decoration:none;color:inherit}
+.dcard:hover{border-color:rgba(0,0,0,.14)}
+.dcard__peek{flex:none;width:120px;height:76px;border-radius:8px;background:linear-gradient(135deg,#0b1220,#1b2b4d);color:#f5f8ff;padding:9px 10px;display:flex;flex-direction:column;gap:3px;overflow:hidden;font-size:7.5px;line-height:1.3}
+.dcard__peek b{font-size:10px;line-height:1.25;font-weight:600;display:block;max-height:25px;overflow:hidden}
+.dcard__b{color:#cfdcff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dcard__meta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dcard__title{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dcard__sub{font-size:12px;line-height:16px;color:var(--text-3)}
+.dcard__open{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--accent);flex:none}
+.fchips{display:grid;grid-template-columns:repeat(2,280px);gap:8px;margin-top:8px}
+.col.split .fchips{margin-top:17px}
+.col.split .notice--done{margin-top:7px}
+.fchip{display:flex;align-items:center;gap:6px;height:56px;width:280px;padding:8px 10px 8px 8px;background:#fff;border:1px solid var(--border);border-radius:12px;text-align:left;overflow:hidden}
+.fchip__ico{flex:none;display:inline-flex}
+.fchip__txt{display:flex;flex-direction:column;min-width:0;gap:2px}
+.fchip__name{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fchip__meta{font-size:12px;line-height:16px;color:var(--text-3)}
+/* done row: 28px, green, then the message actions */
+.notice{font-size:14px;line-height:20px;color:var(--text-3)}
+.notice--done{display:flex;align-items:center;gap:16px;height:28px;margin-top:12px;color:var(--ok)}
+.notice__main{display:flex;align-items:center;gap:8px}
+.notice--done .notice__main span{font-size:14px;line-height:20px}
+.mfdiv{width:1px;height:14px;background:rgba(0,0,0,.1)}
+.notice--done .mib{color:#c2c2c2}
+.notice--done .mib:hover{color:var(--text-3)}
+.notice--err{color:var(--err)}
+@media (max-width:720px){
+  .col{padding:12px 16px 200px}
+  .row--user{margin:16px 0 24px}
+  .pcard{width:100%}
+  .md--card{zoom:1;width:auto}
+  .imgs{flex-wrap:wrap}
+  .genimg{width:100%}
+  .img{width:calc(50% - 4px);height:auto;aspect-ratio:1/1}
+  .fchips{grid-template-columns:1fr}
+  .fchip,.fall{width:100%}
+}
+</style>

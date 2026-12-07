@@ -1,0 +1,57 @@
+"""Scheduled tasks on the existing `schedules` table. A tick starts a fresh session (Runner) for every due row.
+interval_seconds=0 -> one-shot (disabled after it fires). Loop runs inside the single backend replica
+(SCHEDULER_ENABLED=1, default); with >1 replica, enable it on one only."""
+from __future__ import annotations
+import asyncio, os, time, uuid
+from .db import get_db
+
+MIN_INTERVAL = 60
+
+
+def add_schedule(prompt: str, interval_seconds: int = 0, delay_seconds: int = 0, origin_session: str = "") -> dict:
+    if not prompt.strip():
+        raise ValueError("prompt required")
+    if interval_seconds and interval_seconds < MIN_INTERVAL:
+        raise ValueError(f"interval_seconds must be >= {MIN_INTERVAL}")
+    sid = uuid.uuid4().hex[:12]
+    nxt = time.time() + max(0, delay_seconds)
+    get_db().x("INSERT INTO schedules(id,prompt,interval_seconds,next_run,enabled,last_session_id,created) VALUES(?,?,?,?,1,?,?)",
+               (sid, prompt, int(interval_seconds), nxt, None, time.time()))
+    return {"schedule_id": sid, "prompt": prompt, "interval_seconds": int(interval_seconds), "next_run": int(nxt)}
+
+
+def list_schedules() -> list[dict]:
+    return [dict(r) for r in get_db().x("SELECT * FROM schedules ORDER BY created DESC")]
+
+
+def delete_schedule(sid: str) -> None:
+    get_db().x("DELETE FROM schedules WHERE id=?", (sid,))
+
+
+async def tick(now: float | None = None) -> list[str]:
+    """Start every due schedule. Returns the new session ids (tasks run in the background)."""
+    from .agent.loop import Runner, runners
+    now = now or time.time()
+    started = []
+    for r in get_db().x("SELECT * FROM schedules WHERE enabled=1 AND next_run<=?", (now,)):
+        sess = get_db().create_session(title=f"Scheduled: {r['prompt'][:30]}")
+        iv = r["interval_seconds"] or 0
+        get_db().x("UPDATE schedules SET last_session_id=?, next_run=?, enabled=? WHERE id=?",
+                   (sess, now + iv if iv else r["next_run"], 1 if iv else 0, r["id"]))
+        run = runners[sess] = Runner(sess)
+        run.task = asyncio.create_task(run.run(r["prompt"]))
+        started.append(sess)
+    return started
+
+
+async def loop(period: float = 15.0):
+    while True:
+        try:
+            await tick()
+        except Exception:
+            pass
+        await asyncio.sleep(period)
+
+
+def enabled() -> bool:
+    return os.environ.get("SCHEDULER_ENABLED", "1") == "1"

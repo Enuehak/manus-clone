@@ -1,0 +1,348 @@
+{
+ "viewport": [
+  390,
+  844
+ ],
+ "dpr": 1.0,
+ "screenshot": "qa/screens/mobile-390x844.png",
+ "layout": {
+  "doc": {
+   "scrollW": 390,
+   "clientW": 390,
+   "scrollH": 844,
+   "innerW": 390,
+   "innerH": 844,
+   "dpr": 1
+  },
+  "rail": {
+   "x": 0,
+   "y": 0,
+   "w": 48,
+   "h": 844,
+   "right": 48,
+   "bottom": 844,
+   "vis": true
+  },
+  "topbar": {
+   "x": 48,
+   "y": 0,
+   "w": 342,
+   "h": 48,
+   "right": 390,
+   "bottom": 48,
+   "vis": true
+  },
+  "model": {
+   "x": 58,
+   "y": 8,
+   "w": 100,
+   "h": 32,
+   "right": 158,
+   "bottom": 40,
+   "vis": true
+  },
+  "status": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "right": 0,
+   "bottom": 0,
+   "vis": false
+  },
+  "h1": {
+   "x": 74,
+   "y": 151,
+   "w": 290,
+   "h": 88,
+   "right": 364,
+   "bottom": 239,
+   "vis": true
+  },
+  "h1Lines": 2,
+  "cardsWrap": {
+   "x": 64,
+   "y": 261,
+   "w": 310,
+   "h": 320,
+   "right": 374,
+   "bottom": 581,
+   "vis": true
+  },
+  "cards": [
+   {
+    "x": 64,
+    "y": 261,
+    "w": 150,
+    "h": 100,
+    "right": 214,
+    "bottom": 361,
+    "vis": true
+   },
+   {
+    "x": 224,
+    "y": 261,
+    "w": 150,
+    "h": 100,
+    "right": 374,
+    "bottom": 361,
+    "vis": true
+   },
+   {
+    "x": 64,
+    "y": 371,
+    "w": 150,
+    "h": 100,
+    "right": 214,
+    "bottom": 471,
+    "vis": true
+   },
+   {
+    "x": 224,
+    "y": 371,
+    "w": 150,
+    "h": 100,
+    "right": 374,
+    "bottom": 471,
+    "vis": true
+   },
+   {
+    "x": 144,
+    "y": 481,
+    "w": 150,
+    "h": 100,
+    "right": 294,
+    "bottom": 581,
+    "vis": true
+   }
+  ],
+  "composer": {
+   "x": 60,
+   "y": 688,
+   "w": 318,
+   "h": 144,
+   "right": 378,
+   "bottom": 832,
+   "vis": true
+  },
+  "chead": {
+   "x": 60,
+   "y": 688,
+   "w": 318,
+   "h": 40,
+   "right": 378,
+   "bottom": 728,
+   "vis": true
+  },
+  "ccard": {
+   "x": 60,
+   "y": 728,
+   "w": 318,
+   "h": 104,
+   "right": 378,
+   "bottom": 832,
+   "vis": true
+  },
+  "cloud": {
+   "x": 73,
+   "y": 696.5,
+   "w": 58,
+   "h": 24,
+   "right": 131,
+   "bottom": 720.5,
+   "vis": true
+  },
+  "project": {
+   "x": 147,
+   "y": 696.5,
+   "w": 117,
+   "h": 24,
+   "right": 264,
+   "bottom": 720.5,
+   "vis": true
+  },
+  "plus": {
+   "x": 72,
+   "y": 788,
+   "w": 32,
+   "h": 32,
+   "right": 104,
+   "bottom": 820,
+   "vis": true
+  },
+  "conn": {
+   "x": 121,
+   "y": 796,
+   "w": 16,
+   "h": 16,
+   "right": 137,
+   "bottom": 812,
+   "vis": true
+  },
+  "voice": {
+   "x": 262,
+   "y": 788,
+   "w": 32,
+   "h": 32,
+   "right": 294,
+   "bottom": 820,
+   "vis": true
+  },
+  "mic": {
+   "x": 294,
+   "y": 788,
+   "w": 32,
+   "h": 32,
+   "right": 326,
+   "bottom": 820,
+   "vis": true
+  },
+  "send": {
+   "x": 334,
+   "y": 788,
+   "w": 32,
+   "h": 32,
+   "right": 366,
+   "bottom": 820,
+   "vis": true
+  },
+  "avatar": {
+   "x": 9.5,
+   "y": 806,
+   "w": 28,
+   "h": 28,
+   "right": 37.5,
+   "bottom": 834,
+   "vis": true
+  }
+ },
+ "checks": [
+  {
+   "check": "no horizontal overflow",
+   "ok": true,
+   "detail": "scrollW=390 clientW=390"
+  },
+  {
+   "check": "no vertical scroll",
+   "ok": true,
+   "detail": "scrollH=844 innerH=844"
+  },
+  {
+   "check": "rail visible",
+   "ok": true,
+   "detail": "{'x': 0, 'y': 0, 'w': 48, 'h': 844, 'right': 48, 'bottom': 844, 'vis': True}"
+  },
+  {
+   "check": "model visible",
+   "ok": true,
+   "detail": "{'x': 58, 'y': 8, 'w': 100, 'h': 32, 'right': 158, 'bottom': 40, 'vis': True}"
+  },
+  {
+   "check": "h1 visible",
+   "ok": true,
+   "detail": "{'x': 74, 'y': 151, 'w': 290, 'h': 88, 'right': 364, 'bottom': 239, 'vis': True}"
+  },
+  {
+   "check": "composer visible",
+   "ok": true,
+   "detail": "{'x': 60, 'y': 688, 'w': 318, 'h': 144, 'right': 378, 'bottom': 832, 'vis': True}"
+  },
+  {
+   "check": "cloud visible",
+   "ok": true,
+   "detail": "{'x': 73, 'y': 696.5, 'w': 58, 'h': 24, 'right': 131, 'bottom': 720.5, 'vis': True}"
+  },
+  {
+   "check": "project visible",
+   "ok": true,
+   "detail": "{'x': 147, 'y': 696.5, 'w': 117, 'h': 24, 'right': 264, 'bottom': 720.5, 'vis': True}"
+  },
+  {
+   "check": "plus visible",
+   "ok": true,
+   "detail": "{'x': 72, 'y': 788, 'w': 32, 'h': 32, 'right': 104, 'bottom': 820, 'vis': True}"
+  },
+  {
+   "check": "conn visible",
+   "ok": true,
+   "detail": "{'x': 121, 'y': 796, 'w': 16, 'h': 16, 'right': 137, 'bottom': 812, 'vis': True}"
+  },
+  {
+   "check": "voice visible",
+   "ok": true,
+   "detail": "{'x': 262, 'y': 788, 'w': 32, 'h': 32, 'right': 294, 'bottom': 820, 'vis': True}"
+  },
+  {
+   "check": "mic visible",
+   "ok": true,
+   "detail": "{'x': 294, 'y': 788, 'w': 32, 'h': 32, 'right': 326, 'bottom': 820, 'vis': True}"
+  },
+  {
+   "check": "send visible",
+   "ok": true,
+   "detail": "{'x': 334, 'y': 788, 'w': 32, 'h': 32, 'right': 366, 'bottom': 820, 'vis': True}"
+  },
+  {
+   "check": "avatar visible",
+   "ok": true,
+   "detail": "{'x': 9.5, 'y': 806, 'w': 28, 'h': 28, 'right': 37.5, 'bottom': 834, 'vis': True}"
+  },
+  {
+   "check": "5 cards",
+   "ok": true,
+   "detail": "5"
+  },
+  {
+   "check": "cards inside viewport",
+   "ok": true,
+   "detail": "[(64, 214), (224, 374), (64, 214), (224, 374), (144, 294)]"
+  },
+  {
+   "check": "cards do not overlap composer",
+   "ok": true,
+   "detail": "cards bottom 581 composer top 688"
+  },
+  {
+   "check": "composer inside viewport",
+   "ok": true,
+   "detail": "{'x': 60, 'y': 688, 'w': 318, 'h': 144, 'right': 378, 'bottom': 832, 'vis': True}"
+  },
+  {
+   "check": "composer buttons inside card",
+   "ok": true,
+   "detail": "[('plus', 72, 104), ('conn', 121, 137), ('voice', 262, 294), ('mic', 294, 326), ('send', 334, 366)]"
+  },
+  {
+   "check": "h1 does not overlap cards",
+   "ok": true,
+   "detail": "h1 bottom 239 cards top 261"
+  },
+  {
+   "check": "cards do not overlap model bar",
+   "ok": true,
+   "detail": "cards 261 topbar 48"
+  },
+  {
+   "check": "greeting wraps to 2 lines (mobile reference)",
+   "ok": true,
+   "detail": "lines=2"
+  },
+  {
+   "check": "2-column card grid (rows 1-2)",
+   "ok": true,
+   "detail": "[64, 224]"
+  },
+  {
+   "check": "5th card centred (2+2+1)",
+   "ok": true,
+   "detail": "last=219.0 wrap=219.0"
+  },
+  {
+   "check": "status pill hidden on mobile",
+   "ok": true,
+   "detail": "{'x': 0, 'y': 0, 'w': 0, 'h': 0, 'right': 0, 'bottom': 0, 'vis': False}"
+  }
+ ],
+ "passed": 25,
+ "total": 25
+}

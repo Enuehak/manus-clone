@@ -1,0 +1,32 @@
+joined  {}
+ack  {}
+event status_update {"agent_status": "running", "event_id": "1796578760229-1"}
+event message {"role": "user", "content": "Write hello", "event_id": "1796578760231-2"}
+event message {"role": "assistant", "content": "Got it \u2014 planning now.", "event_id": "1796578760232-3"}
+event model_selected {"model": "mock", "event_id": "1796578760232-4"}
+event sandbox {"state": "running", "mode": "local", "event_id": "1796578760232-5"}
+event thinking {"step_id": null, "text": "Understanding what you need", "event_id": "1796578760233-6"}
+event intent {"goals": ["do it"], "constraints": [], "edge_cases": [], "assumptions": [], "event_id": "1796578761733-7"}
+event title {"title": "Mock task", "event_id": "1796578763233-8"}
+event message {"role": "assistant", "content": "Plan ready.", "event_id": "1796578763233-9"}
+event plan {"steps": [{"id": "1", "description": "Write hello file", "status": "running"}, {"id": "2", "description": "Report result", "status": "pending"}], "event_id": "1796578763234-10"}
+event step {"id": "1", "description": "Write hello file", "status": "running", "event_id": "1796578763234-11"}
+event plan {"steps": [{"id": "1", "description": "Write hello file", "status": "running"}, {"id": "2", "description": "Report result", "status": "pending"}], "event_id": "1796578763234-12"}
+event thinking {"step_id": "1", "text": "Writing the file", "event_id": "1796578764735-13"}
+event tool {"tool_call_id": "call_1_0", "name": "file", "function": "file_write", "args": {"path": "hello.txt", "content": "hi"}, "brief": "Writing the file", "step_id": "1", "status": "calling", "event_id": "1796578764735-14"}
+event tool {"tool_call_id": "call_1_0", "name": "file", "function": "file_write", "args": {"path": "hello.txt", "content": "hi"}, "brief": "Writing the file", "step_id": "1", "status": "called", "content": {"content": "hi", "old_content": null}, "duration_ms": 0, "event_
+event thinking {"step_id": "1", "text": "Checking the file", "event_id": "1796578766237-16"}
+event tool {"tool_call_id": "call_1_1", "name": "shell", "function": "shell_exec", "args": {"command": "cat hello.txt"}, "brief": "Checking the file", "step_id": "1", "status": "calling", "event_id": "1796578766237-17"}
+event tool {"tool_call_id": "call_1_1", "name": "shell", "function": "shell_exec", "args": {"command": "cat hello.txt"}, "brief": "Checking the file", "step_id": "1", "status": "called", "content": {"console": [{"command": "cat hello.txt", "output": "hi", "exit_code": 0}
+event thinking {"step_id": "1", "text": "Wrapping up", "event_id": "1796578767747-19"}
+event step {"id": "1", "description": "Write hello file", "status": "completed", "result": "ok", "event_id": "1796578769248-20"}
+event plan {"steps": [{"id": "1", "description": "Write hello file", "status": "completed", "result": "ok"}, {"id": "2", "description": "Report result", "status": "running"}], "event_id": "1796578769248-21"}
+event step {"id": "2", "description": "Report result", "status": "running", "event_id": "1796578769249-22"}
+event plan {"steps": [{"id": "1", "description": "Write hello file", "status": "completed", "result": "ok"}, {"id": "2", "description": "Report result", "status": "running"}], "event_id": "1796578769249-23"}
+event thinking {"step_id": "2", "text": "Wrapping up", "event_id": "1796578770750-24"}
+event step {"id": "2", "description": "Report result", "status": "completed", "result": "ok", "event_id": "1796578772251-25"}
+event plan {"steps": [{"id": "1", "description": "Write hello file", "status": "completed", "result": "ok"}, {"id": "2", "description": "Report result", "status": "completed", "result": "ok"}], "event_id": "1796578772252-26"}
+event message {"role": "assistant", "content": "Done.\nStep 1 (Write hello file): ok\nStep 2 (Report result): ok", "event_id": "1796578772252-27"}
+event done {"event_id": "1796578772253-28"}
+event status_update {"agent_status": "completed", "event_id": "1796578772253-29"}
+stream_end  {}

@@ -1,0 +1,24 @@
+[Unit]
+Description=manus-clone distributed worker (HTTP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=worker
+WorkingDirectory=/opt/manus-clone/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/opt/manus-clone/backend
+# Credentials come from this file (root:root 0600), never from the unit or the command line.
+EnvironmentFile=/etc/manus-worker.env
+ExecStart=/opt/manus-clone/venv/bin/uvicorn app.workers.vps_server:app --host 0.0.0.0 --port 8088 --proxy-headers
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/manus-worker
+
+[Install]
+WantedBy=multi-user.target

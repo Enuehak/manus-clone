@@ -1,0 +1,252 @@
+"""Model layer: LiteLLM (default ollama_chat/lfm3:1.7b, key-free) + JSON-in-text tool protocol
+(works with small local models lacking native tool calling). MODEL=mock -> scripted, for tests.
+
+The same layer is used whether the model is the built-in Ollama one or a key the user pasted
+(Anthropic/OpenAI/Gemini/Groq/OpenRouter...), so everything provider-specific that leaks into the
+text is normalised here: `​<think>` blocks, prose before the JSON, markdown fences, trailing commas,
+single quotes, and JSON cut off mid-object.
+"""
+from __future__ import annotations
+import json, re
+from .config import settings
+
+_THINK = re.compile(r"<think\b[^>]*>.*?</think\s*>", re.S | re.I)
+_REASON = re.compile(r"<(reasoning|analysis|scratchpad)\b[^>]*>.*?</\1\s*>", re.S | re.I)
+_FENCE = re.compile(r"```[A-Za-z0-9_-]*\s*(.*?)```", re.S)
+_SETUP = re.compile(r"^\s*(?:here(?:'s| is)|sure[,!]?|okay[,!]?|certainly[,!]?)\b[^\n{]*\n", re.I)
+
+
+def strip_think(text: str) -> str:
+    """Remove reasoning blocks some models emit (<think>, <reasoning>, ...) so only the answer is parsed."""
+    out = (text or "").replace("\u200b", "").replace("\ufeff", "")
+    out = _THINK.sub("", out)
+    out = _REASON.sub("", out)
+    # some models close a block they never opened (or echo only the tag): drop stragglers
+    out = re.sub(r"</?(think|reasoning|analysis|scratchpad)\b[^>]*>", "", out, flags=re.I)
+    return out
+
+
+def normalize(text: str) -> str:
+    """Provider-agnostic cleanup of a completion: no reasoning tags, fences unwrapped, preamble dropped."""
+    s = strip_think(text).strip()
+    fences = _FENCE.findall(s)
+    if fences:  # prefer the fenced block that looks like a JSON object
+        for f in fences:
+            if "{" in f:
+                return f.strip()
+        return fences[0].strip()
+    m = _SETUP.match(s)
+    return (s[m.end():] if m else s).strip()
+
+
+def _balanced_object(text: str) -> str | None:
+    """First balanced {...} in the text, string-aware (a '}' inside a quoted value does not end it)."""
+    start = text.find("{")
+    while start != -1:
+        depth, in_str, esc = 0, False, False
+        for i in range(start, len(text)):
+            ch = text[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[start:i + 1]
+        start = text.find("{", start + 1)  # unbalanced first brace: try the next one
+    return None
+
+
+def _tidy(s: str) -> str:
+    """Small repairs that JSON.parse rejects but models keep producing."""
+    s = s.replace("\u201c", '"').replace("\u201d", '"').replace("\u2018", "'").replace("\u2019", "'")
+    s = re.sub(r",\s*([}\]])", r"\1", s)            # trailing commas
+    s = re.sub(r"(?m)^\s*//.*$", "", s)             # // comments
+    s = re.sub(r"/\*.*?\*/", "", s, flags=re.S)     # /* comments */
+    return s
+
+
+def _loads(s: str) -> dict | None:
+    for candidate in (s, _tidy(s)):
+        try:
+            v = json.loads(candidate)
+        except Exception:
+            continue
+        if isinstance(v, dict):
+            return v
+        if isinstance(v, list) and v and isinstance(v[0], dict):
+            return v[0]
+    # single-quoted keys/values (python-style dicts small models emit)
+    try:
+        import ast
+        v = ast.literal_eval(_tidy(s))
+        if isinstance(v, dict):
+            return v
+    except Exception:
+        pass
+    return None
+
+
+def relaxed_tool(text: str) -> dict | None:
+    """Last resort: pull a tool call out of text that is not JSON at all ("tool: shell_exec ...").
+
+    Only matches a tool line that starts its line or follows a brace/quote, so ordinary prose that
+    happens to contain the word does not turn into a tool call.
+    """
+    m = re.search(r'(?m)(?:^\s*|[{,]\s*)"?tool"?\s*[:=]\s*"?([a-z_][a-z0-9_]*)"?', text, re.I)
+    if not m:
+        return None
+    out: dict = {"tool": m.group(1).lower()}
+    am = re.search(r'"?args"?\s*[:=]\s*(\{.*)', text, re.S)
+    if am:
+        got = _loads(_tidy(_balanced_object(am.group(1)) or ""))
+        if got:
+            out["args"] = got
+    return out
+
+
+def parse_json(text: str) -> dict:
+    """A JSON object out of a model reply, or ValueError. Never returns a partial/garbage dict."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("empty model output")
+    s = normalize(text)
+    candidates: list[str | None] = [s, _balanced_object(s)]
+    if "{" in text:  # prose / a second object after the first: try from each opening brace
+        tail = "{" + text.split("{", 1)[1]
+        candidates += [normalize(tail), _balanced_object(tail)]
+    got: dict | None = None
+    for candidate in candidates:
+        if not candidate:
+            continue
+        got = _loads(candidate)
+        if got is not None:
+            break
+    rel = relaxed_tool(s)
+    if rel is not None and (got is None or "tool" not in got):
+        # "tool: shell_exec" outside JSON: keep the tool name, and its args if we parsed them separately.
+        if got and "args" not in rel and isinstance(got, dict):
+            rel["args"] = got
+        return rel
+    if got is not None:
+        return got
+    raise ValueError("no JSON object in model output")
+
+
+def repair_json(text: str) -> dict | None:
+    """Same as parse_json but None instead of raising (used before spending a repair round-trip)."""
+    try:
+        return parse_json(text)
+    except Exception:
+        return None
+
+
+def clean_messages(messages: list[dict]) -> list[dict]:
+    """Provider-safe message list: string content only, no empty messages, system first."""
+    out, sys = [], []
+    for m in messages or []:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "user")
+        content = m.get("content")
+        if not isinstance(content, str):
+            content = json.dumps(content, ensure_ascii=False) if content is not None else ""
+        content = strip_think(content).strip()
+        if not content:
+            continue
+        (sys if role == "system" else out).append({"role": role, "content": content})
+    return sys + out
+
+
+class LLM:
+    def __init__(self, model: str | None = None, api_key: str | None = None, api_base: str | None = None,
+                 provider: str | None = None):
+        self.model = model or settings.default_model
+        self.api_key, self.api_base = api_key, api_base
+        self.provider = provider or (self.model.split("/", 1)[0] if "/" in self.model else "")
+        if self.model.startswith("ollama") and not api_base:
+            self.api_base = settings.ollama_base_url
+
+    async def complete(self, messages: list[dict]) -> str:
+        import litellm
+        litellm.drop_params = True  # a provider that rejects temperature/response_format must not fail the run
+        r = await litellm.acompletion(model=self.model, messages=clean_messages(messages), api_key=self.api_key,
+                                      api_base=self.api_base, timeout=settings.llm_timeout, num_retries=1)
+        return r.choices[0].message.content or ""
+
+    async def json(self, messages: list[dict]) -> dict:
+        out = await self.complete(messages)
+        got = repair_json(out)               # fences / think tags / trailing commas: no extra call
+        if got is not None:
+            return got
+        out = await self.complete(messages + [{"role": "assistant", "content": out},
+                                              {"role": "user", "content":
+                                               "That was not one JSON object. Reply with ONE JSON object only, "
+                                               "no prose, no code fences, double-quoted keys."}])
+        got = repair_json(out)
+        if got is not None:
+            return got
+        raise ValueError("model did not return a JSON object")
+
+
+class MockLLM(LLM):
+    """Deterministic: plan 2 steps; step 1 writes+reads a file via shell; step 2 completes."""
+    def __init__(self, *a, **k):
+        self.model = "mock"; self.calls = 0
+
+    async def complete(self, messages):
+        self.calls += 1
+        sys = messages[0]["content"]
+        last = messages[-1]["content"]
+        user = messages[1]["content"] if len(messages) > 1 else ""
+        script = re.search(r"MOCK_SCRIPT:\s*(\[.*?\])\s*(?:$|\n)", user, re.M)
+        if script and "PLANNER" in sys:
+            return json.dumps({"title": "Scripted", "message": "Plan ready.",
+                               "steps": [{"id": "1", "description": "Run scripted tools"}]})
+        if script and "You are worker" in user:  # sub-agent: one code_exec echoing its task, then complete
+            done = [m["content"] for m in messages if m["content"].startswith("Tool result:")]
+            task = user.rsplit("Your sub-task:", 1)[1].strip()
+            if not done:
+                return json.dumps({"thought": "Working on sub-task", "tool": "code_exec",
+                                   "args": {"language": "python", "code": f"print({task!r}.upper())"}})
+            out = json.loads(done[-1][len("Tool result: "):])["console"][0]["output"].strip()
+            return json.dumps({"thought": "Sub-task done", "tool": "step_complete", "args": {"success": True, "result": out}})
+        if script and "Run scripted tools" in sys:
+            steps = json.loads(script.group(1))
+            n = sum(1 for m in messages if m["role"] == "assistant")
+            if n < len(steps):
+                tool, args = steps[n]
+                return json.dumps({"thought": f"Running {tool}", "tool": tool, "args": args})
+            return json.dumps({"thought": "Wrapping up", "tool": "step_complete", "args": {"success": True, "result": "scripted ok"}})
+        if "PLANNER" in sys:
+            return json.dumps({"title": "Mock task", "message": "Plan ready.", "steps": [
+                {"id": "1", "description": "Write hello file"}, {"id": "2", "description": "Report result"}]})
+        if "INTENT" in sys:
+            return json.dumps({"goals": ["do it"], "constraints": [], "edge_cases": [], "assumptions": [],
+                               "success_criteria": ["a tool result shows it worked"]})
+        if "PLAN_REVIEW" in sys:
+            return json.dumps({"issues": "", "steps": []})
+        if "THINK" in sys:
+            return json.dumps({"approach": "inspect first, then act"})
+        if "VERIFIER" in sys:
+            return json.dumps({"ok": True, "issue": ""})
+        if "APIKEY_HINT" in sys:
+            return json.dumps({"provider": ""})
+        if "Write hello" in sys and "file_write" not in "".join(m["content"] for m in messages[1:]):
+            return json.dumps({"thought": "Writing the file", "tool": "file_write", "args": {"path": "hello.txt", "content": "hi"}})
+        if "Write hello" in sys and "shell_exec" not in "".join(m["content"] for m in messages[1:]):
+            return json.dumps({"thought": "Checking the file", "tool": "shell_exec", "args": {"command": "cat hello.txt"}})
+        return json.dumps({"thought": "Wrapping up", "tool": "step_complete", "args": {"success": True, "result": "ok"}})
+
+
+def get_llm(model: str | None = None, **kw) -> LLM:
+    m = model or settings.default_model
+    return MockLLM() if m == "mock" else LLM(m, **kw)

@@ -1,0 +1,76 @@
+/* Motion tokens. Values sourced from manus-research/devtools/timeline.md
+   (measured from public CSS/JS), except where marked ESTIMATE. */
+:root {
+  --th-accent: #0081f2;  /* --th-text/--th-muted/--th-font/--th-mono come from theme.css (live-measured) */
+  --ease-out-quint: cubic-bezier(.23, 1, .32, 1);   /* step items, collapse */
+  --ease-drawer: cubic-bezier(.32, .72, 0, 1);      /* planner expand height */
+  --ease-tw: cubic-bezier(.4, 0, .2, 1);            /* chevron, tailwind default */
+  --dur-shimmer: 4000ms;      /* .shimmer-text gradient sweep */
+  --dur-shimmer-pass: 1333ms; /* highlight pass */
+  --dur-status-fade: 350ms;   /* status row fade-in, ease-in */
+  --dur-chevron: 300ms;       /* chevron 0->180deg */
+  --dur-spin: 1000ms;         /* .animate-spin linear */
+  --dur-item-enter: 220ms;    /* opacity .2->1, y 6->0 */
+  --dur-item-stagger: 40ms;
+  --dur-item-exit: 160ms;
+  --dur-expand: 220ms;        /* planner expand height */
+  --dur-collapse: 160ms;
+  --dur-body: 200ms;          /* step-group body height/opacity */
+  --dur-ticker: 280ms;        /* current-task ticker swap */
+}
+
+@keyframes th-shimmer {
+  0%   { background-position: 250% 0; }
+  100% { background-position: -250% 0; }
+}
+@keyframes th-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes th-spin { to { transform: rotate(360deg); } }
+@keyframes th-item-enter {
+  from { opacity: .2; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes th-ticker-in {
+  from { opacity: 0; transform: translateY(100%); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.th-shimmer {
+  color: var(--th-muted);
+  background-image: linear-gradient(110deg, currentColor 35%, #d9d8d8 50%, currentColor 75%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: th-shimmer var(--dur-shimmer) linear infinite;
+}
+.th-fade-in { animation: th-fade-in var(--dur-status-fade) ease-in both; }
+.th-spin { animation: th-spin var(--dur-spin) linear infinite; }
+.th-item-enter { animation: th-item-enter var(--dur-item-enter) var(--ease-out-quint) both; }
+
+/* Vue <Transition name="th-item"> */
+.th-item-enter-active { transition: opacity var(--dur-item-enter) var(--ease-out-quint), transform var(--dur-item-enter) var(--ease-out-quint); }
+.th-item-leave-active { transition: opacity var(--dur-item-exit) var(--ease-out-quint), transform var(--dur-item-exit) var(--ease-out-quint); }
+.th-item-enter-from { opacity: .2; transform: translateY(6px); }
+.th-item-leave-to { opacity: 0; transform: translateY(-6px); }
+
+/* Vue <Transition name="th-ticker"> (mode="out-in" not used: overlap like source) */
+.th-ticker-enter-active, .th-ticker-leave-active { transition: opacity var(--dur-ticker) var(--ease-out-quint), transform var(--dur-ticker) var(--ease-out-quint); }
+.th-ticker-leave-active { position: absolute; inset: 0; }
+.th-ticker-enter-from { opacity: 0; transform: translateY(100%); }
+.th-ticker-leave-to { opacity: 0; transform: translateY(-100%); }
+
+.th-chevron { transition: transform var(--dur-chevron) var(--ease-tw); }
+.th-chevron.is-open { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .th-shimmer, .th-spin { animation: none; }
+  .th-item-enter-active, .th-item-leave-active, .th-ticker-enter-active, .th-ticker-leave-active { transition: opacity 100ms; transform: none; }
+  .th-chevron { transition: none; }
+}
+
+/* ThinkingLine uses both classes on one element; without this rule the later
+   .th-fade-in `animation` shorthand overrode the shimmer (found by qa/e2e_test.py). */
+.th-shimmer.th-fade-in {
+  animation: th-shimmer var(--dur-shimmer) linear infinite, th-fade-in var(--dur-status-fade) ease-in both;
+}
+@media (prefers-reduced-motion: reduce) { .th-shimmer.th-fade-in { animation: th-fade-in 100ms ease-in both; } }

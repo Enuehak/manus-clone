@@ -1,0 +1,328 @@
+{
+ "viewport": [
+  1440,
+  900
+ ],
+ "dpr": 1.0,
+ "screenshot": "qa/screens/desktop-1440x900.png",
+ "layout": {
+  "doc": {
+   "scrollW": 1440,
+   "clientW": 1440,
+   "scrollH": 900,
+   "innerW": 1440,
+   "innerH": 900,
+   "dpr": 1
+  },
+  "rail": {
+   "x": 0,
+   "y": 0,
+   "w": 52,
+   "h": 900,
+   "right": 52,
+   "bottom": 900,
+   "vis": true
+  },
+  "topbar": {
+   "x": 52,
+   "y": 0,
+   "w": 1388,
+   "h": 52,
+   "right": 1440,
+   "bottom": 52,
+   "vis": true
+  },
+  "model": {
+   "x": 75,
+   "y": 8,
+   "w": 100,
+   "h": 32,
+   "right": 175,
+   "bottom": 40,
+   "vis": true
+  },
+  "status": {
+   "x": 1306,
+   "y": 8,
+   "w": 110,
+   "h": 32,
+   "right": 1416,
+   "bottom": 40,
+   "vis": true
+  },
+  "h1": {
+   "x": 562.2,
+   "y": 315,
+   "w": 367.6,
+   "h": 54,
+   "right": 929.8,
+   "bottom": 369,
+   "vis": true
+  },
+  "h1Lines": 1,
+  "cardsWrap": {
+   "x": 362,
+   "y": 402,
+   "w": 768,
+   "h": 112,
+   "right": 1130,
+   "bottom": 514,
+   "vis": true
+  },
+  "cards": [
+   {
+    "x": 362,
+    "y": 402,
+    "w": 144,
+    "h": 112,
+    "right": 506,
+    "bottom": 514,
+    "vis": true
+   },
+   {
+    "x": 518,
+    "y": 402,
+    "w": 144,
+    "h": 112,
+    "right": 662,
+    "bottom": 514,
+    "vis": true
+   },
+   {
+    "x": 674,
+    "y": 402,
+    "w": 144,
+    "h": 112,
+    "right": 818,
+    "bottom": 514,
+    "vis": true
+   },
+   {
+    "x": 830,
+    "y": 402,
+    "w": 144,
+    "h": 112,
+    "right": 974,
+    "bottom": 514,
+    "vis": true
+   },
+   {
+    "x": 986,
+    "y": 402,
+    "w": 144,
+    "h": 112,
+    "right": 1130,
+    "bottom": 514,
+    "vis": true
+   }
+  ],
+  "composer": {
+   "x": 362,
+   "y": 704,
+   "w": 768,
+   "h": 163,
+   "right": 1130,
+   "bottom": 867,
+   "vis": true
+  },
+  "chead": {
+   "x": 362,
+   "y": 704,
+   "w": 768,
+   "h": 44,
+   "right": 1130,
+   "bottom": 748,
+   "vis": true
+  },
+  "ccard": {
+   "x": 362,
+   "y": 748,
+   "w": 768,
+   "h": 119,
+   "right": 1130,
+   "bottom": 867,
+   "vis": true
+  },
+  "cloud": {
+   "x": 379,
+   "y": 714.5,
+   "w": 58,
+   "h": 24,
+   "right": 437,
+   "bottom": 738.5,
+   "vis": true
+  },
+  "project": {
+   "x": 457,
+   "y": 714.5,
+   "w": 117,
+   "h": 24,
+   "right": 574,
+   "bottom": 738.5,
+   "vis": true
+  },
+  "plus": {
+   "x": 374,
+   "y": 823,
+   "w": 32,
+   "h": 32,
+   "right": 406,
+   "bottom": 855,
+   "vis": true
+  },
+  "conn": {
+   "x": 423,
+   "y": 831,
+   "w": 16,
+   "h": 16,
+   "right": 439,
+   "bottom": 847,
+   "vis": true
+  },
+  "voice": {
+   "x": 1014,
+   "y": 823,
+   "w": 32,
+   "h": 32,
+   "right": 1046,
+   "bottom": 855,
+   "vis": true
+  },
+  "mic": {
+   "x": 1046,
+   "y": 823,
+   "w": 32,
+   "h": 32,
+   "right": 1078,
+   "bottom": 855,
+   "vis": true
+  },
+  "send": {
+   "x": 1086,
+   "y": 823,
+   "w": 32,
+   "h": 32,
+   "right": 1118,
+   "bottom": 855,
+   "vis": true
+  },
+  "avatar": {
+   "x": 11.5,
+   "y": 862,
+   "w": 28,
+   "h": 28,
+   "right": 39.5,
+   "bottom": 890,
+   "vis": true
+  }
+ },
+ "checks": [
+  {
+   "check": "no horizontal overflow",
+   "ok": true,
+   "detail": "scrollW=1440 clientW=1440"
+  },
+  {
+   "check": "no vertical scroll",
+   "ok": true,
+   "detail": "scrollH=900 innerH=900"
+  },
+  {
+   "check": "rail visible",
+   "ok": true,
+   "detail": "{'x': 0, 'y': 0, 'w': 52, 'h': 900, 'right': 52, 'bottom': 900, 'vis': True}"
+  },
+  {
+   "check": "model visible",
+   "ok": true,
+   "detail": "{'x': 75, 'y': 8, 'w': 100, 'h': 32, 'right': 175, 'bottom': 40, 'vis': True}"
+  },
+  {
+   "check": "h1 visible",
+   "ok": true,
+   "detail": "{'x': 562.2, 'y': 315, 'w': 367.6, 'h': 54, 'right': 929.8, 'bottom': 369, 'vis': True}"
+  },
+  {
+   "check": "composer visible",
+   "ok": true,
+   "detail": "{'x': 362, 'y': 704, 'w': 768, 'h': 163, 'right': 1130, 'bottom': 867, 'vis': True}"
+  },
+  {
+   "check": "cloud visible",
+   "ok": true,
+   "detail": "{'x': 379, 'y': 714.5, 'w': 58, 'h': 24, 'right': 437, 'bottom': 738.5, 'vis': True}"
+  },
+  {
+   "check": "project visible",
+   "ok": true,
+   "detail": "{'x': 457, 'y': 714.5, 'w': 117, 'h': 24, 'right': 574, 'bottom': 738.5, 'vis': True}"
+  },
+  {
+   "check": "plus visible",
+   "ok": true,
+   "detail": "{'x': 374, 'y': 823, 'w': 32, 'h': 32, 'right': 406, 'bottom': 855, 'vis': True}"
+  },
+  {
+   "check": "conn visible",
+   "ok": true,
+   "detail": "{'x': 423, 'y': 831, 'w': 16, 'h': 16, 'right': 439, 'bottom': 847, 'vis': True}"
+  },
+  {
+   "check": "voice visible",
+   "ok": true,
+   "detail": "{'x': 1014, 'y': 823, 'w': 32, 'h': 32, 'right': 1046, 'bottom': 855, 'vis': True}"
+  },
+  {
+   "check": "mic visible",
+   "ok": true,
+   "detail": "{'x': 1046, 'y': 823, 'w': 32, 'h': 32, 'right': 1078, 'bottom': 855, 'vis': True}"
+  },
+  {
+   "check": "send visible",
+   "ok": true,
+   "detail": "{'x': 1086, 'y': 823, 'w': 32, 'h': 32, 'right': 1118, 'bottom': 855, 'vis': True}"
+  },
+  {
+   "check": "avatar visible",
+   "ok": true,
+   "detail": "{'x': 11.5, 'y': 862, 'w': 28, 'h': 28, 'right': 39.5, 'bottom': 890, 'vis': True}"
+  },
+  {
+   "check": "5 cards",
+   "ok": true,
+   "detail": "5"
+  },
+  {
+   "check": "cards inside viewport",
+   "ok": true,
+   "detail": "[(362, 506), (518, 662), (674, 818), (830, 974), (986, 1130)]"
+  },
+  {
+   "check": "cards do not overlap composer",
+   "ok": true,
+   "detail": "cards bottom 514 composer top 704"
+  },
+  {
+   "check": "composer inside viewport",
+   "ok": true,
+   "detail": "{'x': 362, 'y': 704, 'w': 768, 'h': 163, 'right': 1130, 'bottom': 867, 'vis': True}"
+  },
+  {
+   "check": "composer buttons inside card",
+   "ok": true,
+   "detail": "[('plus', 374, 406), ('conn', 423, 439), ('voice', 1014, 1046), ('mic', 1046, 1078), ('send', 1086, 1118)]"
+  },
+  {
+   "check": "h1 does not overlap cards",
+   "ok": true,
+   "detail": "h1 bottom 369 cards top 402"
+  },
+  {
+   "check": "cards do not overlap model bar",
+   "ok": true,
+   "detail": "cards 402 topbar 52"
+  }
+ ],
+ "passed": 21,
+ "total": 21
+}

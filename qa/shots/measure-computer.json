@@ -1,0 +1,1158 @@
+{
+ "panel_header": {
+  "box": [
+   720,
+   0,
+   720,
+   48
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgb(248, 248, 247)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgba(0, 0, 0, 0.06)",
+  "borderBottomWidth": "1px",
+  "borderBottomColor": "rgba(0, 0, 0, 0.06)",
+  "borderRightColor": "rgba(0, 0, 0, 0.06)",
+  "paddingRight": "12px",
+  "gap": "4px"
+ },
+ "panel_tab": {
+  "box": [
+   732,
+   8,
+   160,
+   32
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "13px",
+  "lineHeight": "19.5px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgba(55, 53, 47, 0.06)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)",
+  "borderRadius": "8px",
+  "paddingRight": "5px",
+  "paddingLeft": "8px",
+  "gap": "2px"
+ },
+ "panel_tab_label": {
+  "box": [
+   763,
+   14,
+   124,
+   20
+  ],
+  "tag": "span",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "13px",
+  "lineHeight": "19.5px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "status_line": {
+  "box": [
+   736,
+   68,
+   102,
+   16
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "12px",
+  "lineHeight": "16px",
+  "fontWeight": "400",
+  "color": "rgb(115, 115, 115)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)"
+ },
+ "status_file_chip": {
+  "box": [
+   213,
+   -87,
+   163,
+   20
+  ],
+  "tag": "code",
+  "fontFamily": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace",
+  "fontSize": "13.6px",
+  "lineHeight": "20.4px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgba(55, 53, 47, 0.06)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)",
+  "borderRadius": "4px",
+  "paddingTop": "2.72px",
+  "paddingRight": "5.44px",
+  "paddingBottom": "2.72px",
+  "paddingLeft": "5.44px"
+ },
+ "editor_heading": null,
+ "editor_body_line": {
+  "box": [
+   41,
+   483,
+   536,
+   95
+  ],
+  "tag": "div",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)",
+  "marginTop": "1px",
+  "marginBottom": "1px"
+ },
+ "step_bottom_row": {
+  "box": [
+   756,
+   864,
+   256,
+   20
+  ],
+  "tag": "span",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "14px",
+  "lineHeight": "20px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(229, 231, 235)",
+  "borderBottomColor": "rgb(229, 231, 235)",
+  "borderRightColor": "rgb(229, 231, 235)",
+  "textAlign": "left"
+ },
+ "progress_track": {
+  "box": [
+   1417,
+   819,
+   14,
+   14
+  ],
+  "tag": "span",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+  "fontSize": "16px",
+  "lineHeight": "24px",
+  "fontWeight": "400",
+  "color": "rgb(26, 26, 26)",
+  "backgroundColor": "rgb(0, 129, 242)",
+  "borderTopWidth": "2px",
+  "borderTopStyle": "solid",
+  "borderTopColor": "rgb(255, 255, 255)",
+  "borderBottomWidth": "2px",
+  "borderBottomColor": "rgb(255, 255, 255)",
+  "borderRightWidth": "2px",
+  "borderRightColor": "rgb(255, 255, 255)",
+  "borderRadius": "9999px"
+ },
+ "deep": {
+  "viewport": [
+   1440,
+   900
+  ],
+  "panel_root": {
+   "box": [
+    720,
+    0,
+    720,
+    900
+   ],
+   "tag": "div",
+   "cls": "relative h-full min-w-0 flex",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "16px",
+   "lineHeight": "24px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(26, 26, 26)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgb(229, 231, 235)",
+   "borderBottomWidth": "0px",
+   "borderBottomColor": "rgb(229, 231, 235)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgb(229, 231, 235)",
+   "borderRadius": "0px",
+   "paddingTop": "0px",
+   "paddingRight": "0px",
+   "paddingBottom": "0px",
+   "paddingLeft": "0px",
+   "gap": "normal",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "flex",
+   "position": "relative",
+   "textAlign": "start",
+   "text": "Manus's computer\nManus is using Editor\nCreating filesentiment_report.md\n# Social Sentiment Analysis: r/ManusOfficial\n**S"
+  },
+  "header": {
+   "box": [
+    720,
+    0,
+    720,
+    48
+   ],
+   "tag": "div",
+   "cls": "desktop-drag flex h-[48px] shrink-0 items-center gap-[4px] border-b border-[var(--border-m",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "16px",
+   "lineHeight": "24px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(26, 26, 26)",
+   "backgroundColor": "rgb(248, 248, 247)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgba(0, 0, 0, 0.06)",
+   "borderBottomWidth": "1px",
+   "borderBottomColor": "rgba(0, 0, 0, 0.06)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgba(0, 0, 0, 0.06)",
+   "borderRadius": "0px",
+   "paddingTop": "0px",
+   "paddingRight": "12px",
+   "paddingBottom": "0px",
+   "paddingLeft": "0px",
+   "gap": "4px",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "flex",
+   "position": "static",
+   "textAlign": "start",
+   "text": "Manus's computer"
+  },
+  "tab": {
+   "box": [
+    732,
+    8,
+    160,
+    32
+   ],
+   "tag": "div",
+   "cls": "desktop-no-drag group relative flex h-[32px] shrink-0 cursor-default select-none items-cen",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "13px",
+   "lineHeight": "19.5px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(26, 26, 26)",
+   "backgroundColor": "rgba(55, 53, 47, 0.06)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgb(229, 231, 235)",
+   "borderBottomWidth": "0px",
+   "borderBottomColor": "rgb(229, 231, 235)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgb(229, 231, 235)",
+   "borderRadius": "8px",
+   "paddingTop": "0px",
+   "paddingRight": "5px",
+   "paddingBottom": "0px",
+   "paddingLeft": "8px",
+   "gap": "2px",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "flex",
+   "position": "relative",
+   "textAlign": "start",
+   "text": "Manus's computer"
+  },
+  "tab_label": {
+   "box": [
+    763,
+    14,
+    124,
+    20
+   ],
+   "tag": "span",
+   "cls": "min-w-0 flex-1 overflow-hidden whitespace-nowrap ltr:[--tab-title-mask:linear-gradient(to_",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "13px",
+   "lineHeight": "19.5px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(26, 26, 26)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgb(229, 231, 235)",
+   "borderBottomWidth": "0px",
+   "borderBottomColor": "rgb(229, 231, 235)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgb(229, 231, 235)",
+   "borderRadius": "0px",
+   "paddingTop": "0px",
+   "paddingRight": "0px",
+   "paddingBottom": "0px",
+   "paddingLeft": "0px",
+   "gap": "normal",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "block",
+   "position": "static",
+   "textAlign": "start",
+   "text": "Manus's computer"
+  },
+  "status_bar": {
+   "box": [
+    720,
+    48,
+    720,
+    56
+   ],
+   "tag": "div",
+   "cls": "flex h-[56px] items-center gap-[8px] border-b border-[var(--border-main)] px-[16px] py-[12",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "16px",
+   "lineHeight": "24px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(26, 26, 26)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgba(0, 0, 0, 0.06)",
+   "borderBottomWidth": "1px",
+   "borderBottomColor": "rgba(0, 0, 0, 0.06)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgba(0, 0, 0, 0.06)",
+   "borderRadius": "0px",
+   "paddingTop": "12px",
+   "paddingRight": "16px",
+   "paddingBottom": "12px",
+   "paddingLeft": "16px",
+   "gap": "8px",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "flex",
+   "position": "static",
+   "textAlign": "start",
+   "text": "Manus is using Editor\nCreating filesentiment_report.md"
+  },
+  "status_text": {
+   "box": [
+    736,
+    68,
+    102,
+    16
+   ],
+   "tag": "div",
+   "cls": "",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "12px",
+   "lineHeight": "16px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(115, 115, 115)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgb(229, 231, 235)",
+   "borderBottomWidth": "0px",
+   "borderBottomColor": "rgb(229, 231, 235)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgb(229, 231, 235)",
+   "borderRadius": "0px",
+   "paddingTop": "0px",
+   "paddingRight": "0px",
+   "paddingBottom": "0px",
+   "paddingLeft": "0px",
+   "gap": "normal",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "block",
+   "position": "static",
+   "textAlign": "start",
+   "text": "Manus is using"
+  },
+  "status_tool_chip": {
+   "box": [
+    809,
+    70,
+    29,
+    12
+   ],
+   "tag": "span",
+   "cls": "",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "12px",
+   "lineHeight": "16px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(115, 115, 115)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgb(229, 231, 235)",
+   "borderBottomWidth": "0px",
+   "borderBottomColor": "rgb(229, 231, 235)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgb(229, 231, 235)",
+   "borderRadius": "0px",
+   "paddingTop": "0px",
+   "paddingRight": "0px",
+   "paddingBottom": "0px",
+   "paddingLeft": "0px",
+   "gap": "normal",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "inline",
+   "position": "static",
+   "textAlign": "start",
+   "text": "Editor"
+  },
+  "status_action": {
+   "box": [
+    855,
+    67,
+    561,
+    17
+   ],
+   "tag": "div",
+   "cls": "min-w-0 flex-1 truncate",
+   "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+   "fontSize": "12px",
+   "lineHeight": "16px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(115, 115, 115)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgb(229, 231, 235)",
+   "borderBottomWidth": "0px",
+   "borderBottomColor": "rgb(229, 231, 235)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgb(229, 231, 235)",
+   "borderRadius": "0px",
+   "paddingTop": "0px",
+   "paddingRight": "0px",
+   "paddingBottom": "0px",
+   "paddingLeft": "0px",
+   "gap": "normal",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "block",
+   "position": "static",
+   "textAlign": "start",
+   "text": "Creating file"
+  },
+  "status_file_name": {
+   "box": [
+    916,
+    69,
+    133,
+    14
+   ],
+   "tag": "span",
+   "cls": "ms-[4px] font-mono",
+   "fontFamily": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace",
+   "fontSize": "12px",
+   "lineHeight": "16px",
+   "fontWeight": "400",
+   "letterSpacing": "normal",
+   "color": "rgb(115, 115, 115)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "borderTopWidth": "0px",
+   "borderTopColor": "rgb(229, 231, 235)",
+   "borderBottomWidth": "0px",
+   "borderBottomColor": "rgb(229, 231, 235)",
+   "borderLeftWidth": "0px",
+   "borderLeftColor": "rgb(229, 231, 235)",
+   "borderRadius": "0px",
+   "paddingTop": "0px",
+   "paddingRight": "0px",
+   "paddingBottom": "0px",
+   "paddingLeft": "0px",
+   "gap": "normal",
+   "boxShadow": "none",
+   "opacity": "1",
+   "display": "inline",
+   "position": "static",
+   "textAlign": "start",
+   "text": "sentiment_report.md"
+  },
+  "editor": {
+   "container": {
+    "box": [
+     720,
+     104,
+     720,
+     699
+    ],
+    "tag": "div",
+    "cls": "monaco-editor no-user-select  showUnused showDeprecated vs",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe WPC\", \"Segoe UI\", HelveticaNeue-Light, system-ui, Ubuntu, \"Droid Sans\", sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "20px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(36, 41, 46)",
+    "backgroundColor": "rgb(248, 248, 247)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "block",
+    "position": "relative",
+    "textAlign": "start",
+    "text": "# Social Sentiment Analysis: r/ManusOfficial\n**Subreddit:** [r/ManusOfficial](https://www.reddit.com/r/ManusOfficial/)\n*"
+   },
+   "first_line": {
+    "box": [
+     736,
+     119,
+     704,
+     19
+    ],
+    "tag": "div",
+    "cls": "view-line",
+    "fontFamily": "\"Droid Sans Mono\", \"monospace\", monospace",
+    "fontSize": "14px",
+    "lineHeight": "19px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(36, 41, 46)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "block",
+    "position": "absolute",
+    "textAlign": "start",
+    "text": "# Social Sentiment Analysis: r/ManusOfficial"
+   },
+   "line_font": "",
+   "colors": {
+    "rgb(36, 41, 46) | 400": "# Social Sentiment Analysis: r/ManusOffi",
+    "rgb(0, 92, 197) | 700": "# Social Sentiment Analysis: r/ManusOffi",
+    "rgb(36, 41, 46) | 700": "**Subreddit:**",
+    "rgb(0, 92, 197) | 400": "["
+   }
+  },
+  "timeline": {
+   "row": {
+    "box": [
+     720,
+     803,
+     720,
+     45
+    ],
+    "tag": "div",
+    "cls": "mt-auto flex h-[45px] w-full items-center gap-[8px] py-[12px] ps-[16px] pe-[8px] relative ",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "16px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(26, 26, 26)",
+    "backgroundColor": "rgb(248, 248, 247)",
+    "borderTopWidth": "1px",
+    "borderTopColor": "rgba(0, 0, 0, 0.06)",
+    "borderBottomWidth": "1px",
+    "borderBottomColor": "rgba(0, 0, 0, 0.06)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgba(0, 0, 0, 0.06)",
+    "borderRadius": "0px",
+    "paddingTop": "12px",
+    "paddingRight": "8px",
+    "paddingBottom": "12px",
+    "paddingLeft": "16px",
+    "gap": "8px",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "flex",
+    "position": "relative",
+    "textAlign": "start",
+    "text": ""
+   },
+   "prev_button": {
+    "box": [
+     736,
+     814,
+     24,
+     24
+    ],
+    "tag": "button",
+    "cls": "flex size-[24px] items-center justify-center text-[var(--icon-secondary)] transition-color",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "16px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(77, 77, 77)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "flex",
+    "position": "static",
+    "textAlign": "center",
+    "text": ""
+   },
+   "track": {
+    "box": [
+     800,
+     824,
+     624,
+     4
+    ],
+    "tag": "span",
+    "cls": "group touch-none group relative flex h-[4px] min-w-0 flex-1 cursor-pointer select-none ite",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "16px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(26, 26, 26)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "flex",
+    "position": "relative",
+    "textAlign": "start",
+    "text": ""
+   },
+   "fill": {
+    "box": [
+     800,
+     824,
+     624,
+     4
+    ],
+    "tag": "span",
+    "cls": "relative h-full w-full rounded-full bg-[var(--fill-tsp-gray-dark)]",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "16px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(26, 26, 26)",
+    "backgroundColor": "rgba(55, 53, 47, 0.08)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "9999px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "block",
+    "position": "relative",
+    "textAlign": "start",
+    "text": ""
+   },
+   "knob": {
+    "box": [
+     1417,
+     819,
+     14,
+     14
+    ],
+    "tag": "span",
+    "cls": "absolute -translate-x-1/2 p-[3px] !p-0",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "16px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(26, 26, 26)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "block",
+    "position": "absolute",
+    "textAlign": "start",
+    "text": ""
+   }
+  },
+  "step_bar": {
+   "button": {
+    "box": [
+     720,
+     848,
+     720,
+     52
+    ],
+    "tag": "button",
+    "cls": "clickable flex w-full flex-col p-[16px] pe-0 text-start hover:bg-[var(--fill-tsp-gray-main",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "16px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(26, 26, 26)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "16px",
+    "paddingRight": "0px",
+    "paddingBottom": "16px",
+    "paddingLeft": "16px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "flex",
+    "position": "static",
+    "textAlign": "left",
+    "text": "Deliver final sentiment analysis report to user\nStep 4/4"
+   },
+   "label": {
+    "box": [
+     756,
+     864,
+     256,
+     20
+    ],
+    "tag": "span",
+    "cls": "min-w-0 truncate text-sm text-[var(--text-primary)]",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "14px",
+    "lineHeight": "20px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(26, 26, 26)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "block",
+    "position": "static",
+    "textAlign": "left",
+    "text": "Deliver final sentiment analysis report to user"
+   },
+   "step_count": {
+    "box": [
+     1365,
+     866,
+     59,
+     16
+    ],
+    "tag": "span",
+    "cls": "flex shrink-0 items-center justify-center gap-[4px]",
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "fontSize": "16px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "letterSpacing": "normal",
+    "color": "rgb(26, 26, 26)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "borderTopWidth": "0px",
+    "borderTopColor": "rgb(229, 231, 235)",
+    "borderBottomWidth": "0px",
+    "borderBottomColor": "rgb(229, 231, 235)",
+    "borderLeftWidth": "0px",
+    "borderLeftColor": "rgb(229, 231, 235)",
+    "borderRadius": "0px",
+    "paddingTop": "0px",
+    "paddingRight": "0px",
+    "paddingBottom": "0px",
+    "paddingLeft": "0px",
+    "gap": "4px",
+    "boxShadow": "none",
+    "opacity": "1",
+    "display": "flex",
+    "position": "static",
+    "textAlign": "left",
+    "text": "Step 4/4"
+   }
+  },
+  "step_list": [],
+  "panel_divider": [
+   {
+    "box": [
+     708,
+     0,
+     8,
+     900
+    ],
+    "bg": "rgba(0, 0, 0, 0)",
+    "shadow": "none"
+   },
+   {
+    "box": [
+     720,
+     104,
+     0,
+     4005
+    ],
+    "bg": "rgba(0, 0, 0, 0)",
+    "shadow": "none"
+   },
+   {
+    "box": [
+     715,
+     0,
+     10,
+     900
+    ],
+    "bg": "rgba(0, 0, 0, 0)",
+    "shadow": "none"
+   },
+   {
+    "box": [
+     720,
+     0,
+     1,
+     900
+    ],
+    "bg": "rgba(0, 0, 0, 0.06)",
+    "shadow": "none"
+   }
+  ],
+  "right_half_count": 312,
+  "expanded": {
+   "open": true,
+   "header": {
+    "text": "Task progress | Step 4/4",
+    "font": "500 14px / 20px -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", Helvetica, \"Apple Color Emoji\", Arial, sans-serif, \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
+    "size": "14px",
+    "color": "rgb(26, 26, 26)",
+    "box": [
+     736,
+     764,
+     704,
+     20
+    ]
+   },
+   "rows": [
+    {
+     "text": "Collect recent posts and comments from r/ManusOfficial",
+     "box": [
+      736,
+      792,
+      337,
+      20
+     ],
+     "fontSize": "14px",
+     "lineHeight": "20px",
+     "color": "rgb(26, 26, 26)",
+     "gap": "8px"
+    },
+    {
+     "text": "Classify sentiment and analyze themes across collected data",
+     "box": [
+      736,
+      816,
+      354,
+      20
+     ],
+     "fontSize": "14px",
+     "lineHeight": "20px",
+     "color": "rgb(26, 26, 26)",
+     "gap": "8px"
+    },
+    {
+     "text": "Create visualizations and compile sentiment report",
+     "box": [
+      736,
+      840,
+      305,
+      20
+     ],
+     "fontSize": "14px",
+     "lineHeight": "20px",
+     "color": "rgb(26, 26, 26)",
+     "gap": "8px"
+    },
+    {
+     "text": "Deliver final sentiment analysis report to user",
+     "box": [
+      736,
+      864,
+      276,
+      20
+     ],
+     "fontSize": "14px",
+     "lineHeight": "20px",
+     "color": "rgb(26, 26, 26)",
+     "gap": "8px"
+    }
+   ],
+   "box": {
+    "box": [
+     736,
+     792,
+     704,
+     92
+    ],
+    "gap": "4px",
+    "maxHeight": "260px"
+   },
+   "shelf_bg": "rgba(55, 53, 47, 0.04)",
+   "shelf_pad": "16px 0px 16px 16px"
+  }
+ },
+ "panel_container": {
+  "box": [
+   720,
+   0,
+   720,
+   900
+  ],
+  "backgroundColor": "rgba(0, 0, 0, 0)",
+  "borderLeft": "0px rgb(229, 231, 235)",
+  "boxShadow": "none"
+ },
+ "panel_divider_x": [
+  {
+   "box": [
+    708,
+    0,
+    8,
+    900
+   ],
+   "bg": "rgba(0, 0, 0, 0)",
+   "borderLeft": "0px rgb(229, 231, 235)"
+  },
+  {
+   "box": [
+    720,
+    104,
+    0,
+    4005
+   ],
+   "bg": "rgba(0, 0, 0, 0)",
+   "borderLeft": "0px rgb(229, 231, 235)"
+  },
+  {
+   "box": [
+    720,
+    0,
+    1,
+    900
+   ],
+   "bg": "rgba(0, 0, 0, 0.06)",
+   "borderLeft": "0px rgb(229, 231, 235)"
+  }
+ ],
+ "editor_pre": null,
+ "colored_spans": {
+  "rgb(36, 41, 46) 400": "# Social Sentiment Analysis: r",
+  "rgb(0, 92, 197) 700": "# Social Sentiment Analysis: r",
+  "rgb(36, 41, 46) 700": "**Subreddit:**",
+  "rgb(0, 92, 197) 400": "["
+ },
+ "progress": [
+  {
+   "box": [
+    800,
+    824,
+    624,
+    4
+   ],
+   "bg": "rgba(0, 0, 0, 0)",
+   "radius": "0px"
+  },
+  {
+   "box": [
+    800,
+    824,
+    624,
+    4
+   ],
+   "bg": "rgba(55, 53, 47, 0.08)",
+   "radius": "9999px"
+  },
+  {
+   "box": [
+    800,
+    824,
+    624,
+    4
+   ],
+   "bg": "rgb(0, 129, 242)",
+   "radius": "9999px"
+  }
+ ],
+ "editor_top": {
+  "lines": [
+   {
+    "text": "# Social Sentiment Analysis: r/ManusOfficial",
+    "fontSize": "14px",
+    "lineHeight": "19px",
+    "fontFamily": "\"Droid Sans Mono\", \"monospace\", monospace"
+   },
+   {
+    "text": "",
+    "fontSize": "14px",
+    "lineHeight": "19px",
+    "fontFamily": "\"Droid Sans Mono\", \"monospace\", monospace"
+   },
+   {
+    "text": "**Subreddit:** [r/ManusOfficial](https://www.reddit.com/r/ManusOfficial/)",
+    "fontSize": "14px",
+    "lineHeight": "19px",
+    "fontFamily": "\"Droid Sans Mono\", \"monospace\", monospace"
+   }
+  ],
+  "first_spans": [
+   {
+    "text": "# Social Sentiment Analysis: r/ManusOfficial",
+    "color": "rgb(36, 41, 46)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": "# Social Sentiment Analysis: r/ManusOfficial",
+    "color": "rgb(0, 92, 197)",
+    "fontWeight": "700",
+    "fontSize": "14px"
+   },
+   {
+    "text": "**Subreddit:** [r/ManusOfficial](https://www.reddi",
+    "color": "rgb(36, 41, 46)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": "**Subreddit:**",
+    "color": "rgb(36, 41, 46)",
+    "fontWeight": "700",
+    "fontSize": "14px"
+   },
+   {
+    "text": "[",
+    "color": "rgb(0, 92, 197)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": "r/ManusOfficial",
+    "color": "rgb(36, 41, 46)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": "](",
+    "color": "rgb(0, 92, 197)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": "https://www.reddit.com/r/ManusOfficial/",
+    "color": "rgb(0, 92, 197)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": ")",
+    "color": "rgb(0, 92, 197)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": "**Analysis Period:** Past 48 hours (as of March 9,",
+    "color": "rgb(36, 41, 46)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   },
+   {
+    "text": "**Analysis Period:**",
+    "color": "rgb(36, 41, 46)",
+    "fontWeight": "700",
+    "fontSize": "14px"
+   },
+   {
+    "text": "Past 48 hours",
+    "color": "rgb(36, 41, 46)",
+    "fontWeight": "400",
+    "fontSize": "14px"
+   }
+  ],
+  "scrollTop": 0
+ }
+}

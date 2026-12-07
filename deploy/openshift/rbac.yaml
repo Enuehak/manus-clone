@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: manus-backend}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: manus-sandbox-manager}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [create, get, list, delete]
+  - apiGroups: [route.openshift.io]
+    resources: [routes]
+    verbs: [create, get, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: manus-sandbox-manager}
+subjects: [{kind: ServiceAccount, name: manus-backend}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: manus-sandbox-manager}

@@ -1,0 +1,25 @@
+# Reference template for what preview_port creates at runtime (backend/app/sandbox/base.py:
+# preview_service_manifest / preview_route_manifest). NOT part of kustomization.yaml - the backend creates these
+# per task through the Kubernetes API with its ServiceAccount (rbac.yaml grants services + routes create/get/list/delete).
+# Both objects carry an ownerReference to the sandbox Pod, so deleting the Pod garbage-collects them.
+# Placeholders: ${POD} sandbox pod name, ${POD_UID}, ${PORT}; host omitted -> OpenShift assigns <name>-<ns>.<apps domain>.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${POD}-p${PORT}
+  labels: {app: manus-preview, mc-sandbox: ${POD}}
+  ownerReferences: [{apiVersion: v1, kind: Pod, name: ${POD}, uid: ${POD_UID}, blockOwnerDeletion: false}]
+spec:
+  selector: {mc-sandbox: ${POD}}
+  ports: [{name: http, port: ${PORT}, targetPort: ${PORT}}]
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ${POD}-p${PORT}
+  labels: {app: manus-preview, mc-sandbox: ${POD}}
+  ownerReferences: [{apiVersion: v1, kind: Pod, name: ${POD}, uid: ${POD_UID}, blockOwnerDeletion: false}]
+spec:
+  to: {kind: Service, name: ${POD}-p${PORT}}
+  port: {targetPort: http}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}

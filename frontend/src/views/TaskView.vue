@@ -1,0 +1,202 @@
+<script setup>
+// Task screen. Live geometry (qa/live-measurements.md, share page @1440x900):
+//   header 52px (16/22 600 title centred; with the computer panel open the title sits left),
+//   chat column = the left half when the panel is open and the whole width when it is closed,
+//   content column 752px centred (672px with the panel open) with the 190px tail above the bottom stack,
+//   bottom stack = planner card 776x62 (radius 22 22 0 0, tucked 20px under the bar) + 56px bar.
+import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue'
+import { store, sendMessage, stopTask } from '../stores/session.js'
+import { modelLabel, modelBadge } from '../lib/modelLabel.js'
+import { prefs, thinkingLabel } from '../stores/prefs.js'
+import ChatColumn from '../components/task/ChatColumn.vue'
+import ComputerPanel from '../components/task/ComputerPanel.vue'
+import PlanSteps from '../components/thinking/PlanSteps.vue'
+import ThinkingLine from '../components/thinking/ThinkingLine.vue'
+import ThinkingPicker from '../components/thinking/ThinkingPicker.vue'
+import '../components/thinking/animations.css'
+
+const wide = typeof window === 'undefined' ? true : window.innerWidth > 900
+const showComputer = ref(wide)
+const maximized = ref(false)
+const draft = ref('')
+const selectedTool = ref(null)
+const openFile = ref(null)
+const pickedFiles = ref(false)
+const s = computed(() => store.current)
+const running = computed(() => s.value?.status === 'running')
+// `model_selected` (run start, or right after a pasted key is registered) drives both the header pill
+// and the agent badge; without one the header keeps its neutral "Local model" copy.
+const modelText = computed(() => modelLabel(s.value?.model))
+const modelShort = computed(() => modelBadge(s.value?.model))
+
+const MAP = { pending: 'todo', running: 'doing', completed: 'done', failed: 'failed' }
+const planSteps = computed(() => (s.value?.plan || []).map(p => ({ id: p.id, title: p.description, status: MAP[p.status] || 'todo', description: p.description, raw: p.status })))
+const panelSteps = computed(() => (s.value?.plan || []).map(p => ({ id: p.id, description: p.description, status: p.status })))
+const currentStep = computed(() => { const pl = s.value?.plan || []; return pl.find(p => p.status === 'running') || [...pl].reverse().find(p => p.status === 'completed' || p.status === 'failed') })
+
+const now = ref(Date.now())
+let tick = setInterval(() => { now.value = Date.now() }, 1000)
+onBeforeUnmount(() => clearInterval(tick))
+const elapsed = computed(() => {
+  const st = s.value?.startedAt; if (!st) return ''
+  const sec = Math.max(0, Math.floor(((s.value.endedAt || now.value) - st) / 1000))
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = String(sec % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`
+})
+const selectTool = id => { selectedTool.value = id; openFile.value = null; pickedFiles.value = false; showComputer.value = true }
+const openInPanel = a => { openFile.value = a; selectedTool.value = null; showComputer.value = true }
+const showAllFiles = () => { pickedFiles.value = true; showComputer.value = true }
+const closePanel = () => { showComputer.value = false; maximized.value = false }
+// Share: POST /api/v1/sessions/{sid}/share returns a stable, revocable read-only token; the link opens
+// #/share/<token>, which anyone can read without signing in (credentials already masked server-side).
+const shareUrl = ref('')
+const shareMsg = ref('')
+const sharing = ref(false)
+async function share() {
+  const sid = s.value?.id
+  if (!sid || sharing.value) return
+  sharing.value = true
+  try {
+    const r = await fetch(`/api/v1/sessions/${sid}/share`, { method: 'POST' })
+    if (!r.ok) throw new Error('HTTP ' + r.status)
+    const j = await r.json()
+    const url = j.path?.startsWith('/#/') ? location.origin + j.path
+      : (j.url || '').startsWith('http') ? j.url : location.origin + '/#/share/' + j.token
+    shareUrl.value = url
+    try { await navigator.clipboard?.writeText(url) } catch {}
+    shareMsg.value = 'Share link copied'
+  } catch (e) {
+    shareMsg.value = 'Could not create a share link (' + (e.message || e) + ')'
+  } finally {
+    sharing.value = false
+    setTimeout(() => { shareMsg.value = '' }, 5000)
+  }
+}
+const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
+const submit = () => { const t = draft.value.trim(); if (!t) return; draft.value = ''; sendMessage(t) }
+watch(() => s.value?.id, () => { selectedTool.value = null; openFile.value = null; pickedFiles.value = false })
+const filesList = computed(() => {
+  const last = [...(s.value?.events || [])].reverse().find(e => e.event === 'message' && e.data?.role === 'assistant' && e.data?.attachments?.length)
+  return last?.data.attachments || []
+})
+</script>
+
+<template>
+  <div class="task" :class="{ split: showComputer && s, max: maximized }" v-if="s">
+    <div class="chatcol" data-test="chat-col">
+      <header data-test="task-header">
+        <a class="mark" href="#/" aria-label="Home" title="Home">
+          <svg width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
+        </a>
+        <button class="model" data-test="model-pill"><span>{{ modelText }}</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+        </button>
+        <p class="ttl" :title="s.title" data-test="task-title">{{ s.title }}</p>
+        <div class="hr">
+          <button class="ib" aria-label="Share task" title="Share task" data-test="share-btn" :disabled="sharing" @click="share">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
+          <button class="ib" aria-label="Copy task link" title="Copy task link" @click="copyLink">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-1 1"/><path d="M9.4 6.6a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l1-1"/></svg></button>
+          <button v-if="!showComputer" class="ib" aria-label="Show computer" title="Show computer" @click="showComputer = true">
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2" y="3" width="12" height="8.4" rx="1.4"/><path d="M6 14h4M8 11.4V14"/></svg></button>
+        </div>
+      </header>
+
+      <div class="chatwrap">
+        <ChatColumn :events="s.events" :steps="s.plan" :step-items="s.stepItems" :tools="s.tools"
+          :subagents="s.subagents" :model-short="modelShort"
+          :tail="showComputer ? 144 : 190" :split="showComputer"
+          :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
+          @share="share" />
+        <div class="bottom">
+          <div class="bbar">
+            <ThinkingLine v-if="running" class="thinking" :text="s.thinking || 'Thinking'" />
+            <PlanSteps v-if="planSteps.length" class="planner" :steps="planSteps" :default-open="false"
+              title="Task progress" :current="currentStep?.description || ''"
+              :elapsed="elapsed" :running="running" />
+            <form class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
+              <ThinkingPicker />
+              <input v-model="draft" :placeholder="running ? 'Send a message to steer the task' : 'Send message'" aria-label="Message" />
+              <button v-if="running" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
+                <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>
+              <button v-else type="submit" class="send" :class="{ on: draft.trim() }" :disabled="!draft.trim()" aria-label="Send">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside v-if="showComputer" class="computer" data-test="computer">
+      <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="selectedTool"
+        :file-to-open="openFile" :session-id="s.id" @close="closePanel" @maximize="maximized = !maximized" />
+      <div v-if="shareMsg" class="toast" data-test="share-toast" role="status">
+        <span>{{ shareMsg }}</span>
+        <code v-if="shareUrl" class="toast__url">{{ shareUrl }}</code>
+      </div>
+      <div v-if="pickedFiles" class="filesdialog" data-test="files-dialog">
+        <div class="fd">
+          <header><b>Files in this task</b><button aria-label="Close" @click="pickedFiles = false">✕</button></header>
+          <button v-for="f in filesList" :key="f.filename" class="fdrow" @click="openInPanel(f); pickedFiles = false">
+            <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }} · {{ f.bytes }} B</span>
+          </button>
+          <p v-if="!filesList.length" class="fdempty">No files yet.</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+</template>
+
+<style scoped>
+.task{display:grid;grid-template-columns:1fr;height:100%;background:var(--bg);overflow:hidden;--font-ui:var(--font-ui-ref);font-family:var(--font-ui-ref)}
+.task.split{grid-template-columns:1fr 1fr}
+.task.split.max{grid-template-columns:0 1fr}
+.chatcol{min-width:0;display:flex;flex-direction:column;height:100%;min-height:0}
+/* header */
+header{position:relative;display:flex;align-items:center;gap:8px;height:52px;padding:10px 20px;flex:none;background:var(--bg)}
+.task.split header{height:48px;padding:8px 20px}
+.mark{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--text);flex:none;text-decoration:none}
+.model{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 0 0 12px;border:0;background:none;font-size:18px;line-height:22px;font-weight:500;color:var(--text)}
+.model svg{color:var(--text-3);margin-top:1px}
+.ttl{position:absolute;left:0;right:0;margin:0;padding:0 240px;text-align:center;font-size:16px;line-height:22px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.hr{position:relative;margin-left:auto;display:flex;align-items:center;gap:8px;z-index:1}
+.ib{width:32px;height:32px;border:0;background:none;border-radius:8px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}
+.ib:hover{background:rgba(0,0,0,.04)}
+.task.split .ttl{position:static;padding:0;text-align:left;flex:1;min-width:0;margin-left:-4px}
+.task.split .model{display:none}
+/* chat column */
+.chatwrap{position:relative;flex:1;min-height:0}
+.bottom{position:absolute;left:0;right:0;bottom:0;padding:0 0 12px;pointer-events:none}
+.bbar{width:calc(100% - 48px);max-width:776px;margin:0 auto;pointer-events:auto}
+.thinking{padding:0 12px 8px;font-size:14px;color:var(--text-3)}
+.planner{margin-bottom:-20px;position:relative;z-index:2}
+.inp{position:relative;display:flex;align-items:center;gap:8px;height:56px;border:1px solid var(--border);border-radius:12px;background:#fff;padding:9px 12px 9px 16px;box-shadow:0 8px 16px rgba(0,0,0,.02)}
+.inp input{flex:1;border:0;outline:0;font:inherit;font-size:16px;line-height:24px;background:transparent;min-width:0;color:var(--text);padding:0}
+.inp input::placeholder{color:var(--text-disable)}
+.send,.stop{width:32px;height:32px;border-radius:9999px;border:0;color:#fff;flex:none;display:inline-flex;align-items:center;justify-content:center}
+.send{background:var(--fill-tsp);color:#8a8a8a;cursor:default}
+.send.on{background:var(--btn-black);color:#fff;cursor:pointer}
+.stop{background:var(--btn-black)}
+/* computer half */
+.computer{position:relative;min-width:0;height:100%;overflow:hidden}
+.filesdialog{position:absolute;inset:0;background:rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;padding:24px}
+.fd{width:420px;max-width:100%;max-height:80%;background:#fff;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:10px;gap:2px;overflow:auto}
+.fd header{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 4px 0 8px;background:none}
+.fd header b{font-size:14px;font-weight:600}
+.fd header button{border:0;background:none;color:var(--text-3);width:24px;height:24px;border-radius:6px}
+.fdrow{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:none;border-radius:8px;padding:8px;font:inherit}
+.fdrow:hover{background:rgba(0,0,0,.04)}
+.fdname{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fdmeta{font-size:12px;line-height:16px;color:var(--text-3)}
+.fdempty{color:var(--text-3);font-size:14px;padding:8px;margin:0}
+.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;gap:2px;max-width:min(560px,90%);background:#1f1f22;color:#fff;border-radius:10px;padding:8px 12px;box-shadow:0 10px 30px rgba(0,0,0,.22);font-size:13px;line-height:18px}
+.toast__url{font-family:var(--font-mono);font-size:11px;line-height:15px;color:#b9c6e6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:900px){
+  .task.split{grid-template-columns:1fr}
+  .task.split .chatcol{display:none}
+  header{padding:10px 12px}
+  .ttl{position:static;flex:1;min-width:0;padding:0;font-size:15px;text-align:left;margin-left:4px}
+  .model{display:none}
+  .bbar{width:calc(100% - 24px)}
+}
+</style>

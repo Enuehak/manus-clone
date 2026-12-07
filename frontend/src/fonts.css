@@ -1,0 +1,7 @@
+/* Self-hosted serif (SIL OFL 1.1, license in public/fonts/). No network needed.
+   The live site's UI text uses the system stack (-apple-system, Segoe UI, Helvetica, Arial…), not a webfont,
+   so DM Sans was dropped on 2026-12-07 after live measurement (see qa/live-measurements.md).
+   Greeting face: the logged-in reference (qa/live-loggedin/last.png) renders "What can I do for you?" 366x35 px at
+   36px; Libre Baskerville renders 415x39 for the same string, so the app's serif is not Libre Baskerville.
+   Spectral (also OFL) measured closest of 18 OFL serifs (glyph-aligned SSIM 0.61 vs 0.33) — see qa/pixel-report.md. */
+@font-face{font-family:'Spectral';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/spectral-latin-400-normal.woff2) format('woff2')}

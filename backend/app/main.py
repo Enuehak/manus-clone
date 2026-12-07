@@ -1,0 +1,483 @@
+"""FastAPI app: WS /api/v1/ws/chat (ai-manus protocol v2 envelope) + REST."""
+from __future__ import annotations
+import asyncio, json, time, uuid
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
+from pydantic import BaseModel
+from .config import settings
+from .db import get_db
+from .events import streams, envelope, parse_event_id
+from .agent.loop import Runner, ToolCtx, runners
+from .models.providers import detect, verify, BadKey
+from .models import keychat
+from . import crypto, scheduler, alexa, share as sharemod
+from .sandbox.base import PREVIEWS, LIVE_SANDBOXES
+from .agent.tools import live_input
+from .workers import distributed as dw
+from .workers import store as worker_store
+from .workers.security import redact, verify_signature
+
+app = FastAPI(title="manus-clone backend")
+# Alexa custom skill (NUGU candle): no app token -- Alexa authenticates by skill id (ALEXA_SKILL_ID).
+app.include_router(alexa.router)
+
+
+def _auth_ok(headers, cookies) -> bool:
+    if not settings.app_token:
+        return True
+    h = headers.get("authorization", "")
+    return h == f"Bearer {settings.app_token}" or cookies.get("mc_token") == settings.app_token
+
+
+@app.middleware("http")
+async def auth_mw(request: Request, call_next):
+    path = request.url.path
+    # Worker callbacks carry their own HMAC signature (checked in the handler), not the app token.
+    callback = path.startswith("/api/v1/workers/callback/")
+    # Alexa cannot send our token either; its own gate is ALEXA_SKILL_ID (see app/alexa.py).
+    alexa_hook = path.startswith("/api/v1/alexa/")
+    # A share link IS the credential (an unguessable token, read-only, revocable); the token is checked
+    # in the handler and only that session's events/files are served.
+    shared = path.startswith("/api/v1/share/")
+    if path.startswith("/api/") and path != "/api/health" and not callback and not alexa_hook and not shared and not _auth_ok(request.headers, request.cookies):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"error": "unauthorized"}, 401)
+    return await call_next(request)
+
+
+@app.on_event("startup")
+async def _start_scheduler():
+    try:  # project context for FTS5 recall (no secrets); idempotent
+        from .memory_seed import ensure_seeded
+        ensure_seeded()
+    except Exception:
+        pass
+    if scheduler.enabled():
+        app.state.sched = asyncio.create_task(scheduler.loop())
+
+
+@app.get("/api/v1/files/{fid}")
+def get_file(fid: str):
+    from fastapi.responses import FileResponse
+    f = get_db().get_file(fid)
+    if not f:
+        raise HTTPException(404, "no such file")
+    # inline, not attachment: images/decks are shown in place (a `download` link still downloads)
+    return FileResponse(f["path"], media_type=f["mime"], filename=f["name"], content_disposition_type="inline")
+
+
+class AddSchedule(BaseModel):
+    prompt: str
+    interval_seconds: int = 0
+    delay_seconds: int = 0
+
+
+@app.get("/api/v1/schedules")
+def schedules_list():
+    return scheduler.list_schedules()
+
+
+@app.post("/api/v1/schedules")
+def schedules_add(body: AddSchedule):
+    try:
+        return scheduler.add_schedule(body.prompt, body.interval_seconds, body.delay_seconds)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/v1/schedules/{sid}")
+def schedules_delete(sid: str):
+    scheduler.delete_schedule(sid); return {"ok": True}
+
+
+_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-authorization",
+        "proxy-authenticate", "host", "content-length", "content-encoding", "authorization", "cookie"}
+
+
+@app.api_route("/api/v1/preview/{sid}/{port}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
+async def preview_proxy(sid: str, port: int, path: str, request: Request):
+    """Local-mode (and Route-less) preview: plain HTTP reverse proxy to a port the agent exposed. No WS upgrade."""
+    import httpx
+    from fastapi.responses import Response
+    up = PREVIEWS.get(sid, {}).get(port)
+    if not up:
+        raise HTTPException(404, "port not exposed for this session")
+    hdrs = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
+    try:
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as c:  # upstream is in-cluster/loopback
+            r = await c.request(request.method, f"{up}/{path}", params=request.query_params, headers=hdrs,
+                                content=await request.body())
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"preview upstream unreachable: {type(e).__name__}")
+    out = {k: v for k, v in r.headers.items() if k.lower() not in _HOP}
+    return Response(r.content, r.status_code, out)
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "model": settings.default_model, "sandbox_mode": settings.sandbox_mode,
+            "worker_mode": settings.worker_mode}
+
+
+# ---------------------------------------------------------------- distributed workers
+class WorkerNodeBody(BaseModel):
+    id: str
+    kind: str = "http"
+    endpoint: str = ""
+    token: str = ""
+    max_concurrency: int = 2
+    tags: list[str] = []
+    options: dict = {}
+    insecure: bool = False
+    allow_private: bool = False
+    enabled: bool = True
+
+
+class WorkerDispatchBody(BaseModel):
+    task: str = ""
+    mode: str = "agent"
+    command: str = ""
+    wait: bool | None = None
+    timeout: float | None = None
+    callback: bool = True
+    runner_os: str = ""
+
+
+@app.get("/api/v1/workers")
+async def workers_status(health: bool = False):
+    """Pool state and the last dispatches. Tokens are masked; nothing here is usable as a credential."""
+    if health:
+        await dw.get_pool().health_check(force=True)
+    return dw.pool_status()
+
+
+@app.post("/api/v1/workers/health")
+async def workers_health():
+    return await dw.get_pool().health_check(force=True)
+
+
+@app.post("/api/v1/workers/nodes")
+def workers_add_node(body: WorkerNodeBody):
+    try:
+        node = dw.WorkerNode.from_config(body.model_dump())
+    except dw.WorkerConfigError as e:
+        raise HTTPException(400, str(e))
+    worker_store.save_node({"id": node.id, "kind": node.kind, "endpoint": node.endpoint, "token": node.token,
+                            "max_concurrency": node.max_concurrency, "tags": list(node.tags),
+                            "options": node.options, "insecure": node.insecure, "enabled": node.enabled})
+    dw.reset()
+    return {"ok": True, "node": node.public(), "pool": dw.get_pool().status()}
+
+
+@app.delete("/api/v1/workers/nodes/{node_id}")
+def workers_delete_node(node_id: str):
+    worker_store.delete_node(node_id)
+    dw.get_pool(refresh=True).remove(node_id)
+    return {"ok": True}
+
+
+@app.post("/api/v1/workers/dispatch")
+async def workers_dispatch(body: WorkerDispatchBody):
+    if not body.task and not body.command:
+        raise HTTPException(400, "task or command is required")
+    payload = dw.build_payload(body.task, mode=body.mode, command=body.command, timeout_seconds=900,
+                               callback=body.callback, runner_os=body.runner_os)
+    res = await dw.get_dispatcher().dispatch(body.task or body.command, payload=payload, wait=body.wait,
+                                             timeout=body.timeout)
+    return res.to_dict()
+
+
+@app.get("/api/v1/workers/jobs/{job_id}")
+def workers_job(job_id: str):
+    job = worker_store.get_job(job_id)
+    if not job:
+        raise HTTPException(404, "no such job")
+    return redact(job)
+
+
+@app.post("/api/v1/workers/callback/{job_id}")
+async def workers_callback(job_id: str, request: Request):
+    """Async result from a remote worker. Authenticated by HMAC over the raw body, not the app token."""
+    secret = settings.worker_callback_secret
+    if not secret:
+        raise HTTPException(503, "worker callbacks are disabled (WORKER_CALLBACK_SECRET unset)")
+    raw = await request.body()
+    if len(raw) > 2_000_000:
+        raise HTTPException(413, "result too large")
+    if not verify_signature(raw, request.headers.get("x-mc-signature", ""), secret):
+        raise HTTPException(401, "bad signature")
+    try:
+        dw.get_pool()  # registers configured worker tokens so they are masked out of the stored result
+    except Exception:
+        pass
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "body must be JSON")
+    if not isinstance(data, dict) or str(data.get("job_id") or "") != job_id:
+        raise HTTPException(400, "job_id mismatch")
+    job = worker_store.get_job(job_id)
+    if not job:
+        raise HTTPException(404, "unknown job")
+    if job["status"] in ("completed", "failed"):  # idempotent replay: do not emit a second time
+        return {"ok": True, "job_id": job_id, "status": job["status"], "duplicate": True}
+    status = "completed" if str(data.get("status")) == "completed" else "failed"
+    result = redact(data.get("result", ""))
+    error = redact(str(data.get("error", "")))[:2000]
+    worker_store.update_job(job_id, status=status, result=result, error=error)
+    if job["session_id"]:
+        from .events import streams
+        await streams.get(job["session_id"]).emit("worker", redact({
+            "status": status, "job_id": job_id, "session_id": job["session_id"],
+            "subagent_id": job.get("subagent_id", ""), "worker_id": data.get("worker", ""),
+            "kind": job.get("kind", ""), "result": result, "error": error, "late": True}))
+    return {"ok": True, "job_id": job_id, "status": status}
+
+
+@app.get("/api/v1/sessions")
+def sessions():
+    return get_db().list_sessions()
+
+
+# ---------------------------------------------------------------- share links (read-only, no auth)
+@app.post("/api/v1/sessions/{sid}/share")
+def create_share(sid: str):
+    """Mint (or return) this task's share token. Idempotent: the same token comes back until revoked,
+    so re-pressing Share does not invalidate links already sent to someone."""
+    db = get_db()
+    s = db.get_session(sid)
+    if not s:
+        raise HTTPException(404, "no such session")
+    tok = s.get("share_token") or sharemod.new_token()
+    if not s.get("share_token"):
+        db.set_share_token(sid, tok)
+    path = sharemod.share_path(tok)
+    base = settings.public_base_url.rstrip("/")
+    return {"ok": True, "shared": True, "session_id": sid, "token": tok, "path": path,
+            "url": (base + path) if base else path}
+
+
+@app.delete("/api/v1/sessions/{sid}/share")
+def revoke_share(sid: str):
+    get_db().clear_share_token(sid)
+    return {"ok": True, "shared": False, "session_id": sid}
+
+
+@app.get("/api/v1/share/{token}")
+def get_share(token: str):
+    """Public, read-only task: masked event log + file handles. No sign-in; the token is the capability."""
+    s = get_db().session_by_share_token(token)
+    if not s:
+        raise HTTPException(404, "share link not found or revoked")
+    return sharemod.payload(s, token)
+
+
+@app.get("/api/v1/share/{token}/files/{fid}")
+def get_share_file(token: str, fid: str):
+    from fastapi.responses import FileResponse
+    s = get_db().session_by_share_token(token)
+    if not s:
+        raise HTTPException(404, "share link not found or revoked")
+    f = get_db().get_file(fid)
+    if not f or f["session_id"] != s["id"]:
+        raise HTTPException(404, "no such file in this shared task")
+    return FileResponse(f["path"], media_type=f["mime"], filename=f["name"], content_disposition_type="inline")
+
+
+# ---------------------------------------------------------------- live view / take control
+@app.get("/api/v1/sandbox/{sid}/vnc")
+async def sandbox_vnc(sid: str):
+    """How to watch (and drive) this task's machine right now.
+
+    kubernetes: real noVNC over a Route (mode=novnc, url). local: no desktop exists, so mode=screenshot
+    with an input_url the UI can post to. 404 when the task is not running (a sandbox lives only with it)."""
+    sbx = LIVE_SANDBOXES.get(sid)
+    if not sbx:
+        raise HTTPException(404, "no live sandbox for this session (a computer exists only while the task runs)")
+    return await sbx.vnc_info()
+
+
+class InputBody(BaseModel):
+    action: str = "screenshot"
+    x: float | None = None
+    y: float | None = None
+    nx: float | None = None
+    ny: float | None = None
+    text: str | None = None
+    key: str | None = None
+    dy: float | None = None
+    url: str | None = None
+
+
+@app.post("/api/v1/sandbox/{sid}/input")
+async def sandbox_input(sid: str, body: InputBody):
+    """Take-control input on the live page (click / type / key / scroll / navigate / back / reload) for the
+    screenshot mode. Returns the fresh screenshot so the caller can repaint immediately."""
+    sbx = LIVE_SANDBOXES.get(sid)
+    if not sbx:
+        raise HTTPException(404, "no live sandbox for this session")
+    args = {k: v for k, v in body.model_dump().items() if v is not None}
+    try:
+        return await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None))
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e)[:400])
+
+
+@app.get("/api/v1/sessions/{sid}/events")
+def session_events(sid: str, after: str = ""):
+    return get_db().events_after(sid, parse_event_id(after))
+
+
+class AddModel(BaseModel):
+    api_key: str
+    base_url: str | None = None
+    model: str | None = None
+
+
+@app.post("/api/models")
+async def add_model(body: AddModel):
+    try:
+        cands = detect(body.api_key, body.base_url)
+        prov, models = await verify(body.api_key, cands, body.base_url)
+    except BadKey as e:
+        raise HTTPException(400, str(e))
+    rec = keychat.store_key(body.api_key, prov, models, base_url=body.base_url, model=body.model)
+    return {"id": rec["id"], "provider": prov, "key_last4": rec["key_last4"], "models": rec["models"],
+            "default_model": rec["default_model"]}
+
+
+@app.get("/api/models")
+def list_models():
+    rows = get_db().x("SELECT id,provider,key_last4,default_model,verified_at FROM api_keys")
+    return [{"id": "builtin", "provider": "ollama", "default_model": settings.default_model, "label": "Local · basic"}] + [dict(r) for r in rows]
+
+
+def _llm_for(model_id: str | None):
+    if not model_id or model_id == "builtin":
+        return None, {}
+    r = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
+    if not r:
+        return None, {}
+    r = r[0]
+    return keychat.llm_model_name(r["provider"], r["default_model"]), {
+        "api_key": crypto.dec(r["key_enc"]), "api_base": r["base_url"]}
+
+
+async def _pump(ws: WebSocket, sid: str, last: int):
+    s = streams.get(sid)
+    q = s.subscribe()
+    try:
+        for f in get_db().events_after(sid, last):
+            await ws.send_json(envelope(sid, f)); last = parse_event_id(f["data"]["event_id"])
+        while True:
+            try:
+                f = await asyncio.wait_for(q.get(), 20)
+            except asyncio.TimeoutError:
+                await ws.send_json({"type": "ping"}); continue
+            if f["event"] != "browser_frame" and parse_event_id(f["data"]["event_id"]) <= last:
+                continue
+            await ws.send_json(envelope(sid, f))
+            if f["event"] == "status_update" and f["data"]["agent_status"] in ("completed", "error", "waiting"):
+                await ws.send_json({"type": "stream_end", "session_id": sid})
+    finally:
+        s.unsubscribe(q)
+
+
+def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None) -> Runner:
+    model, kw = _llm_for(model_id)
+    r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
+    r.task = asyncio.create_task(r.run(text))
+    return r
+
+
+async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode: str | None,
+                        running: Runner | None):
+    """One `chat` frame: a pasted API key is found, verified and stored before anything else runs.
+
+    The plaintext key is never emitted, persisted or handed to a model -- only `sk-a...x9ZZ`.
+      * no key        -> steer the running task, or start one with the requested thinking mode.
+      * key, running  -> save/report it without ending that task; the same text is steered in masked.
+      * key, idle     -> status/message/model_selected/done around it; any remaining ask then runs on the
+                         newly stored model.
+    """
+    s, db = streams.get(sid), get_db()
+    clean, keys = keychat.sanitize(raw), keychat.find_keys(raw)
+    if not keys:
+        if running is not None:
+            await running.inbox.put(clean)  # mid-task steering
+        else:
+            _start_run(sid, clean, model_id, thinking_mode)
+        return
+    if running is not None:
+        await running.inbox.put(clean)
+        results = await keychat.maybe_register(raw) or []
+        for res in results:
+            if res.ok:
+                db.update_session(sid, model_id=res.model_id)
+                await s.emit("model_selected", {"model": res.model, "model_id": res.model_id,
+                                                "provider": res.provider})
+        text = "\n".join(r.message for r in results)
+        if text:
+            await s.emit("message", {"role": "assistant", "content": text})
+        return
+    await s.emit("status_update", {"agent_status": "running"})
+    await s.emit("message", {"role": "user", "content": clean})
+    db.update_session(sid, status="running")
+    await s.emit("message", {"role": "assistant", "content": "Checking that key…"})
+    results = await keychat.maybe_register(raw) or []
+    for res in results:
+        if res.ok:
+            db.update_session(sid, model_id=res.model_id)
+            await s.emit("model_selected", {"model": res.model, "model_id": res.model_id,
+                                            "provider": res.provider, "key_last4": res.masked[-4:]})
+    await s.emit("message", {"role": "assistant", "content": "\n".join(r.message for r in results)})
+    saved = next((r for r in results if r.ok), None)
+    ask = keychat.residual(raw)
+    if saved and ask:  # the message also asked for something: do it on the key that was just saved
+        _start_run(sid, ask, saved.model_id, thinking_mode)
+        return
+    await s.emit("done", {})
+    await s.emit("status_update", {"agent_status": "completed"})
+    db.update_session(sid, status="completed")
+
+
+@app.websocket("/api/v1/ws/chat")
+async def chat_ws(ws: WebSocket):
+    if not _auth_ok(ws.headers, ws.cookies):
+        await ws.close(code=4001); return
+    await ws.accept()
+    pumps: dict[str, asyncio.Task] = {}
+    try:
+        while True:
+            m = await ws.receive_json()
+            t, rid = m.get("type"), m.get("id")
+            if t != "leave_session" and m.get("version") != 2:
+                await ws.send_json({"type": "error", "error": "version must be 2", "code": 4000}); continue
+            sid = m.get("session_id") or get_db().create_session()
+            get_db().create_session(sid=sid)
+            last = parse_event_id(m.get("last_event_id"))
+            if t in ("join_session", "chat") and sid not in pumps:
+                pumps[sid] = asyncio.create_task(_pump(ws, sid, last))
+            if t == "join_session":
+                await ws.send_json({"type": "joined", "session_id": sid, "request_id": rid})
+            elif t == "chat":
+                await ws.send_json({"type": "ack", "request_id": rid, "op": "chat", "session_id": sid, "ok": True})
+                r = runners.get(sid)
+                busy = r if (r and r.task and not r.task.done()) else None
+                model_id = m.get("model_id") or (get_db().get_session(sid) or {}).get("model_id")
+                await _chat_message(sid, str(m.get("message", "") or ""), model_id,
+                                    m.get("thinking_mode"), busy)
+            elif t == "stop_session":
+                r = runners.get(sid)
+                if r and r.task:
+                    r.task.cancel()
+                    await streams.get(sid).emit("done", {}); await streams.get(sid).emit("status_update", {"agent_status": "completed"})
+                await ws.send_json({"type": "stopped", "session_id": sid})
+            elif t == "leave_session":
+                p = pumps.pop(sid, None)
+                if p: p.cancel()
+                await ws.send_json({"type": "left", "session_id": sid})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        for p in pumps.values():
+            p.cancel()
