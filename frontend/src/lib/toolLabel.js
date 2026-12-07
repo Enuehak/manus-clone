@@ -20,5 +20,5 @@ export function toolChip(t={}){
   if(t.name==='preview') return {tool:'browser',verb:'Exposing port',arg:String(a.port||'')}
   if(t.name==='subagent') return {tool:'other',verb:'Running sub-tasks',arg:''}
   if(t.name==='schedule') return {tool:'other',verb:'Scheduling task',arg:a.prompt||''}
-  return {tool:'other',verb:t.brief||f||t.name||'Using tool',arg:''}
+  return {tool:'other',verb:'Using tool',arg:f||t.name||''}  // not the brief: it repeats the thought line above
 }

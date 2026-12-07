@@ -1619,7 +1619,7 @@ def public_login_and_signup_use_the_same_local_dialog(c):
         p.get_by_role('button', name='로그인', exact=True).click()
         dialog = p.get_by_role('dialog', name='Manus에 오신 것을 환영합니다')
         expect(dialog).to_be_visible()
-        expect(dialog.get_by_role('button', name='Google으로 계속하기')).to_be_disabled()
+        expect(dialog.get_by_role('button', name='Google로 계속하기')).to_be_disabled()
         assert not dialog.locator('input[type=email]').count()
         p.keyboard.press('Escape')
         expect(dialog).not_to_be_visible()

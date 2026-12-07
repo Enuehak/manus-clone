@@ -148,8 +148,8 @@ const KO = {
   'Security and compliance': '보안 및 규정 준수', 'Enterprise-grade security and industry-standard certifications.': '기업 수준의 보안 및 업계 표준 인증.',
   'There are no payments in the personal version': '개인용 버전에서는 결제가 없습니다',
   'Welcome to Manus': 'Manus에 오신 것을 환영합니다', 'Log in or sign up': '로그인 또는 회원가입',
-  'Continue with Google': 'Google으로 계속하기', 'Continue with Microsoft': 'Microsoft으로 계속하기',
-  'Continue with Apple': 'Apple으로 계속하기', 'Continue with passkey': '패스키로 계속하기', 'or': '또는', 'Continue': '계속',
+  'Continue with Google': 'Google로 계속하기', 'Continue with Microsoft': 'Microsoft로 계속하기',
+  'Continue with Apple': 'Apple로 계속하기', 'Continue with passkey': '패스키로 계속하기', 'or': '또는', 'Continue': '계속',
   'Clone access token': '클론 접근 토큰', 'Local single-user mode': '로컬 단일 사용자로 시작하기',
   'Continue to open the': '계속 진행하면', 'personal clone': '개인용 클론',
   '. Do not enter your': '을 엽니다. ', 'Manus credentials': 'Manus 계정의 로그인 정보',
@@ -185,6 +185,20 @@ const KO = {
   'Zoom in': '확대', 'Zoom out': '축소', 'Copy message': '복사', 'Previous frame': '이전', 'Next frame': '다음',
   'Timeline': '재생 위치',
   'Show Manus’s computer': 'Manus의 컴퓨터 보기',
+  // desktop home / task screen / tool rows (were English for Korean users, audit 2026-12-08)
+  'Private mode': '비공개 모드', 'Explore more': '더 둘러보기', 'Show me what you can do with ': '다음으로 무엇을 할 수 있는지 보여 줘: ',
+  'Send message': '메시지 보내기', 'Message': '메시지', 'Stop': '중지', 'Home': '홈', 'Retry': '다시 시도',
+  'Copy task link': '작업 링크 복사', 'Local': '로컬', 'Thinking level': '사고 단계', 'Pause': '일시정지',
+  'Executing command': '명령 실행 중', 'Running command': '명령 실행 중', 'Running code': '코드 실행 중',
+  'Creating file': '파일 만드는 중', 'Reading file': '파일 읽는 중', 'Editing file': '파일 편집 중', 'Searching': '검색 중',
+  'Searching the web': '웹 검색 중', 'Creating image': '이미지 만드는 중', 'Writing document': '문서 작성 중',
+  'Building slides': '슬라이드 만드는 중', 'Fetching': '페이지 가져오는 중', 'Browsing': '탐색 중', 'Clicking': '클릭 중',
+  'Typing': '입력 중', 'Reading page': '페이지 읽는 중', 'Viewing page': '페이지 보는 중', 'Exposing port': '포트 여는 중',
+  'Running sub-tasks': '하위 작업 실행 중', 'Scheduling task': '작업 예약 중', 'Using tool': '도구 사용 중',
+  'Idle': '대기 중', 'Working': '작업 중', 'Task not found': '작업을 찾을 수 없습니다',
+  'This task does not exist or was removed. Start a new one from the home screen.': '없는 작업이거나 삭제된 작업입니다. 홈에서 새 작업을 시작하세요.',
+  'Go home': '홈으로', 'Coming soon': '준비 중이에요',
+  'Share link copied': '공유 링크를 복사했어요', 'Could not create a share link': '공유 링크를 만들지 못했어요',
 }
 export const t = s => (isKo.value && KO[s]) || s
 

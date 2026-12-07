@@ -6,6 +6,7 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { prefs, THINKING } from '../../stores/prefs.js'
 import { runModel, providerName } from '../../stores/tiers.js'
 import ProviderIcon from '../models/ProviderIcon.vue'
+import { t as tr } from '../../lib/i18n.js'
 // tiers: {fast,balanced,deep} -> model id for this chat's key; without it, the key new tasks use.
 const props = defineProps({ tiers: { type: Object, default: null }, provider: { type: String, default: '' } })
 // the model that really answers at this depth (the placed one, or the built-in model without a key)
@@ -20,8 +21,8 @@ onBeforeUnmount(() => { document.removeEventListener('mousedown', away); documen
 </script>
 <template>
   <div ref="root" class="tp" data-test="thinking">
-    <button type="button" class="tp__btn" :class="{ on: prefs.thinking !== 'fast' }" aria-label="Thinking"
-      :aria-expanded="open" title="Thinking" @click="open = !open">
+    <button type="button" class="tp__btn tap44" :class="{ on: prefs.thinking !== 'fast' }" :aria-label="tr('Thinking level')"
+      :aria-expanded="open" :title="tr('Thinking level')" @click="open = !open">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 2.2l1.1 2.4 2.4 1.1-2.4 1.1L8 9.2 6.9 6.8 4.5 5.7l2.4-1.1z"/>
         <path d="M12.4 9.6l.6 1.3 1.3.6-1.3.6-.6 1.3-.6-1.3-1.3-.6 1.3-.6z"/>
@@ -29,10 +30,10 @@ onBeforeUnmount(() => { document.removeEventListener('mousedown', away); documen
     </button>
     <Transition name="tp-fade">
       <div v-if="open" class="tp__pop" role="menu" data-test="thinking-pop">
-        <p class="tp__title">Thinking</p>
+        <p class="tp__title">{{ tr('Thinking level') }}</p>
         <button v-for="t in THINKING" :key="t.id" type="button" role="menuitemradio" :aria-checked="prefs.thinking === t.id"
           class="tp__opt" :class="{ on: prefs.thinking === t.id }" :data-thinking="t.id" @click="pick(t.id)">
-          <span class="tp__txt"><b>{{ t.label }}:</b> {{ t.desc }}<span v-if="modelOf(t.id).id" class="tp__model" :title="modelOf(t.id).label"><ProviderIcon :provider="modelOf(t.id).maker" :size="13" /><span data-test="thinking-model">{{ modelOf(t.id).id }}</span><i v-if="modelOf(t.id).via">via {{ providerName(modelOf(t.id).via) }}</i></span></span>
+          <span class="tp__txt"><b>{{ tr(t.label) }}:</b> {{ tr(t.desc) }}<span v-if="modelOf(t.id).id" class="tp__model" :title="modelOf(t.id).label"><ProviderIcon :provider="modelOf(t.id).maker" :size="13" /><span data-test="thinking-model">{{ modelOf(t.id).id }}</span><i v-if="modelOf(t.id).via">via {{ providerName(modelOf(t.id).via) }}</i></span></span>
           <svg v-if="prefs.thinking === t.id" class="tp__check" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.4l3.2 3.2L13 4.8"/></svg>
         </button>
       </div>

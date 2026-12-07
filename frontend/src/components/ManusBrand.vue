@@ -1,12 +1,12 @@
 <script setup>
-import logo from '../assets/manus-logo.svg?raw'
-import wordmark from '../assets/manus-word.svg?raw'
+import logo from '../assets/brand-mark.svg?raw'
+import wordmark from '../assets/brand-word.svg?raw'
 
 defineProps({ word: Boolean })
 </script>
 
 <template>
-  <span v-if="word" class="brand brand--word" role="img" aria-label="Manus" v-html="wordmark" />
+  <span v-if="word" class="brand brand--word" role="img" aria-label="OpenBot" v-html="wordmark" />
   <span v-else class="brand brand--logo" aria-hidden="true" v-html="logo" />
 </template>
 

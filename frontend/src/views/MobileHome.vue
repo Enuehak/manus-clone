@@ -16,8 +16,9 @@ import WorkspaceLists from '../components/WorkspaceLists.vue'
 import { t } from '../lib/i18n.js'
 import { openSettings } from '../lib/settings.js'
 import { homeDraft } from '../lib/draft.js'
-import logoSvg from '../assets/manus-logo.svg?raw'
-import wordSvg from '../assets/manus-word.svg?raw'
+import { soon } from '../lib/soon.js'
+import logoSvg from '../assets/brand-mark.svg?raw'
+import wordSvg from '../assets/brand-word.svg?raw'
 const text = homeDraft
 const box = ref(null)
 const submit = () => { const v = text.value.trim(); if (!v) return; text.value = ''; go('/task/' + startTask(v)) }
@@ -115,25 +116,25 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
 </script>
 <template>
   <section class="mh" :class="{ compact }" :data-test="compact ? 'mobile-nav' : 'mobile-home'">
-    <button v-if="compact" class="burger" :aria-label="t('Menu')" data-test="burger" @click="drawer = true">
+    <button v-if="compact" class="burger tap44" :aria-label="t('Menu')" data-test="burger" @click="drawer = true">
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13"/></svg>
     </button>
     <template v-else>
     <header class="bar">
-      <button class="burger" :aria-label="t('Menu')" data-test="burger" @click="drawer = true">
+      <button class="burger tap44" :aria-label="t('Menu')" data-test="burger" @click="drawer = true">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4.500h13M2.5 9h13M2.5 13.500h13"/></svg>
       </button>
-      <button class="model" data-test="model-pill" :class="{ on: menu }" :aria-expanded="menu" @click="menu = !menu">
+      <button class="model tap44" data-test="model-pill" :class="{ on: menu }" :aria-expanded="menu" @click="menu = !menu">
         <ProviderIcon class="mico" :provider="current.maker" :size="18" /><span class="mname" :title="depthLabel" data-test="model-pill-name"><em>{{ depthLabel }}</em></span>
         <svg width="16" height="16" style="position:relative;top:-1.5px;margin:0 0 0 -2px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
       </button>
       <button class="tb blue" data-test="connect-model" @click="openPanel('upgrade')">{{ t('Upgrade') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
         <button class="rec__go" @click="openPanel('recovery')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5.8A4.2 4.2 0 1 0 8.4 10Q4.6 11 2.6 15.4"/><path d="M12.4 10.6A3.3 3.3 0 1 1 11.9 14.4"/><path d="M11.4 9.2v2.3h2.2"/></svg><span>{{ t('Account recovery') }}</span></button>
-        <button class="rec__x" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
+        <button class="rec__x tap44" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
       </span>
       <span class="grow"></span>
-      <button class="tb sq" :aria-label="t('Suggest a task')" data-test="suggest" @click="suggest">
+      <button class="tb sq tap44" :aria-label="t('Suggest a task')" data-test="suggest" @click="suggest">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M7.8 2.9Q8.4 9 14.5 9.6Q8.4 10.2 7.8 16.3Q7.2 10.2 1.1 9.6Q7.2 9 7.8 2.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.7 1.1Q14 3.4 16.3 3.75Q14 4.1 13.7 6.4Q13.4 4.1 11.1 3.75Q13.4 3.4 13.7 1.1z" fill="currentColor"/></svg>
       </button>
     </header>
@@ -178,28 +179,28 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
       <div class="card">
         <textarea ref="box" v-model="text" rows="2" :placeholder="t('Assign a task or type / for more')" @keydown="onKey"></textarea>
         <div class="row">
-          <button type="button" class="circ" :aria-label="t('Add attachment')">
+          <button type="button" class="circ tap44" :aria-label="t('Add attachment')" @click="soon(t('Add attachment'))">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
           </button>
-          <button type="button" class="circ" :aria-label="t('Connectors')">
+          <button type="button" class="circ tap44" :aria-label="t('Connectors')" @click="soon(t('Connectors'))">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.2 5V9.3a2.6 2.6 0 0 0 5.2 0V3a2.3 2.3 0 0 1 4.6 0V8"/><path d="M0.9 1.9h4.6v1.9a2.3 1.6 0 0 1-4.6 0z M10.4 7.8h4.8v1.6a2.4 1.6 0 0 1-4.8 0z" fill="currentColor" stroke="none"/><path d="M2.2 0.3v1.8 M4.6 0.3v1.8 M11.6 11v2.1 M14 11v2.1" stroke-width="0.9" stroke-linecap="butt"/></svg>
           </button>
           <span class="grow"></span>
-          <button type="button" class="ib" :aria-label="t('Voice chat')">
+          <button type="button" class="ib tap44" :aria-label="t('Voice chat')" @click="soon(t('Voice chat'))">
             <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 14.4l.9-2.8A6.56 6.56 0 1 1 7.4 13.6z"/><path d="M8.2 6.1v3.4 M10.5 4.3v6.7 M13.5 6.9v1.9"/></svg>
           </button>
-          <button type="button" class="ib" :aria-label="t('Microphone')">
+          <button type="button" class="ib tap44" :aria-label="t('Microphone')" @click="soon(t('Microphone'))">
             <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="7.3" y="1.6" width="3.8" height="8.7" rx="1.9"/><path d="M4.4 6.5v1.5a4.5 4.5 0 0 0 9 0v-1.5 M8.9 12.5v1.9"/></svg>
           </button>
-          <button type="submit" class="send" :class="{ on: text.trim() }" :disabled="!text.trim()" :aria-label="t('Send')">
+          <button type="submit" class="send tap44" :class="{ on: text.trim() }" :disabled="!text.trim()" :aria-label="t('Send')">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.200M4 7.200l4-4 4 4"/></svg>
           </button>
         </div>
       </div>
       <div class="tray">
-        <button type="button" class="hi">
+        <button type="button" class="hi tap44" @click="soon(t('Cloud'))">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.500a3 3 0 0 1-.4-5.970 4 4 0 0 1 7.7.970 2.5 2.5 0 0 1-.3 5z"/></svg>{{ t('Cloud') }}</button>
-        <button type="button" class="hi">
+        <button type="button" class="hi tap44" @click="soon(t('Choose project'))">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.500h11v7h-11z M3.5 6.500l1-3h7l1 3 M6 9.500h4"/></svg>{{ t('Choose project') }}</button>
       </div>
     </form>
@@ -232,8 +233,8 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
           <a class="brand" href="#/" @click="drawer = false">
             <span class="logo" v-html="logoSvg"></span><span class="word" v-html="wordSvg"></span><span class="sr">manus</span></a>
           <span class="grow"></span>
-          <button class="di" :aria-label="t('Search')" @click="showSearch"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path :d="I.search"/></svg></button>
-          <button class="di" :aria-label="t('Close menu')" data-test="drawer-close" @click="drawer = false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path :d="I.panel"/></svg></button>
+          <button class="di tap44" :aria-label="t('Search')" @click="showSearch"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path :d="I.search"/></svg></button>
+          <button class="di tap44" :aria-label="t('Close menu')" data-test="drawer-close" @click="drawer = false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path :d="I.panel"/></svg></button>
         </div>
         <button class="dr" @click="drawer = false; go('/')"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.new"/></svg>{{ t('New task') }}</button>
         <button class="dr" @click="drawer = false; go('/library')"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path :d="I.library"/></svg>{{ t('Library') }}</button>
@@ -252,8 +253,8 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
         <div class="acct">
           <a class="me" href="#/settings/models" @click.prevent="openPanel('settings')"><i>Me</i><span>{{ t('Settings') }}</span></a>
           <span class="grow"></span>
-          <button class="di" :aria-label="t('Use anywhere')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.cast"/></svg></button>
-          <button class="di" :aria-label="t('Notifications')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.bell"/></svg></button>
+          <button class="di tap44" :aria-label="t('Use anywhere')" @click="soon(t('Use anywhere'))"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.cast"/></svg></button>
+          <button class="di tap44" :aria-label="t('Notifications')" @click="soon(t('Notifications'))"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.bell"/></svg></button>
         </div>
       </aside>
     </Transition>

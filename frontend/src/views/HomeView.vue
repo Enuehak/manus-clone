@@ -14,15 +14,17 @@ import { computed } from 'vue'
 import { prefs } from '../stores/prefs.js'
 import { tierState, runModel, openPickerFor, askForKey } from '../stores/tiers.js'
 import ProviderIcon from '../components/models/ProviderIcon.vue'
+import { t } from '../lib/i18n.js'
+import { soon } from '../lib/soon.js'
 // the model that answers at the chosen depth: the one placed for the user's key, else the built-in model
 const model = computed(() => runModel(prefs.thinking))
-const modelText = computed(() => model.value.own ? `${tierState.provider} · ${model.value.id}` : (model.value.label || 'Local model'))
+const modelText = computed(() => model.value.own ? `${tierState.provider} · ${model.value.id}` : (model.value.label || t('Local model')))
 const pickModels = () => { if (tierState.modelId) openPickerFor(tierState.modelId); else askForKey() }
 const text = homeDraft
 const box = ref(null)
 const submit = () => { const t = text.value.trim(); if (!t) return; text.value = ''; go('/task/' + startTask(t)) }
 const onKey = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }
-const useCard = p => { text.value = p; box.value?.focus() }
+const useCard = p => { text.value = t(p); box.value?.focus() }
 const cards = [
   { label: 'Build a website', tone: 'blue', prompt: 'Build a website for ',
     p: 'M2 3.5h20v17H2z M2 7.5h20', p2: 'M8.5 11.2l-2.4 2.6 2.4 2.6 M15.5 11.2l2.4 2.6-2.4 2.6 M13.2 10.2l-2.4 7.2' },
@@ -43,50 +45,50 @@ const cards = [
         <ProviderIcon :provider="model.maker" :size="16" /><span :title="model.id">{{ modelText }}</span>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
       </button>
-      <span class="pill" data-test="status-pill">Private mode</span>
+      <span class="pill" data-test="status-pill">{{ t('Private mode') }}</span>
     </header>
 
     <div class="hero">
-      <h1>What can I do for you?</h1>
+      <h1>{{ t('What can I do for you?') }}</h1>
       <div class="cards">
         <button v-for="c in cards" :key="c.label" class="card" :class="c.tone" @click="useCard(c.prompt)">
           <span class="ic">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" :stroke-width="c.sw || 1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="c.p"/><path v-if="c.p2" class="accent" :d="c.p2"/></svg>
           </span>
-          <span class="lbl">{{ c.label }}</span>
+          <span class="lbl">{{ t(c.label) }}</span>
         </button>
       </div>
     </div>
 
     <form class="composer" data-test="composer" @submit.prevent="submit">
       <div class="c-head">
-        <button type="button" class="hi">
+        <button type="button" class="hi" @click="soon(t('Cloud'))">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 11.5a2.9 2.9 0 0 1-.2-5.8 3.7 3.7 0 0 1 7.2-.4 2.9 2.9 0 0 1 .4 5.7z"/></svg>
-          <span>Cloud</span>
+          <span>{{ t('Cloud') }}</span>
         </button>
-        <button type="button" class="hi">
+        <button type="button" class="hi" @click="soon(t('Choose project'))">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 4.6h10.4v8.2H2.8z M2.8 7.2h10.4 M5.6 3.2h4.8 M6.4 9.8h3.2"/></svg>
-          <span>Choose project</span>
+          <span>{{ t('Choose project') }}</span>
         </button>
       </div>
       <div class="c-card">
-        <textarea ref="box" v-model="text" rows="1" placeholder="Assign a task or type / for more" @keydown="onKey"></textarea>
+        <textarea ref="box" v-model="text" rows="1" :placeholder="t('Assign a task or type / for more')" @keydown="onKey"></textarea>
         <div class="c-row">
           <div class="c-left">
-            <button type="button" class="plus" aria-label="Add attachment">
+            <button type="button" class="plus" :aria-label="t('Add attachment')" @click="soon(t('Add attachment'))">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
             </button>
-            <button type="button" class="conn" aria-label="Connectors"><i></i></button>
+            <button type="button" class="conn" :aria-label="t('Connectors')" @click="soon(t('Connectors'))"><i></i></button>
             <ThinkingPicker />
           </div>
           <div class="c-right">
-            <button type="button" class="ib" aria-label="Voice chat">
+            <button type="button" class="ib" :aria-label="t('Voice chat')" @click="soon(t('Voice chat'))">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M8.7 14.2H5.9l-2 1.4v-2.3a5.2 5.2 0 1 1 4.8.9z"/><path d="M6.6 8.2v2.4M8.7 7v4.8M10.8 8.6v2"/></svg>
             </button>
-            <button type="button" class="ib" aria-label="Microphone">
+            <button type="button" class="ib" :aria-label="t('Microphone')" @click="soon(t('Microphone'))">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="7.1" y="2.7" width="3.8" height="7.2" rx="1.9"/><path d="M4.9 8.6a4.1 4.1 0 0 0 8.2 0 M9 12.7v2.4"/></svg>
             </button>
-            <button type="submit" class="send" :class="{ on: text.trim() }" :disabled="!text.trim()" aria-label="Send">
+            <button type="submit" class="send" :class="{ on: text.trim() }" :disabled="!text.trim()" :aria-label="t('Send')">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12.8V3.2M4.1 7.1L8 3.2l3.9 3.9"/></svg>
             </button>
           </div>

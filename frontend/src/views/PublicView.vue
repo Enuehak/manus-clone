@@ -2,8 +2,8 @@
 import { ref } from 'vue'
 import { isKo, t } from '../lib/i18n.js'
 import { homeDraft } from '../lib/draft.js'
-import logo from '../assets/manus-logo.svg'
-import word from '../assets/manus-word.svg'
+import logo from '../assets/brand-mark.svg'
+import word from '../assets/brand-word.svg'
 import PublicAuth from './PublicAuth.vue'
 import PublicPricing from './PublicPricing.vue'
 import './public.css'
@@ -50,7 +50,7 @@ function startFromPricing() {
   <div class="public-site" :lang="isKo ? 'ko' : 'en'" :class="{ 'public-site--pricing': pricing }">
     <header class="public-header">
       <div class="public-header__row">
-        <a class="public-brand" href="/" aria-label="Manus">
+        <a class="public-brand" href="/" aria-label="OpenBot">
           <img :src="logo" alt=""><img :src="word" alt="">
         </a>
         <nav class="public-nav" :class="{ 'public-nav--open': nav }" :aria-label="t('Menu')">
@@ -108,7 +108,7 @@ function startFromPricing() {
     </main>
     <footer class="public-footer">
       <p>Less structure,<br>more intelligence.</p>
-      <nav aria-label="Manus"><a v-for="[label,path] in navLinks" :key="label" :href="destination(path)">{{ t(label) }}</a></nav>
+      <nav aria-label="OpenBot"><a v-for="[label,path] in navLinks" :key="label" :href="destination(path)">{{ t(label) }}</a></nav>
       <small>© 2026 Manus AI</small>
     </footer>
     <PublicAuth v-if="auth" :account="account" @close="auth = false" @enter="enter"/>

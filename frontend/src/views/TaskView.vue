@@ -109,15 +109,30 @@ async function share() {
       : (j.url || '').startsWith('http') ? j.url : location.origin + '/#/share/' + j.token
     shareUrl.value = url
     try { await navigator.clipboard?.writeText(url) } catch {}
-    shareMsg.value = 'Share link copied'
+    shareMsg.value = t('Share link copied')
   } catch (e) {
-    shareMsg.value = 'Could not create a share link (' + (e.message || e) + ')'
+    shareMsg.value = t('Could not create a share link') + ' (' + (e.message || e) + ')'
   } finally {
     sharing.value = false
     setTimeout(() => { shareMsg.value = '' }, 5000)
   }
 }
-const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
+const flash = msg => { shareUrl.value = ''; shareMsg.value = msg; setTimeout(() => { if (shareMsg.value === msg) shareMsg.value = '' }, 2500) }
+const copyLink = async () => { try { await navigator.clipboard?.writeText(location.href); flash(t('Link copied')) } catch { flash(t('Select and copy the link')) } }
+// A task URL nobody started (typed, stale or never sent): after the join settles with no event at all,
+// say so instead of showing an empty chat and an idle computer.
+const settled = ref(false)
+let settleTimer = null
+watch(() => s.value?.id, () => { settled.value = false; clearTimeout(settleTimer); settleTimer = setTimeout(() => { settled.value = true }, 2500) }, { immediate: true })
+onBeforeUnmount(() => clearTimeout(settleTimer))
+const notFound = computed(() => settled.value && s.value && !s.value.demo && s.value.conn !== 'missing'
+  && !s.value.events?.length && !s.value.startedAt && !s.value.title)
+// Retry under an answer: send the user's last request again (the task continues in the same session).
+const retryLast = () => {
+  if (running.value || s.value?.conn === 'missing') return
+  const last = [...(s.value?.events || [])].reverse().find(e => e.event === 'message' && e.data?.role === 'user' && e.data?.content)
+  if (last) sendMessage(String(last.data.content))
+}
 const submit = () => { const t = draft.value.trim(); if (!t) return; draft.value = ''; sendMessage(t) }
 watch(() => s.value?.id, () => { selectedTool.value = null; openFile.value = null; pickedFiles.value = false })
 const filesList = computed(() => {
@@ -127,10 +142,10 @@ const filesList = computed(() => {
 </script>
 
 <template>
-  <div class="task" :class="{ split: showComputer && s, max: maximized }" v-if="s">
+  <div class="task" :class="{ split: showComputer && s && !notFound, max: maximized }" v-if="s">
     <div class="chatcol" data-test="chat-col">
       <header data-test="task-header">
-        <a class="mark" href="#/" aria-label="Home" title="Home">
+        <a class="mark" href="#/" :aria-label="t('Home')" :title="t('Home')">
           <ManusBrand />
         </a>
         <button class="model" data-test="model-pill" @click="pickFromHeader"><span>{{ modelText }}</span>
@@ -138,21 +153,26 @@ const filesList = computed(() => {
         </button>
         <p class="ttl" :title="s.title" data-test="task-title">{{ s.title }}</p>
         <div class="hr">
-          <button class="ib" aria-label="Share task" title="Share task" data-test="share-btn" :disabled="sharing" @click="share">
+          <button class="ib tap44" :aria-label="t('Share task')" :title="t('Share task')" data-test="share-btn" :disabled="sharing" @click="share">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
-          <button class="ib" aria-label="Copy task link" title="Copy task link" @click="copyLink">
+          <button class="ib tap44" :aria-label="t('Copy task link')" :title="t('Copy task link')" @click="copyLink">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-1 1"/><path d="M9.4 6.6a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l1-1"/></svg></button>
-          <button v-if="!showComputer" class="ib" aria-label="Show computer" title="Show computer" @click="showComputer = true">
+          <button v-if="!showComputer" class="ib" :aria-label="t('Show computer')" :title="t('Show computer')" @click="showComputer = true">
             <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2" y="3" width="12" height="8.4" rx="1.4"/><path d="M6 14h4M8 11.4V14"/></svg></button>
         </div>
       </header>
 
-      <div class="chatwrap">
+      <div v-if="notFound" class="chatwrap task-empty" role="status" data-test="task-not-found">
+        <b>{{ t('Task not found') }}</b>
+        <p>{{ t('This task does not exist or was removed. Start a new one from the home screen.') }}</p>
+        <a href="#/">{{ t('Go home') }}</a>
+      </div>
+      <div v-else class="chatwrap">
         <ChatColumn :events="s.events" :steps="s.plan" :step-items="s.stepItems" :tools="s.tools"
           :subagents="s.subagents" :model-short="modelShort"
           :tail="showComputer ? 144 : 190" :split="showComputer"
           :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
-          :takeover="s.takeover" @take-control="openTakeover" @share="share" @pick-models="pickModels" :session-id="s?.id" />
+          :takeover="s.takeover" @take-control="openTakeover" @share="share" @pick-models="pickModels" @retry="retryLast" :session-id="s?.id" />
         <div class="bottom">
           <div class="bbar">
             <ThinkingLine v-if="running" class="thinking" :text="t(s.thinking || 'Thinking')" />
@@ -162,10 +182,10 @@ const filesList = computed(() => {
             <p v-if="s.conn === 'missing'" class="inp" role="alert">{{ t('This task has been deleted.') }}</p>
             <form v-else class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
               <ThinkingPicker :tiers="tiers" :provider="tierProvider" />
-              <input v-model="draft" :placeholder="t(running ? 'Send a message to steer the task' : 'Send message')" aria-label="Message" />
-              <button v-if="running || s.takeover" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
+              <input v-model="draft" :placeholder="t(running ? 'Send a message to steer the task' : 'Send message')" :aria-label="t('Message')" />
+              <button v-if="running || s.takeover" type="button" class="stop tap44" @click="stopTask" :aria-label="t('Stop')" :title="t('Stop')">
                 <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>
-              <button v-else type="submit" class="send" :class="{ on: draft.trim() }" :disabled="!draft.trim()" aria-label="Send">
+              <button v-else type="submit" class="send tap44" :class="{ on: draft.trim() }" :disabled="!draft.trim()" :aria-label="t('Send')">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
             </form>
           </div>
@@ -173,6 +193,10 @@ const filesList = computed(() => {
       </div>
     </div>
 
+    <div v-if="shareMsg" class="toast" data-test="share-toast" role="status">
+      <span>{{ shareMsg }}</span>
+      <code v-if="shareUrl" class="toast__url">{{ shareUrl }}</code>
+    </div>
     <div v-if="controlling && s.takeover" class="takeover-overlay" @keydown.esc="controlling = false">
       <section class="takeover-panel" role="dialog" aria-modal="true" :aria-label="t('Human confirmation required')">
         <div class="takeover-browser">
@@ -186,13 +210,9 @@ const filesList = computed(() => {
     </div>
 
     <Transition name="pc">
-      <aside v-if="showComputer" class="computer" data-test="computer">
+      <aside v-if="showComputer && !notFound" class="computer" data-test="computer">
         <ComputerPanel :events="s.events" :steps="panelSteps" :selected-tool-id="selectedTool"
           :file-to-open="openFile" :session-id="s.id" @close="closePanel" @maximize="maximized = !maximized" />
-        <div v-if="shareMsg" class="toast" data-test="share-toast" role="status">
-          <span>{{ shareMsg }}</span>
-          <code v-if="shareUrl" class="toast__url">{{ shareUrl }}</code>
-        </div>
         <div v-if="pickedFiles" class="filesdialog" data-test="files-dialog">
           <div class="fd">
             <header><b>{{ t('Files in this task') }}</b><button :aria-label="t('Close')" @click="pickedFiles = false">✕</button></header>
@@ -242,6 +262,13 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .send{background:var(--fill-tsp);color:var(--text-4);cursor:default}
 .send.on{background:var(--btn-black);color:var(--on-black);cursor:pointer}
 .stop{background:var(--btn-black);color:var(--on-black)}
+/* the progress card overlaps the composer's top 20px: push the input row below it so the send/stop button is not cut */
+.inp.attached{height:76px;padding-top:29px}
+.task-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px;text-align:center}
+.task-empty b{font-size:16px;line-height:22px;font-weight:600;color:var(--text)}
+.task-empty p{margin:0;max-width:320px;font-size:14px;line-height:20px;color:var(--text-3);word-break:keep-all}
+.task-empty a{margin-top:8px;height:36px;display:inline-flex;align-items:center;padding:0 16px;border-radius:10px;background:var(--btn-black);color:var(--on-black);font-size:14px;text-decoration:none}
+.task>.toast{position:fixed}
 /* computer half */
 .computer{position:relative;min-width:0;height:100%;overflow:hidden}
 .pc-enter-active,.pc-leave-active{transition:opacity var(--dur-panel) var(--ease-panel)}

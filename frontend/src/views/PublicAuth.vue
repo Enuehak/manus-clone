@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { t } from '../lib/i18n.js'
-import logo from '../assets/manus-logo.svg'
+import logo from '../assets/brand-mark.svg'
 
 const props = defineProps({ account: Object })
 const emit = defineEmits(['close','enter'])

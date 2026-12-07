@@ -8,6 +8,7 @@ import { route, go } from '../router.js'
 import { showSearch } from '../stores/workspace.js'
 import { openSettings } from '../lib/settings.js'
 import { t } from '../lib/i18n.js'
+import { soon } from '../lib/soon.js'
 import WorkspaceLists from './WorkspaceLists.vue'
 const flyout = ref('')
 watch(route, () => { flyout.value = '' })
@@ -42,7 +43,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', close))
 </script>
 <template>
   <aside class="rail" data-test="rail">
-    <a class="logo" href="#/" aria-label="Home" data-tip="Home">
+    <a class="logo" href="#/" :aria-label="t('Home')" :data-tip="t('Home')">
       <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg></a>
     <nav class="stack first">
       <button v-for="it in top" :key="it.k" class="ri" :data-k="it.k" :data-tip="t(it.label)" :aria-label="t(it.label)" :class="{ on: it.k === route.name }" @click="it.act?.()">
@@ -54,9 +55,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', close))
         <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P[it.k]"/></svg></button>
     </nav>
     <div class="bot">
-      <button class="ri sm" data-tip="Use anywhere" aria-label="Use anywhere">
+      <button class="ri sm" :data-tip="t('Use anywhere')" :aria-label="t('Use anywhere')" @click="soon(t('Use anywhere'))">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.cast"/></svg></button>
-      <button class="ri sm bell" data-tip="Notifications" aria-label="Notifications">
+      <button class="ri sm bell" :data-tip="t('Notifications')" :aria-label="t('Notifications')" @click="soon(t('Notifications'))">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.bell"/></svg><i class="reddot"></i></button>
       <a class="avatar" href="#/settings/models" :data-tip="t('Settings')" :aria-label="t('Settings')" @click.prevent="openSettings()">Me</a>
     </div>

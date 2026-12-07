@@ -1,4 +1,5 @@
 <script setup>
+import { t as tr } from '../../lib/i18n.js'
 // Tool row chip: icon + action verb + mono argument, e.g. "Executing command `ls`".
 // Emits `select` (with stepId/toolId) so the parent can sync the computer panel.
 import { computed } from 'vue'
@@ -29,12 +30,12 @@ function onClick() { emit('select', { stepId: props.stepId, toolId: props.toolId
 </script>
 
 <template>
-  <button type="button" class="tool-chip" :class="{ 'is-selected': selected }" :title="arg ? `${verb} ${arg}` : verb" @click="onClick">
+  <button type="button" class="tool-chip" :class="{ 'is-selected': selected }" :title="arg ? `${tr(verb)} ${arg}` : tr(verb)" @click="onClick">
     <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none"
       stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path :d="path" />
     </svg>
-    <span class="verb" :class="{ 'th-shimmer': running }">{{ verb }}</span>
+    <span class="verb" :class="{ 'th-shimmer': running }">{{ tr(verb) }}</span>
     <code v-if="arg" class="arg">{{ arg }}</code>
   </button>
 </template>

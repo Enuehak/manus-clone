@@ -33,7 +33,7 @@ const props = defineProps({
   phoneShare: { type: Boolean, default: false },
   takeover: { type: Boolean, default: false },
 })
-const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'pick-models', 'take-control'])
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'pick-models', 'take-control', 'retry'])
 // model_id -> the placement stored for it (latest `model_tiers`), so a key's card shows as saved after a reload
 const savedTiers = computed(() => { const o = {}; for (const e of props.events) if (e.event === 'model_tiers') o[e.data.model_id] = e.data.tiers || {}; return o })
 const scroller = ref(null)
@@ -213,7 +213,7 @@ defineExpose({ scroller })
           </div>
 
           <div v-else-if="b.kind === 'agent'" class="row row--agent msg">
-            <div class="agent__name"><ManusBrand /><ManusBrand word /><span class="badge" data-test="model-badge">{{ modelShort }}</span></div>
+            <div class="agent__name"><ManusBrand /><ManusBrand word /><span class="badge" data-test="model-badge">{{ t(modelShort) }}</span></div>
             <div class="md" v-html="html(b.text)" />
             <ModelChoiceCard v-for="c in b.choices || []" :key="c.key" :choice="c" :saved="savedTiers[c.model_id] || c.tiers || null"
               :readonly="readonly" @pick="emit('pick-models', c)" />
@@ -326,18 +326,18 @@ defineExpose({ scroller })
                 <span>{{ t('Task completed') }}</span>
               </span>
               <span class="mfdiv" />
-              <button class="mib" :aria-label="readonly ? t('Copy message') : 'Copy task link'" data-test="done-copy"
+              <button class="mib" :aria-label="readonly ? t('Copy message') : t('Copy task link')" data-test="done-copy"
                 @click="readonly ? copyText(b.text, b.key) : copyLink()">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path v-if="copied === b.key" d="m5 12 4 4L19 6"/><template v-else><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></template></svg>
               </button>
               <button v-if="readonly" class="mib mib--branch" aria-label="Start a new task" aria-disabled="true" data-test="done-branch"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg><span class="mib__tip" role="tooltip">{{ t('Only the task owner can branch from here') }}</span></button>
-              <button v-if="!readonly" class="mib" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
+              <button v-if="!readonly" class="mib tap44" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
             </div>
             <div v-else-if="b.wait" class="notice">{{ t('Waiting for your reply…') }}</div>
             <div v-else class="mfoot">
               <button class="mib" :aria-label="t('Copy message')" @click="copyText(b.text, b.key)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path v-if="copied === b.key" d="m5 12 4 4L19 6"/><template v-else><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></template></svg></button>
               <button v-if="readonly" class="mib mib--branch" aria-label="Start a new task" aria-disabled="true" data-test="msg-branch"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg><span class="mib__tip" role="tooltip">{{ t('Only the task owner can branch from here') }}</span></button>
-              <button v-if="!readonly" class="mib" aria-label="Retry"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
+              <button v-if="!readonly" class="mib tap44" :aria-label="t('Retry')" :title="t('Retry')" data-test="retry-message" @click="emit('retry')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
             </div>
           </div>
 

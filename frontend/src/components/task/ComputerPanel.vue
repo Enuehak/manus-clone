@@ -286,10 +286,10 @@ watch(() => preferences.computer_use, enabled => { if (!enabled) live.value = fa
       </template>
       <span class="pc__sep" aria-hidden="true" />
       <span v-if="phoneSheet" class="pc__act pc__act--inline" data-test="pc-action">
-        {{ current ? verb : t('Waiting for the first tool') }}<code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
+        {{ current ? t(verb) : t('Waiting for the first tool') }}<code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
       </span>
       <template v-else>
-        <span class="pc__act" data-test="pc-action">{{ current ? verb : t('Waiting for the first tool') }}</span>
+        <span class="pc__act" data-test="pc-action">{{ current ? t(verb) : t('Waiting for the first tool') }}</span>
         <code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
       </template>
     </div>
@@ -414,6 +414,7 @@ watch(() => preferences.computer_use, enabled => { if (!enabled) live.value = fa
 .pc__pillwrap{position:relative;display:flex;align-items:center;height:100%}
 .pc__pill{display:flex;align-items:center;gap:2px;height:32px;max-width:160px;margin-left:12px;padding:0 29px 0 8px;border:0;border-radius:8px;background:var(--t06);color:var(--text)}
 .pc__pill:hover{background:var(--t09)}
+:lang(ko) .pc__pill{max-width:184px}  /* "Manus의 컴퓨터" is ~14px wider than the English label and was cut mid-glyph */
 .pc__pico{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
 .pc__plabel{font-size:13px;line-height:19.5px;color:var(--text);white-space:nowrap;flex:1;min-width:0;overflow:hidden;padding:0 4px 0 5px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent)}
 .pc__x{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;background:none;border-radius:4px;color:var(--icon-tertiary,var(--text-3))}

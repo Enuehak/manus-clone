@@ -14,7 +14,7 @@
   /* The task screen's reference is the live share page itself, so there it uses the live page's own
      declaration verbatim (no extra Linux fallbacks): identical to the reference on every platform,
      and identical to --font-ui wherever the reference resolves to a real UI face (macOS/iOS/Windows). */
-  --font-ui-ref:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";
+  --font-ui-ref:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Helvetica,"Apple Color Emoji",Arial,"Pretendard Variable",sans-serif,"Segoe UI Emoji","Segoe UI Symbol";
   --font-serif:'Spectral',Georgia,Cambria,ui-serif,"Times New Roman",Times,serif;
   --font-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
   font-family:var(--font-ui);font-size:16px;line-height:24px;color:var(--text);background:var(--bg);
@@ -32,10 +32,20 @@
   --t03:#ffffff08;--t04:#ffffff0a;--t06:#ffffff0f;--t08:#ffffff14;--t09:#ffffff1a;
   --ac04:#1a93fe0a;--ac06:#1a93fe0f;--ac08:#1a93fe14;--ac09:#1a93fe1a;--ac28:#1a93fe47;
   --th-accent:#1a93fe;
-}}
+}
 .public-site{
   --public-bg:#f8f8f7;--public-text:#1a1a1a;--public-secondary:#4d4d4d;--public-muted:#737373;
   --public-line:#0000000f;--public-border:#0000001f;--public-paper:#fff;--public-action:#1a1a19;
   --public-fast:150ms cubic-bezier(.4,0,.2,1);
 }
 *{box-sizing:border-box}body{margin:0}button{font:inherit;cursor:pointer;color:inherit}
+/* "coming soon" toast (lib/soon.js) */
+.soon-toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,8px);z-index:1000;max-width:calc(100% - 32px);padding:8px 14px;border-radius:10px;background:#1f1f22;color:#fff;font-size:13px;line-height:18px;box-shadow:0 10px 30px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:opacity .15s ease,transform .15s ease;word-break:keep-all}
+.soon-toast.on{opacity:1;transform:translate(-50%,0)}
+/* Korean wraps between words, not inside one ("확인하/세요") */
+:lang(ko) textarea::placeholder,:lang(ko) input::placeholder,:lang(ko) h1,:lang(ko) p{word-break:keep-all;overflow-wrap:break-word}
+/* touch screens: icon buttons drawn at 24-36px get an invisible 44px hit area (WCAG 2.5.5 / iOS HIG) */
+@media (pointer:coarse){
+  .tap44{position:relative}
+  .tap44::after{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+}
