@@ -230,10 +230,10 @@ def test_read_b64_local_roundtrip_and_cap():
         run(sbx.stop())
 
 
-def test_alive_and_procs_under_edges(monkeypatch):
+def test_alive_and_procs_under_edges(monkeypatch, tmp_path):
     assert _alive(999_999_999) is False                 # no such pid
     monkeypatch.setattr(base.os, "listdir", lambda p: (_ for _ in ()).throw(OSError("no /proc")))
-    assert _procs_under("/tmp") == []
+    assert _procs_under(str(tmp_path)) == []    # no /proc: ps/lsof fallback, nothing lives in a fresh dir
 
 
 def test_browser_lock_outside_a_running_loop():
