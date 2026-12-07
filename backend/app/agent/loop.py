@@ -391,9 +391,16 @@ class Runner:
         await s.emit("message", {"role": "assistant", "content": ack_for(message)})  # instant ack, no LLM
         await s.emit("model_selected", {"model": self.llm.model})
         db.update_session(self.sid, status="running")
+        # The first thought line goes out before any slow work: the computer takes seconds to boot and the
+        # plan takes a model round-trip, so the screen must already be alive when they happen.
+        first_thought = "요청을 읽는 중이에요" if is_korean(message) else "Reading your request"
+        await s.emit("thinking", {"step_id": None, "text": first_thought, "mode": self.thinking.name, "live": True})
         sbx = self.sbx = make_sandbox(self.sid)
+        # The sandbox boot runs in the background while intent/plan are written; it is awaited right before
+        # the first thing that actually needs the computer, so the plan shows up without waiting for the pod.
+        sandbox_task = asyncio.create_task(self.budget.run(sbx.start))
         try:
-            await s.emit("sandbox", await self.budget.run(sbx.start))
+            await s.emit("sandbox", await sandbox_task)
             if prepare:
                 await self.budget.run(prepare, sbx)
             await deliver.mark_start(sbx)
@@ -530,6 +537,10 @@ class Runner:
             db.update_session(self.sid, status="error")
         finally:
             self.cleaning_up = True
+            if not sandbox_task.done():  # the run died before it needed the computer
+                sandbox_task.cancel()
+            else:
+                sandbox_task.exception() if not sandbox_task.cancelled() else None
             await sbx.stop()
 
     async def _replan(self, ctx, history, pending, cap):

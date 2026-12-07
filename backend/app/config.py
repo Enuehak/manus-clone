@@ -26,6 +26,9 @@ class Settings:
     llm_debug_log: str = field(default_factory=lambda: _env("LLM_DEBUG_LOG", ""))
     llm_timeout: float = field(default_factory=lambda: float(_env("LLM_TIMEOUT", "180")))
     llm_fallback_models: str = field(default_factory=lambda: _env("LLM_FALLBACK_MODELS"))
+    # The built-in model is the local Ollama one. When it is not running (scaled to 0 to fit the quota,
+    # or still booting) a registered key answers instead, so a default chat does not die on three bad replies.
+    builtin_auto_route: bool = field(default_factory=lambda: _env("BUILTIN_AUTO_ROUTE", "1") == "1")
 
     # Single-process maintenance. Zero disables the corresponding periodic SQLite operation.
     ops_enabled: bool = field(default_factory=lambda: _env("OPS_ENABLED", "1") == "1")

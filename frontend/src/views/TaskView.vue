@@ -180,7 +180,7 @@ const filesList = computed(() => {
           :subagents="s.subagents" :model-short="modelShort"
           :tail="showComputer ? 144 : 190" :split="showComputer"
           :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
-          :takeover="s.takeover" @take-control="openTakeover" @share="share" @pick-models="pickModels" @retry="retryLast" :session-id="s?.id" />
+          :takeover="s.takeover" :live="running" @take-control="openTakeover" @share="share" @pick-models="pickModels" @retry="retryLast" :session-id="s?.id" />
         <div class="bottom">
           <div class="bbar">
             <ThinkingLine v-if="running" class="thinking" :text="t(s.thinking || 'Thinking')" />

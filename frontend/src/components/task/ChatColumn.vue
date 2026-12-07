@@ -33,6 +33,7 @@ const props = defineProps({
   readonly: { type: Boolean, default: false },  // shared replay: no retry / share actions
   phoneShare: { type: Boolean, default: false },
   takeover: { type: Boolean, default: false },
+  live: { type: Boolean, default: false },   // a run is in progress: the thought stream stays open
 })
 const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'pick-models', 'take-control', 'retry'])
 // model_id -> the placement stored for it (latest `model_tiers`), so a key's card shows as saved after a reload
@@ -74,6 +75,11 @@ const view = computed(() => {
       // "register a Gemini key": the key form sits under the reply
       if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
       ;(agent.keyAsks ||= []).push({ key, ...d })
+    } else if (e.event === 'thinking') {
+      // thinking events are the live thought stream: pre-plan ones (step_id null) used to land in a bucket
+      // nobody rendered, so the agent looked silent until its first tool. They now hang under the message.
+      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      if (d.text) (agent.thoughts ||= []).push({ key, text: d.text, detail: d.detail || '', step: d.step_id ?? null, deep: d.depth === 'deep', retry: !!d.retry })
     } else if (e.event === 'step') {
       const s = cur.find(x => x.id === d.id)
       if (s) Object.assign(s, d); else cur.push({ ...d })
@@ -137,6 +143,19 @@ const previewUrl = id => {
   return ev?.data?.url || props.tools[id]?.content?.url || ''
 }
 const workersOf = id => Object.values(props.subagents || {}).filter(w => w.parent_tool_call_id === id)
+
+// ---- thought stream (Claude-style) ---------------------------------------------------------
+// Every `thinking` line of a message, newest last. Open while the agent is working, folded to one
+// quiet row once it finishes; a click pins it open/closed for that message.
+const thoughtsOf = a => a.thoughts || []
+const foldedThoughts = ref({})
+const thoughtsOpen = b => {
+  const pinned = foldedThoughts.value[b.key]
+  if (pinned !== undefined) return pinned
+  return !!props.live && !b.done
+}
+const toggleThoughts = (b) => { foldedThoughts.value[b.key] = !thoughtsOpen(b) }
+const lastText = a => { const x = thoughtsOf(a); return x.length ? x[x.length - 1].text : '' }
 
 const collapsed = ref({})
 // a step that is still running (or failed) shows its tool chips; finished steps fold like the live page
@@ -220,6 +239,33 @@ defineExpose({ scroller })
             <ModelChoiceCard v-for="c in b.choices || []" :key="c.key" :choice="c" :saved="savedTiers[c.model_id] || c.tiers || null"
               :readonly="readonly" @pick="emit('pick-models', c)" />
             <KeyRequestCard v-for="k in b.keyAsks || []" :key="k.key" :request="k" :session-id="sessionId" :readonly="readonly" />
+
+            <div v-if="thoughtsOf(b).length" class="thoughts" :class="{ 'is-live': live && !b.done }" data-test="thought-stream">
+              <button type="button" class="thoughts__head" :aria-expanded="thoughtsOpen(b)"
+                :aria-label="t('Thinking process')" data-test="thought-toggle" @click="toggleThoughts(b)">
+                <span class="thoughts__mark" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                    <path d="M8 1.6l1.1 3.6a2.3 2.3 0 0 0 1.6 1.6L14.4 8l-3.7 1.2a2.3 2.3 0 0 0-1.6 1.6L8 14.4l-1.1-3.6a2.3 2.3 0 0 0-1.6-1.6L1.6 8l3.7-1.2a2.3 2.3 0 0 0 1.6-1.6z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="thoughts__label">
+                  <template v-if="live && !b.done">{{ t('Thinking') }}<span class="thoughts__dots" aria-hidden="true"><i/><i/><i/></span></template>
+                  <template v-else>{{ t('Thinking process') }}</template>
+                </span>
+                <span v-if="!thoughtsOpen(b)" class="thoughts__peek">{{ lastText(b) }}</span>
+                <span class="thoughts__count">{{ thoughtsOf(b).length }}</span>
+                <svg class="th-chevron" :class="{ 'is-open': thoughtsOpen(b) }" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 6l4 4 4-4" /></svg>
+              </button>
+              <Transition name="th-fold">
+                <ol v-if="thoughtsOpen(b)" class="thoughts__list" data-test="thought-list">
+                  <li v-for="(th, i) in thoughtsOf(b)" :key="th.key" class="thoughts__item" :class="{ 'is-last': i === thoughtsOf(b).length - 1 && live && !b.done, 'is-deep': th.deep, 'is-retry': th.retry }">
+                    <span class="thoughts__rail" aria-hidden="true" />
+                    <p class="thoughts__text">{{ th.text }}</p>
+                    <p v-if="th.detail" class="thoughts__detail">{{ th.detail }}</p>
+                  </li>
+                </ol>
+              </Transition>
+            </div>
 
             <div v-if="rowsOf(b).length" class="steps">
               <div v-for="st in rowsOf(b)" :key="st.id" class="stepgrp" :class="'is-' + st.status">
@@ -377,10 +423,10 @@ defineExpose({ scroller })
 .col{max-width:800px;margin:0 auto;padding:16px 24px 190px}
 .date{padding:24px 0 8px;text-align:center;font-size:12px;line-height:18px;color:var(--text-3)}
 .row{display:flex;flex-direction:column}
-.row--user{align-items:flex-end;margin:24px 0 40px}
-.bubble--user{max-width:90%;background:var(--bubble);border:0;border-radius:12px 12px 4px 12px;padding:12px}
+.row--user{align-items:flex-end;margin:22px 0 30px}
+.bubble--user{max-width:90%;background:var(--bubble);border:0;border-radius:12px 12px 4px 12px;padding:12px 14px}
 .pending{opacity:.7}
-.msg{padding-top:12px}
+.msg{padding-top:10px}
 .bubble--user .md{margin-top:0}
 /* live: every link in a user message carries a 1em site icon + 4px gap (lucide "earth" as the neutral icon) */
 .bubble--user .md :deep(a)::before{content:"";display:inline-block;width:1em;height:1em;margin-inline-end:4px;vertical-align:-2px;background:var(--icon-tertiary,#858481);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat}
@@ -409,6 +455,30 @@ defineExpose({ scroller })
 .md :deep(td){padding:7px 9px;vertical-align:top}
 .md :deep(th:first-child){border-radius:8px 0 0 0}
 .md :deep(th:last-child){border-radius:0 8px 0 0}
+/* thought stream (Claude-style): quiet while reading, animated while working */
+.thoughts{margin:10px 0 2px;max-width:100%}
+.thoughts__head{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0;background:none;border:0;font:inherit;font-size:13px;line-height:18px;color:var(--text-3);cursor:pointer;text-align:left}
+.thoughts__head:hover{color:var(--text-2)}
+.thoughts__mark{display:inline-flex;color:var(--text-3);flex:none;transition:color 200ms}
+.thoughts.is-live .thoughts__mark{color:var(--accent);animation:th-glow 2.4s ease-in-out infinite}
+.thoughts__label{display:inline-flex;align-items:center;flex:none;font-weight:500;color:var(--text-2);letter-spacing:.1px}
+.thoughts__peek{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)}
+.thoughts__count{flex:none;font-size:11px;line-height:16px;color:var(--text-3);background:var(--fill-tsp);border-radius:999px;padding:0 6px;font-variant-numeric:tabular-nums}
+.thoughts__dots{display:inline-flex;gap:3px;margin-left:6px;transform:translateY(-1px)}
+.thoughts__dots i{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.35;animation:th-dot 1.25s infinite ease-in-out}
+.thoughts__dots i:nth-child(2){animation-delay:.16s}
+.thoughts__dots i:nth-child(3){animation-delay:.32s}
+.thoughts__list{list-style:none;margin:2px 0 0;padding:0 0 0 3px;border-left:1px solid rgba(0,0,0,.07);display:flex;flex-direction:column;gap:2px}
+.thoughts__item{position:relative;padding:3px 0 3px 12px}
+.thoughts__text{margin:0;font-size:13px;line-height:20px;color:var(--text-3);transition:color 240ms}
+.thoughts__item.is-last .thoughts__text{color:var(--text-2)}
+.thoughts__detail{margin:1px 0 0;font-size:12px;line-height:18px;color:var(--text-3);opacity:.85}
+.thoughts__item.is-retry .thoughts__text{color:var(--accent)}
+.th-fold-enter-active,.th-fold-leave-active{overflow:hidden;transition:max-height 280ms cubic-bezier(.4,0,.2,1),opacity 200ms}
+.th-fold-enter-from,.th-fold-leave-to{max-height:0;opacity:0}
+.th-fold-enter-to,.th-fold-leave-from{max-height:640px;opacity:1}
+@keyframes th-dot{0%,80%,100%{opacity:.28;transform:translateY(0)}40%{opacity:.95;transform:translateY(-2px)}}
+@keyframes th-glow{0%,100%{opacity:.75}50%{opacity:1}}
 /* plan rows under a message */
 .steps{margin-top:8px;padding-bottom:8px}
 .stepgrp{position:relative}

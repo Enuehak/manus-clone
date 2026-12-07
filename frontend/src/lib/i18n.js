@@ -200,6 +200,8 @@ const KO = {
   'This task does not exist or was removed. Start a new one from the home screen.': '없는 작업이거나 삭제된 작업입니다. 홈에서 새 작업을 시작하세요.',
   'Go home': '홈으로', 'Coming soon': '준비 중이에요',
   'Share link copied': '공유 링크를 복사했어요', 'Could not create a share link': '공유 링크를 만들지 못했어요',
+  'Active model · workers ready': '활성 모델 · 워커 연결됨',
+  'Thinking process': '사고 과정', 'Thinking': '생각 중', 'Reading your request': '요청을 읽는 중이에요',
 }
 for (const [k, v] of Object.entries(FEATURES_KO)) if (!(k in KO)) KO[k] = v
 export const t = s => (isKo.value && KO[s]) || s

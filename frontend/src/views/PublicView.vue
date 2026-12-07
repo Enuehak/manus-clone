@@ -19,7 +19,7 @@ const trailerLink = ref(null)
 const draft = ref('')
 const navLinks = [
   ['Features', '/features'], ['Solutions', '/usecase'], ['Resources', '/blog'],
-  ['Events', '/events'], ['Business', '/team'], ['Pricing', '/pricing'],
+  ['Events', '/events'],
 ]
 const prompts = [
   ['M4 8l2-3h12l2 3m-13-5h10m-12 7.5h14a2 2 0 0 1 2 2V21H3v-8.5a2 2 0 0 1 2-2Z', 'Create slides'],

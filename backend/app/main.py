@@ -658,9 +658,62 @@ async def put_model_tiers(model_id: str, body: TierBody):
     return d
 
 
+def _ollama_up() -> bool:
+    """Is the built-in local model actually running? Cached for a few seconds: one probe per run burst."""
+    global _ollama_probe
+    now = time.time()
+    if _ollama_probe and now - _ollama_probe[0] < 20:
+        return _ollama_probe[1]
+    up = False
+    try:
+        import httpx
+        with httpx.Client(trust_env=False, timeout=1.5) as c:
+            up = c.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags").status_code == 200
+    except Exception:
+        up = False
+    _ollama_probe = (now, up)
+    return up
+
+
+_ollama_probe: tuple[float, bool] | None = None
+
+
+def _builtin_substitute(thinking_mode: str | None):
+    """A registered key to stand in for the local model while it is not running (scaled to 0 / booting).
+
+    Without this, a chat that keeps the default "Local · basic" model gets three unusable replies and dies,
+    which is what a scaled-down Ollama deployment looked like from the browser. Gemini-shaped keys win ties
+    because the free tier answers in about a second.
+    """
+    if not settings.builtin_auto_route or settings.default_model == "mock":
+        return None
+    try:
+        rows = get_db().x("SELECT * FROM api_keys WHERE default_model IS NOT NULL AND default_model != ''")
+    except Exception:
+        return None
+    live = [r for r in rows if (poolmod.key_status(r) if hasattr(poolmod, "key_status") else "ok") == "ok"] or rows
+    from .agent import thinking
+    depth = thinking.resolve(thinking_mode).name
+    # Speed order measured 2026-12-08 (work/fast-inference-benchmark-2026-12-08.md): Groq qwen 0.2s,
+    # Cohere r7b 0.6-1.2s, the free Hoody proxy 1.9s, Gemini flash-lite 0.7s but often out of quota.
+    rank = {"groq": 0, "cohere": 1, "openai_compatible": 2, "openai": 3, "gemini": 4, "openrouter": 5}
+    live.sort(key=lambda r: (rank.get(r["provider"], 6), r["uses"] or 0))
+    for r in live:
+        model = tiermod.model_for(r, depth) or r["default_model"]
+        if not model:
+            continue
+        return keychat.llm_model_name(r["provider"], model), {
+            "api_key": crypto.dec(r["key_enc"]), "api_base": r["base_url"], "key_pool": r["provider"]}, r
+    return None
+
+
 def _llm_for(model_id: str | None, thinking_mode: str | None = None):
     """(LiteLLM model string, kwargs) for a stored key at this thinking depth; (None, {}) = built-in model."""
     if not model_id or model_id == "builtin":
+        if not _ollama_up():
+            sub = _builtin_substitute(thinking_mode)
+            if sub:
+                return sub[0], sub[1]
         return None, {}
     r = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
     if not r:

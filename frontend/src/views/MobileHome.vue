@@ -150,7 +150,7 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
         <ProviderIcon class="mico" :provider="current.maker" :size="18" /><span class="mname" :title="depthLabel" data-test="model-pill-name"><em>{{ depthLabel }}</em></span>
         <svg width="16" height="16" style="position:relative;top:-1.5px;margin:0 0 0 -2px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
       </button>
-      <button class="tb blue" data-test="connect-model" @click="openPanel('upgrade')">{{ t('Upgrade') }}</button>
+      <button class="tb blue" data-test="connect-model" @click="openPanel('models')">{{ t('Connect model') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
         <button class="rec__go" @click="openPanel('recovery')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5.8A4.2 4.2 0 1 0 8.4 10Q4.6 11 2.6 15.4"/><path d="M12.4 10.6A3.3 3.3 0 1 1 11.9 14.4"/><path d="M11.4 9.2v2.3h2.2"/></svg><span>{{ t('Account recovery') }}</span></button>
         <button class="rec__x tap44" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
@@ -268,9 +268,9 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
           <button v-for="n in nav" :key="n.k" class="dr" @click="navFill(n.p)"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I[n.k]"/></svg>{{ t(n.label) }}<i v-if="n.isNew" class="new">{{ t('New') }}</i></button>
           <WorkspaceLists @navigate="drawer = false"/>
         </div>
-        <button class="credit" data-test="invite" @click="openPanel('referrals')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/></svg>
-          <span><b>{{ t('Get 2,500 credits') }}</b><small>{{ t('For every friend you invite') }}</small></span>
+        <button class="credit" data-test="worker-status" @click="openPanel('models')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 5 12L17 12h4"/></svg>
+          <span><b>{{ current.label }}</b><small>{{ t('Active model · workers ready') }}</small></span>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500l4.500 4.500L6 12.500"/></svg>
         </button>
         <div class="acct">

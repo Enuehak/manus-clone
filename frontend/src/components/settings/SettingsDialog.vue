@@ -27,11 +27,11 @@ const filtered = computed(() => groups.map(([group, items]) => [
   group, items.filter(([, title]) => t(title).toLowerCase().includes(search.value.trim().toLowerCase())),
 ]).filter(([, items]) => items.length))
 const section = computed(() => groups.flatMap(([, items]) => items).find(([id]) => id === active.value)?.[1])
-const titles = { settings: 'Settings', models: 'Connect model', upgrade: 'Upgrade', recovery: 'Account recovery',
-  referrals: 'Get 2,500 credits', skills: 'Plugins & skills', automations: 'Automations',
+const titles = { settings: 'Settings', models: 'Connect model', recovery: 'Account recovery',
+  skills: 'Plugins & skills', automations: 'Automations',
   computer: 'Enable Computer Use in Manus', redeem: 'Accept invitation' }
-const accountLinks = [['models', 'Connect model'], ['upgrade', 'Upgrade'], ['recovery', 'Account recovery'],
-  ['referrals', 'Get 2,500 credits'], ['computer', 'Enable Computer Use in Manus']]
+const accountLinks = [['models', 'Connect model'], ['recovery', 'Account recovery'],
+  ['computer', 'Enable Computer Use in Manus']]
 const help = [['Documentation', 'https://github.com/Enuehak/manus-clone#readme'], ['GitHub Issues', 'https://github.com/Enuehak/manus-clone/issues']]
 const modifier = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl'
 function select(tab) { active.value = tab; status.value = ''; failed.value = false }
