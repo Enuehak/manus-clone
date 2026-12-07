@@ -612,6 +612,8 @@ async def _pump(ws: WebSocket, sid: str, last: int):
 def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None, **options) -> Runner:
     model, kw = _llm_for(model_id, thinking_mode)
     r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
+    if model_id is not None:
+        get_db().update_session(sid, model_id=model_id)
     r.task = asyncio.create_task(r.run(text, **options))
     return r
 
@@ -649,11 +651,12 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
     db.update_session(sid, status="running")
     await s.emit("message", {"role": "assistant", "content": "Checking that key…"})
     results = await keychat.maybe_register(raw) or []
+    saved = None
     for res in results:
         if res.ok:
+            saved = res
             await _announce_key(s, sid, res)
     await s.emit("message", {"role": "assistant", "content": "\n".join(r.message for r in results)})
-    saved = next((r for r in results if r.ok), None)
     ask = keychat.residual(raw)
     if saved and ask:  # the message also asked for something: do it on the key that was just saved
         _start_run(sid, ask, saved.model_id, thinking_mode)

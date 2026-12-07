@@ -109,6 +109,15 @@ def test_automation_sanitizes_prompt_before_saving(personal):
     assert database.x("SELECT prompt FROM schedules")[0]["prompt"] == expected
 
 
+def test_automation_preserves_full_git_commit_hash(personal):
+    c, database = personal
+    commit = "a1b2" * 10
+    prompt = f"Build Git commit {commit}"
+    response = c.post("/api/v1/schedules", json={"prompt": prompt})
+    assert response.json()["prompt"] == prompt
+    assert database.x("SELECT prompt FROM schedules")[0]["prompt"] == prompt
+
+
 def test_pause_wins_before_schedule_dispatch_claim(personal, monkeypatch):
     _, database = personal
     sid = scheduler.add_schedule("Repeat fixture", interval_seconds=60)["schedule_id"]
@@ -116,7 +125,7 @@ def test_pause_wins_before_schedule_dispatch_claim(personal, monkeypatch):
 
     def pause_after_selection(sql, args=()):
         rows = execute(sql, args)
-        if sql.startswith("SELECT id FROM schedules WHERE enabled=1"):
+        if sql.startswith("SELECT ") and "FROM schedules WHERE enabled=1" in sql:
             scheduler.toggle_schedule(sid, False)
         return rows
 
@@ -166,6 +175,49 @@ def test_only_unrun_one_time_schedules_can_resume(personal):
     database.x("UPDATE schedules SET enabled=0,last_session_id=? WHERE id=?", ("finished-run", sid))
     assert c.patch(f"{url}/{sid}", json={"enabled": True}).status_code == 409
     assert asyncio.run(scheduler.tick()) == []
+
+
+def test_unreadable_model_key_does_not_consume_one_time_schedule(personal):
+    c, database = personal
+    model_id = keychat.store_key("fixture-only", "anthropic", model="fixture-model", db=database)["id"]
+    database.x("UPDATE api_keys SET key_enc=? WHERE id=?", (b"invalid-fernet-token", model_id))
+    response = c.post("/api/v1/schedules", json={"prompt": "One-time fixture", "model_id": model_id})
+    sid = response.json()["schedule_id"]
+
+    assert asyncio.run(scheduler.tick()) == []
+    row = scheduler.list_schedules()[0]
+    assert row["enabled"] == 1 and row["last_session_id"] is None
+    assert database.list_sessions() == []
+    assert c.patch(f"/api/v1/schedules/{sid}", json={"enabled": False}).status_code == 200
+    assert c.patch(f"/api/v1/schedules/{sid}", json={"enabled": True}).status_code == 200
+
+
+def test_chat_created_schedule_inherits_settings_selected_model(personal, monkeypatch):
+    from app import main
+    from app.agent.tools import schedule_task
+
+    _, database = personal
+    model_id = keychat.store_key("fixture-only", "anthropic", model="fixture-model", db=database)["id"]
+    sid = database.create_session()
+    assert database.get_session(sid)["model_id"] is None
+
+    class StubRunner:
+        def __init__(self, sid, model, options, thinking_mode=None):
+            self.sid = sid
+            assert model == "anthropic/fixture-model"
+
+        async def run(self, prompt):
+            schedule_task({"prompt": prompt}, self.sid)
+
+    monkeypatch.setattr(main, "Runner", StubRunner)
+    monkeypatch.setattr(main, "runners", {})
+
+    async def chat():
+        await main._chat_message(sid, "Schedule fixture", model_id, None, None)
+        await main.runners[sid].task
+
+    asyncio.run(chat())
+    assert scheduler.list_schedules()[0]["model_id"] == model_id
 
 
 def test_computer_use_setting_gates_live_control(personal, monkeypatch):

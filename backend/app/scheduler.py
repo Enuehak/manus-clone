@@ -3,6 +3,8 @@ interval_seconds=0 -> one-shot (disabled after it fires). Loop runs inside the s
 (SCHEDULER_ENABLED=1, default); with >1 replica, enable it on one only."""
 from __future__ import annotations
 import asyncio, os, time, uuid
+from cryptography.fernet import InvalidToken
+
 from .db import get_db
 from .models.keychat import llm_for, sanitize
 
@@ -56,19 +58,23 @@ async def tick(now: float | None = None) -> list[str]:
     now = now or time.time()
     started = []
     db = get_db()
-    for r in db.x("SELECT id FROM schedules WHERE enabled=1 AND next_run<=?", (now,)):
+    for r in db.x("SELECT id,prompt,model_id FROM schedules WHERE enabled=1 AND next_run<=?", (now,)):
         sess = uuid.uuid4().hex[:16]
+        prompt, model_id = r["prompt"], r["model_id"]
+        try:
+            model, kwargs = llm_for(model_id)
+        except InvalidToken:
+            continue
+        run = Runner(sess, model, kwargs)
         rows = db.x("UPDATE schedules SET last_session_id=?, "
                     "next_run=CASE WHEN interval_seconds>0 THEN ?+interval_seconds ELSE next_run END, "
                     "enabled=CASE WHEN interval_seconds>0 THEN enabled ELSE 0 END "
-                    "WHERE id=? AND enabled=1 AND next_run<=? RETURNING prompt,model_id", (sess, now, r["id"], now))
+                    "WHERE id=? AND enabled=1 AND next_run<=? RETURNING id", (sess, now, r["id"], now))
         if not rows:
             continue
-        prompt, model_id = rows[0]["prompt"], rows[0]["model_id"]
         db.create_session(title=f"Scheduled: {prompt[:30]}", model_id=model_id, sid=sess)
-        model, kwargs = llm_for(model_id)
-        run = runners[sess] = Runner(sess, model, kwargs)
         run.task = asyncio.create_task(run.run(prompt))
+        runners[sess] = run
         started.append(sess)
     return started
 
