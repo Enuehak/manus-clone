@@ -14,7 +14,7 @@ ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localh
 ap.add_argument('-k', default=''); ap.add_argument('--shots', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screens')); A = ap.parse_args()
 BASE = A.base
 TESTS = []
-ACK = __import__('re').compile(r'Got it|On it|Sure, working on')  # the instant acknowledgement names the request
+ACK = re.compile(r'^(?:Got it|On it|Sure, working on)')
 
 def test(f): TESTS.append(f); return f
 
@@ -81,7 +81,7 @@ def task_creation_sends_v2_frames_in_order(c):
 @test
 def streaming_messages_title_thinking(c):
     p = c.page; start_task(p, 'Write hello')
-    expect(p.locator('.row--agent .md').first).to_contain_text(ACK, timeout=5000)  # bug (1)
+    expect(p.locator('.row--agent .md').first).to_contain_text(re.compile(ACK.pattern + r".*'Write hello'"), timeout=5000)  # bug (1)
     expect(p.locator('[data-test=task-title]')).to_have_text('Mock task', timeout=10000)
     expect(p.locator('.row--agent .md', has_text='Plan ready.')).to_be_visible()
     tl = p.locator('.thinking-line .th-shimmer'); expect(tl).to_be_visible()

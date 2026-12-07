@@ -1,6 +1,7 @@
 """Thinking modes (fast/balanced/deep) and the agent-quality work: prompt, tool routing, JSON repair,
 evidence-grounded self-verify, model-switch continuity and the seeded project memory."""
 import asyncio, json, os, sys, tempfile
+from types import SimpleNamespace
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), DEFAULT_MODEL="mock", SANDBOX_MODE="local", SCHEDULER_ENABLED="0")
 import pytest
@@ -155,6 +156,221 @@ def test_deep_reports_reasoning_as_detail(monkeypatch):
 
     sid, frames, llm = run_ws(monkeypatch, thinking_mode="deep", llm=Reasoner())
     assert any(e["data"].get("detail") == "read it back first" for e in events(frames, "thinking"))
+
+
+def test_deep_critic_retries_with_another_candidate_and_fresh_tool_evidence(monkeypatch):
+    class CriticLLM(ScriptLLM):
+        checks = 0
+
+        async def json(self, messages):
+            prompt = messages[0]["content"]
+            if prompt.startswith("THINK"):
+                return {"candidates": ["Check with an example", "Check with an edge-case assertion"]}
+            if prompt.startswith("VERIFIER / CRITIC"):
+                self.checks += 1
+                assert "shell_exec:" in messages[-1]["content"]
+                if self.checks == 1:
+                    return {"ok": False, "issue": "Missing the empty-input case"}
+                assert "EDGE-CASE-OK" in messages[-1]["content"]
+                return {"ok": True, "issue": ""}
+            if "You operate your own Linux computer" in prompt:
+                history = "\n".join(m["content"] for m in messages[1:])
+                assert "Approach to take: Check with an example" in history
+                if "no successful tool has run since" in history and "EDGE-CASE-OK" not in history:
+                    return {"tool": "shell_exec", "args": {"command": "python3 -c 'assert sum([]) == 0; print(\"EDGE-CASE-OK\")'"}}
+                if "Missing the empty-input case" in history:
+                    assert "Use a different approach: Check with an edge-case assertion" in history
+                    return {"tool": "step_complete", "args": {"success": True, "result": "checked"}}
+                if "Tool result:" not in history:
+                    return {"tool": "shell_exec", "args": {"command": "python3 -c 'assert sum([2,3]) == 5'"}}
+                return {"tool": "step_complete", "args": {"success": True, "result": "checked"}}
+            return await super().json(messages)
+
+    _, frames, llm = run_ws(monkeypatch, thinking_mode="deep", llm=CriticLLM())
+    assert llm.checks == 2
+    assert len([f for f in events(frames, "tool") if f["data"]["status"] == "called"]) == 2
+    assert events(frames, "done")
+
+
+def test_deep_critic_sees_executed_code_and_its_output(monkeypatch):
+    code = "assert sum([3, -3]) == 0\nprint('CHECKED ZERO')"
+    llm = ScriptLLM(first_tool=("code_exec", {"language": "python", "code": code}))
+    _, frames, _ = run_ws(monkeypatch, message="Run Python code to check the sum", thinking_mode="deep", llm=llm)
+
+    critic, = [user for prompt, user in zip(llm.prompts, llm.users) if prompt.startswith("VERIFIER / CRITIC")]
+    assert code in critic and '"output": "CHECKED ZERO' in critic
+    assert events(frames, "done")
+
+
+def test_deep_critic_sees_user_correction_received_mid_step(monkeypatch):
+    correction = "Use the net sum, not the gross sum."
+
+    class SteeredLLM(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "code_exec":
+                runner.inbox.put_nowait(correction)
+            elif reply.get("tool") == "step_complete":
+                assert any(correction in message["content"] for message in messages)
+            return reply
+
+    llm = SteeredLLM(first_tool=("code_exec", {"language": "python", "code": "print(0)"}))
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: llm)
+    runner = Runner(get_db().create_session(), model="mock", thinking_mode="deep")
+    asyncio.run(runner.run("Check the gross sum"))
+
+    critic, = [user for prompt, user in zip(llm.prompts, llm.users) if prompt.startswith("VERIFIER / CRITIC")]
+    assert "Latest user instructions (override earlier requests):\n" + correction in critic
+
+
+def test_deep_call_budget_stops_without_claiming_completion(monkeypatch):
+    monkeypatch.setattr(loopmod, "DEEP_CALL_LIMIT", 2)
+    sid, frames, llm = run_ws(monkeypatch, thinking_mode="deep")
+    assert len(llm.prompts) == 2
+    assert events(frames, "error")[-1]["data"]["error"] == "deep reasoning budget exhausted"
+    assert not events(frames, "done")
+    assert get_db().get_session(sid)["status"] == "error"
+
+
+def test_deep_extraction_budget_exhaustion_is_not_reported_as_schema_mismatch(monkeypatch):
+    from app.manus_v2.structured import extract
+    from app.model_budget import active_budget
+
+    sid = get_db().create_session()
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: ScriptLLM())
+    runner = Runner(sid, model="mock", thinking_mode="deep")
+    emitted = []
+    extracts = []
+
+    async def emit(event, data):
+        emitted.append((event, data))
+
+    async def extract_at_limit(llm, summary):
+        extracts.append(summary)
+        active_budget.get().requests_left = 0
+        client = LLM("ollama_chat/lfm3:1.7b")
+        return await extract(client, summary, {"type": "object", "properties": {"count": {"type": "integer"}}})
+
+    monkeypatch.setattr(runner.s, "emit", emit)
+    asyncio.run(runner.run("Return the count", extract=extract_at_limit))
+    assert ("error", {"error": "deep reasoning budget exhausted"}) in emitted
+    assert not any(event == "done" for event, _ in emitted)
+    completion, = extracts
+    assert not any(event == "message" and data.get("content") == completion for event, data in emitted)
+    assert get_db().get_session(sid)["status"] == "error"
+
+
+@pytest.mark.parametrize("mode", ["fast", "deep"])
+def test_extraction_time_budget_does_not_announce_completion(monkeypatch, mode):
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: ScriptLLM())
+    sid = get_db().create_session()
+    runner = Runner(sid, model="mock", thinking_mode=mode)
+    emitted, extracts = [], []
+
+    async def emit(event, data):
+        emitted.append((event, data))
+
+    async def expire_extraction(llm, summary):
+        extracts.append(summary)
+        scope, = runner.budget._timeouts
+        scope.reschedule(asyncio.get_running_loop().time())
+        await asyncio.Future()
+
+    monkeypatch.setattr(runner.s, "emit", emit)
+    asyncio.run(runner.run("Return the count", extract=expire_extraction))
+    completion, = extracts
+    assert not any(event == "message" and data.get("content") == completion for event, data in emitted)
+    assert not any(event == "done" for event, _ in emitted)
+    assert get_db().get_session(sid)["status"] == "error"
+
+
+def test_deep_time_budget_cancels_and_stops_without_claiming_completion(monkeypatch):
+    cancelled = []
+
+    class SlowLLM(ScriptLLM):
+        async def json(self, messages):
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.append(True)
+
+    monkeypatch.setattr(loopmod, "DEEP_TIME_LIMIT", 0.15)
+    _, frames, _ = run_ws(monkeypatch, thinking_mode="deep", llm=SlowLLM())
+    assert cancelled
+    assert events(frames, "error")[-1]["data"]["error"] == "deep reasoning budget exhausted"
+    assert not events(frames, "done")
+
+
+def test_deep_active_time_budget_pauses_only_during_browser_handoff(monkeypatch):
+    from app.agent import recovery
+
+    now = 1000
+    monkeypatch.setattr(recovery, "time", SimpleNamespace(monotonic=lambda: now))
+    sid = get_db().create_session()
+    runner = Runner(sid, model="mock", thinking_mode="deep")
+    initial_deadline = now + 240
+
+    async def wait_for_handoff(answer, *, timeout):
+        nonlocal now
+        await answer
+        assert timeout == 600
+        assert get_db().get_session(sid)["status"] == "waiting"
+        assert scope.when() is None
+        now += 300
+
+    async def run_with_handoff(message, **kwargs):
+        nonlocal scope
+        budget = runner._deep_budget
+        scope, = budget._timeouts
+        assert scope.when() is not None
+        assert budget.deadline == initial_deadline
+        await runner._take_control({"id": "1"}, 0, "verification_code")
+        assert scope.when() is not None
+        assert budget.deadline == initial_deadline + 300
+        assert get_db().get_session(sid)["status"] == "running"
+        return "resumed"
+
+    scope = None
+    async def emit(event, data):
+        if event == "status_update" and data["agent_status"] == "waiting":
+            runner.takeover.set()
+
+    monkeypatch.setattr(runner.s, "emit", emit)
+    monkeypatch.setattr(runner, "_run", run_with_handoff)
+    monkeypatch.setattr(loopmod.asyncio, "wait_for", wait_for_handoff)
+    assert asyncio.run(runner.run("Inspect the browser")) == "resumed"
+    assert runner._deep_budget is None
+
+
+@pytest.mark.parametrize("expire", [False, True])
+def test_deep_sandbox_cleanup_runs_after_active_deadline_exits(monkeypatch, expire):
+    from app.model_budget import active_budget
+
+    sid = get_db().create_session()
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: ScriptLLM())
+    runner = Runner(sid, model="mock", thinking_mode="deep")
+    stopped = []
+
+    class Sandbox:
+        async def start(self):
+            return {}
+
+        async def stop(self):
+            assert runner.cleaning_up
+            assert runner._deep_budget is None and active_budget.get() is None
+            await asyncio.sleep(0)
+            stopped.append(True)
+
+    async def prepare(sbx):
+        if expire:
+            scope, = runner._deep_budget._timeouts
+            scope.reschedule(asyncio.get_running_loop().time())
+            await asyncio.Future()
+
+    monkeypatch.setattr(loopmod, "make_sandbox", lambda sid: Sandbox())
+    asyncio.run(runner.run("Complete the task", prepare=prepare))
+    assert stopped == [True]
+    assert get_db().get_session(sid)["status"] == ("error" if expire else "completed")
 
 
 def test_failed_self_check_sends_the_step_back(monkeypatch):

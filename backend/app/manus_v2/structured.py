@@ -2,6 +2,7 @@ import json
 
 from jsonschema import Draft202012Validator, SchemaError
 
+from ..model_budget import ModelBudgetExceeded
 from .common import invalid, obj
 
 TYPES = {"string", "number", "integer", "boolean", "null", "object", "array"}
@@ -88,6 +89,8 @@ async def extract(llm, summary, shape):
             {"role": "user", "content": summary}])
         if Draft202012Validator(shape).is_valid(value):
             return {"success": True, "value": value, "error": None}
+    except ModelBudgetExceeded:
+        raise
     except Exception:
         pass
     return {"success": False, "value": zero_value(shape, shape),
