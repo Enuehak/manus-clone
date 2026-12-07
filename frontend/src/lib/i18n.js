@@ -27,6 +27,13 @@ const KO = {
   'Add attachment': '첨부 추가', 'Connectors': '커넥터', 'Voice chat': '음성 대화', 'Microphone': '마이크', 'Send': '보내기',
   'Build a website for ': '다음 웹사이트를 만들어 줘: ', 'Create a slide deck about ': '다음 주제로 슬라이드를 만들어 줘: ',
   'Research and summarise ': '다음 주제를 조사하고 요약해 줘: ', 'Make a short video about ': '다음 주제로 짧은 비디오를 만들어 줘: ',
+  'Log in': '로그인', 'Sign in': '로그인',
+  'Markdown': '마크다운', 'View all files': '모든 파일 보기',
+  'View all files in this task': '이 작업의 모든 파일 보기', 'Task completed': '작업 완료',
+  'Task progress': '작업 진행 상황', 'Step {n}/{m}': '단계 {n}/{m}',
+  "Agent's computer": 'Manus의 컴퓨터', 'Agent is using': 'Manus 님은', 'Editor': '에디터',
+  'Agent task replay completed.': 'Manus 작업 재생이 완료되었습니다.',
+  'Watch again': '다시 보기', 'Replay': '다시 보기', 'Try it yourself': '직접 시도하기',
 }
 export const isKo = ko
 export const t = s => (ko && KO[s]) || s

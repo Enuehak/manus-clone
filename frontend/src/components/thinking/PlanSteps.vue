@@ -9,6 +9,7 @@
  */
 import { ref, watch } from 'vue'
 import ToolChip from './ToolChip.vue'
+import { t } from '../../lib/i18n.js'
 import './animations.css'
 
 const props = defineProps({
@@ -36,6 +37,11 @@ const doneCount = () => props.steps.filter(s => s.status === 'done').length
 const currentIndex = () => {
   const i = props.steps.findIndex(s => s.status === 'doing')
   return i === -1 ? doneCount() : i + 1
+}
+const stepCount = () => t('Step {n}/{m}').replace('{n}', String(currentIndex())).replace('{m}', String(props.steps.length))
+const displayTitle = () => {
+  const value = open.value ? props.title : (props.current || props.title)
+  return value === 'Task progress' ? t(value) : value
 }
 function toggleStep(id) { expanded.value[id] = !expanded.value[id] }
 
@@ -77,10 +83,10 @@ function leave(el, done) {
         <span v-else class="todo" />
       </span>
       <span class="plan-title ticker">
-        <Transition name="th-ticker"><span :key="open ? title : (current || title)" class="ticker-line">{{ open ? title : (current || title) }}</span></Transition>
+        <Transition name="th-ticker"><span :key="open ? title : (current || title)" class="ticker-line">{{ displayTitle() }}</span></Transition>
       </span>
       <span v-if="elapsed" class="plan-timer" aria-label="Elapsed time">{{ elapsed }}</span>
-      <span class="plan-count" data-test="plan-count">Step {{ currentIndex() }}/{{ steps.length }}</span>
+      <span class="plan-count" data-test="plan-count">{{ stepCount() }}</span>
       <svg class="th-chevron plan-chev" :class="{ 'is-open': open }" width="16" height="16" viewBox="0 0 24 24" fill="none"
         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
