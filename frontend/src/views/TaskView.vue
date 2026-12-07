@@ -10,10 +10,12 @@ import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { prefs, thinkingLabel } from '../stores/prefs.js'
 import ChatColumn from '../components/task/ChatColumn.vue'
 import ComputerPanel from '../components/task/ComputerPanel.vue'
+import ManusBrand from '../components/ManusBrand.vue'
 import PlanSteps from '../components/thinking/PlanSteps.vue'
 import ThinkingLine from '../components/thinking/ThinkingLine.vue'
 import ThinkingPicker from '../components/thinking/ThinkingPicker.vue'
 import '../components/thinking/animations.css'
+import { t } from '../lib/i18n.js'
 
 const wide = typeof window === 'undefined' ? true : window.innerWidth > 900
 const showComputer = ref(wide)
@@ -87,7 +89,7 @@ const filesList = computed(() => {
     <div class="chatcol" data-test="chat-col">
       <header data-test="task-header">
         <a class="mark" href="#/" aria-label="Home" title="Home">
-          <svg width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
+          <ManusBrand />
         </a>
         <button class="model" data-test="model-pill"><span>{{ modelText }}</span>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
@@ -130,7 +132,7 @@ const filesList = computed(() => {
 
     <Transition name="pc">
       <aside v-if="showComputer" class="computer" data-test="computer">
-        <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="selectedTool"
+        <ComputerPanel :events="s.events" :steps="panelSteps" :selected-tool-id="selectedTool"
           :file-to-open="openFile" :session-id="s.id" @close="closePanel" @maximize="maximized = !maximized" />
         <div v-if="shareMsg" class="toast" data-test="share-toast" role="status">
           <span>{{ shareMsg }}</span>
@@ -138,11 +140,11 @@ const filesList = computed(() => {
         </div>
         <div v-if="pickedFiles" class="filesdialog" data-test="files-dialog">
           <div class="fd">
-            <header><b>Files in this task</b><button aria-label="Close" @click="pickedFiles = false">✕</button></header>
+            <header><b>{{ t('Files in this task') }}</b><button :aria-label="t('Close')" @click="pickedFiles = false">✕</button></header>
             <button v-for="f in filesList" :key="f.filename" class="fdrow" @click="openInPanel(f); pickedFiles = false">
               <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }} · {{ f.bytes }} B</span>
             </button>
-            <p v-if="!filesList.length" class="fdempty">No files yet.</p>
+            <p v-if="!filesList.length" class="fdempty">{{ t('No files yet.') }}</p>
           </div>
         </div>
       </aside>

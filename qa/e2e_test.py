@@ -442,7 +442,7 @@ def chat_key_model_selected_syncs_ui(c):
 @test
 def share_link_creates_a_readonly_replay(c):
     """Share button -> POST /api/v1/sessions/{sid}/share -> #/share/<token> opens read-only for anyone
-    (no sign-in, no local task list), the replay bar steps through the recorded events, and revoking the
+    (no sign-in, no local task list), the replay card replays the recorded events, and revoking the
     token stops the link."""
     p = c.page; sid = start_task(p, 'Write hello')
     wait_done(p)
@@ -469,25 +469,40 @@ def share_link_creates_a_readonly_replay(c):
     assert q.locator('[data-test=rail]').count() == 0
     assert q.locator('.inp input').count() == 0, 'a shared view must not accept messages'
     assert q.locator('[data-test=share-btn]').count() == 0, 'a viewer cannot re-share anonymously'
-    # a finished task opens on the "replay completed" card; the header's … button brings the scrubber
+    # The header menu is separate from replay. The computer panel owns the recording timeline.
     expect(q.locator('[data-test=replay-done]')).to_be_visible()
     q.locator('[data-test=share-more]').click()
+    expect(q.get_by_role('menuitem', name='Report')).to_be_visible()
+    q.keyboard.press('Escape')
+    expect(q.get_by_role('menuitem', name='Report')).to_have_count(0)
+    q.locator('[data-test=panel-open]').click()
+    panel = q.locator('[data-test=computer]')
+    track = panel.get_by_role('slider')
+    expect(track).to_be_visible()
+    track.press('Home')
+    expect(track).to_have_attribute('aria-valuenow', '1')
+    panel.locator('[data-test=pc-maximize]').click()
+    expect(panel.locator('[data-test=pc-maximize]')).to_have_attribute('aria-label', 'Restore')
+    panel.locator('[data-test=pc-maximize]').click()
+    panel.locator('[data-test=pc-hide]').click()
+    expect(q.locator('[data-test=share-signin]')).to_be_visible()
+    q.locator('[data-test=share-files]').click()
+    dialog = q.get_by_role('dialog', name='Files in this task')
+    expect(dialog).to_be_visible()
+    dialog.get_by_role('button', name='Images').click()
+    expect(dialog.get_by_role('button', name='Images')).to_have_attribute('aria-pressed', 'true')
+    q.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    q.locator('[data-test=replay-again]').click()
     bar = q.locator('[data-test=replay-bar]'); expect(bar).to_be_visible()
-    count = q.locator('[data-test=replay-count]').inner_text()
-    total = int(count.split('/')[1].strip())
-    assert total >= 5, count
-    # stepping back removes events from the view; End brings the finished task back
-    q.locator('[data-test=replay-back]').click()
-    expect(q.locator('[data-test=replay-count]')).to_have_text(f'{total - 1} / {total}')
-    box = q.locator('[data-test=replay-track]').bounding_box()
-    q.mouse.click(box['x'] + 1, box['y'] + box['height'] / 2)
-    expect(q.locator('[data-test=replay-count]')).to_have_text(f'0 / {total}')
-    expect(q.locator('.bubble--user')).to_have_count(0)
+    expect(q.locator('[data-test=task-done]')).to_have_count(0)
     q.locator('[data-test=replay-live]').click()
     expect(q.locator('[data-test=replay-done]')).to_be_visible()
     expect(q.locator('.bubble--user')).to_have_count(1)
     expect(q.locator('.notice--done')).to_be_visible()
     # the split header drops Sign in, like the live share page; closing the computer brings it back
+    q.locator('[data-test=panel-open]').click()
+    expect(q.locator('[data-test=share-signin]')).to_be_hidden()
     q.locator('[data-test=computer] .pc__x').click()
     expect(q.locator('[data-test=share-signin]')).to_be_visible()
     q.screenshot(path=f'{A.shots}/share-replay.png')

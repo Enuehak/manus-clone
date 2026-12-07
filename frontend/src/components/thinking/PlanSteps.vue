@@ -20,8 +20,9 @@ const props = defineProps({
   current: { type: String, default: '' },   // current-task ticker text (swaps with 280ms slide)
   elapsed: { type: String, default: '' },   // running timer, e.g. "1:07"
   running: { type: Boolean, default: false },
+  showComputer: { type: Boolean, default: false },
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'open-computer'])
 
 const open = ref(props.defaultOpen)
 // per-step body expansion; current step auto-expands, done steps fold
@@ -56,11 +57,13 @@ function run(el, done, ms, cleanup) {
   setTimeout(fin, ms + 80)
 }
 function enter(el, done) {
+  const duration = props.showComputer ? 100 : 220
+  const easing = props.showComputer ? 'cubic-bezier(.23,1,.32,1)' : 'cubic-bezier(.32,.72,0,1)'
   el.style.overflow = 'hidden'; el.style.height = '0px'; el.style.opacity = '0'
   void el.offsetHeight
-  el.style.transition = 'height 220ms cubic-bezier(.32,.72,0,1), opacity 140ms cubic-bezier(.23,1,.32,1)'
+  el.style.transition = `height ${duration}ms ${easing}, opacity 140ms cubic-bezier(.23,1,.32,1)`
   el.style.height = el.scrollHeight + 'px'; el.style.opacity = '1'
-  run(el, done, 220, () => { el.style.height = ''; el.style.overflow = ''; el.style.transition = ''; el.style.opacity = '' })
+  run(el, done, Math.max(duration, 140), () => { el.style.height = ''; el.style.overflow = ''; el.style.transition = ''; el.style.opacity = '' })
 }
 function leave(el, done) {
   el.style.overflow = 'hidden'; el.style.height = el.scrollHeight + 'px'; el.style.opacity = '1'
@@ -90,6 +93,8 @@ function leave(el, done) {
       <svg class="th-chevron plan-chev" :class="{ 'is-open': open }" width="16" height="16" viewBox="0 0 24 24" fill="none"
         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
+    <button v-if="showComputer" class="plan-computer" :aria-label="t('Show Manus’s computer')"
+      :title="t('Show Manus’s computer')" data-test="panel-open" @click="emit('open-computer')" />
 
     <Transition :css="false" @enter="enter" @leave="leave">
       <ol v-show="open" class="plan-list">
@@ -134,6 +139,8 @@ function leave(el, done) {
 </template>
 
 <style scoped>
+.plan-computer{position:absolute;top:9px;left:12px;width:36px;height:30px;padding:0;border:0;border-radius:5px;background:transparent;z-index:1}
+.plan-computer:hover{background:var(--a04)}
 /* Live planner card (share page @1440x900): 776x62 at x=332, bg #fafafa, radius 22 22 0 0,
    1px top border, row 20px at padding 10px 16px, thumb 30x20 at x=349, 16px state icon at x=391, current-step title at x=415 (14/20),
    "Step 4/4" 13/18 #737373 at the right. The card tucks 20px under the composer below it. */
