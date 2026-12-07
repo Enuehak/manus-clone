@@ -114,12 +114,12 @@ const navFill = p => { drawer.value = false; fill(p) }
       </button>
       <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Upgrade') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
-        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2.500 15.500a6.500 6.500 0 0 1 8-6.300 M11 13.500a2.700 2.700 0 1 0 .900-2 M11.500 10v1.800h1.800"/></svg><span>{{ t('Account recovery') }}</span></button>
+        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5.8A4.2 4.2 0 1 0 8.4 10Q4.6 11 2.6 15.4"/><path d="M12.4 10.6A3.3 3.3 0 1 1 11.9 14.4"/><path d="M11.4 9.2v2.3h2.2"/></svg><span>{{ t('Account recovery') }}</span></button>
         <button class="rec__x" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
       </span>
       <span class="grow"></span>
       <button class="tb sq" :aria-label="t('Suggest a task')" data-test="suggest" @click="suggest">
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 3l1.5 3.5 3.5 1.500L9 9.5 7.5 13 6 9.5 2.5 8 6 6.500z M13.5 2.500v3 M12 4h3 M13.5 11.500v3 M12 13h3"/></svg>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M7.8 2.9Q8.4 9 14.5 9.6Q8.4 10.2 7.8 16.3Q7.2 10.2 1.1 9.6Q7.2 9 7.8 2.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.7 1.1Q14 3.4 16.3 3.75Q14 4.1 13.7 6.4Q13.4 4.1 11.1 3.75Q13.4 3.4 13.7 1.1z" fill="currentColor"/></svg>
       </button>
     </header>
 
@@ -146,14 +146,14 @@ const navFill = p => { drawer.value = false; fill(p) }
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
           </button>
           <button type="button" class="circ" :aria-label="t('Connectors')">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.500h4v3a2 2 0 0 1-4 0z M4 3.500v2 M6 3.500v2 M5 10.500v1a1.5 1.5 0 0 0 3 0v-6a1.5 1.5 0 0 1 3 0v1 M9 7.500h4v2.500l-1 1.500h-2l-1-1.500z M10.2 11.500v1.5 M11.8 11.500v1.5"/></svg>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.2 5V9.3a2.6 2.6 0 0 0 5.2 0V3a2.3 2.3 0 0 1 4.6 0V8"/><path d="M0.9 1.9h4.6v1.9a2.3 1.6 0 0 1-4.6 0z M10.4 7.8h4.8v1.6a2.4 1.6 0 0 1-4.8 0z" fill="currentColor" stroke="none"/><path d="M2.2 0.3v1.8 M4.6 0.3v1.8 M11.6 11v2.1 M14 11v2.1" stroke-width="0.9" stroke-linecap="butt"/></svg>
           </button>
           <span class="grow"></span>
           <button type="button" class="ib" :aria-label="t('Voice chat')">
-            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 14.500H6l-2.2 1.500v-2.600a5.7 5.7 0 1 1 4.9 1.100z"/><path d="M6.6 8.200v2.200M8.8 6.800v5M11 8.400v1.8"/></svg>
+            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 14.4l.9-2.8A6.56 6.56 0 1 1 7.4 13.6z"/><path d="M8.2 6.1v3.4 M10.5 4.3v6.7 M13.5 6.9v1.9"/></svg>
           </button>
           <button type="button" class="ib" :aria-label="t('Microphone')">
-            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="6.9" y="2.5" width="4.2" height="7.8" rx="2.1"/><path d="M4.6 8.800a4.4 4.4 0 0 0 8.8 0 M9 13.200v2.3"/></svg>
+            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="7.3" y="1.6" width="3.8" height="8.7" rx="1.9"/><path d="M4.4 6.5v1.5a4.5 4.5 0 0 0 9 0v-1.5 M8.9 12.5v1.9"/></svg>
           </button>
           <button type="submit" class="send" :class="{ on: text.trim() }" :disabled="!text.trim()" :aria-label="t('Send')">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.200M4 7.200l4-4 4 4"/></svg>
