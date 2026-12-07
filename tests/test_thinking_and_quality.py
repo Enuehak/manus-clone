@@ -430,6 +430,11 @@ def test_korean_preview_request_allows_the_port_before_the_verb(monkeypatch):
         assert sid in sandbox_base.PREVIEWS
 
 
+def test_preview_port_parser_ignores_a_time_limit():
+    assert loopmod._requested_preview_port("Call preview_port within 10 seconds for port 8789.") == 8789
+    assert loopmod._requested_preview_port("Call preview_port within 1200 seconds for port 8789.") == 8789
+
+
 def test_new_preview_can_reuse_a_retained_local_port(monkeypatch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

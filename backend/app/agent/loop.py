@@ -124,7 +124,9 @@ def _requested_preview_port(message: str) -> int | None:
     def ports(pattern):
         return {int(next(g for g in match.groups() if g)) for match in pattern.finditer(message)}
 
-    candidates = ports(_PREVIEW_TOOL_PORT) or ports(_PREVIEW_PORT)
+    explicit = ports(_PREVIEW_PORT)
+    near_tool = {port for port in ports(_PREVIEW_TOOL_PORT) if 1024 <= port <= 65535}
+    candidates = (near_tool & explicit or explicit) if explicit else near_tool
     if len(candidates) == 1:
         port = candidates.pop()
         if 1024 <= port <= 65535:
