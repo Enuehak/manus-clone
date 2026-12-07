@@ -18,6 +18,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
   id TEXT PRIMARY KEY, title TEXT, status TEXT, model_id TEXT, created REAL, updated REAL,
   shared INTEGER DEFAULT 0, share_token TEXT);
+CREATE TABLE IF NOT EXISTS projects(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS events(
   session_id TEXT, seq INTEGER, event_id TEXT, type TEXT, data TEXT, ts REAL,
   PRIMARY KEY(session_id, seq));
@@ -51,7 +53,33 @@ class DB:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
+        self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            for table, columns in {
+                "sessions": {
+                    "project_id": "TEXT REFERENCES projects(id) ON DELETE SET NULL",
+                    "pinned": "INTEGER NOT NULL DEFAULT 0",
+                    "favorite": "INTEGER NOT NULL DEFAULT 0",
+                    "manual_title": "INTEGER NOT NULL DEFAULT 0",
+                    "deleted": "INTEGER NOT NULL DEFAULT 0",
+                },
+                "files": {"kind": "TEXT NOT NULL DEFAULT 'artifact'", "favorite": "INTEGER NOT NULL DEFAULT 0"},
+            }.items():
+                existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+                for name, ddl in columns.items():
+                    if name not in existing:
+                        self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                        if name == "kind":
+                            self._conn.execute(
+                                "UPDATE files SET kind='screenshot' WHERE mime='image/jpeg' AND name GLOB 'shot_??????????.jpg'"
+                            )
+            self._conn.execute("COMMIT")
+        except Exception:
+            self._conn.execute("ROLLBACK")
+            raise
+        self._conn.create_function("fold", 1, lambda s: str(s or "").casefold(), deterministic=True)
         self.fts = True
         try:
             self._conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, id UNINDEXED)")
@@ -68,15 +96,16 @@ class DB:
         return await asyncio.to_thread(self.x, sql, args)
 
     # sessions --------------------------------------------------------------------------------
-    def create_session(self, title: str = "New task", model_id: Optional[str] = None, sid: Optional[str] = None) -> str:
+    def create_session(self, title: str = "New task", model_id: Optional[str] = None, sid: Optional[str] = None,
+                       project_id: Optional[str] = None) -> str:
         sid = sid or uuid.uuid4().hex[:16]
         now = time.time()
-        self.x("INSERT OR IGNORE INTO sessions(id,title,status,model_id,created,updated) VALUES(?,?,?,?,?,?)",
-               (sid, title, "pending", model_id, now, now))
+        self.x("INSERT OR IGNORE INTO sessions(id,title,status,model_id,created,updated,project_id) VALUES(?,?,?,?,?,?,?)",
+               (sid, title, "pending", model_id, now, now, project_id))
         return sid
 
     def get_session(self, sid: str) -> Optional[dict]:
-        r = self.x("SELECT * FROM sessions WHERE id=?", (sid,))
+        r = self.x("SELECT * FROM sessions WHERE id=? AND deleted=0", (sid,))
         return dict(r[0]) if r else None
 
     def update_session(self, sid: str, **kw: Any) -> None:
@@ -84,10 +113,43 @@ class DB:
             return
         kw["updated"] = time.time()
         cols = ",".join(f"{k}=?" for k in kw)
-        self.x(f"UPDATE sessions SET {cols} WHERE id=?", (*kw.values(), sid))
+        self.x(f"UPDATE sessions SET {cols} WHERE id=? AND deleted=0", (*kw.values(), sid))
 
-    def list_sessions(self, limit: int = 100) -> list[dict]:
-        return [dict(r) for r in self.x("SELECT * FROM sessions ORDER BY updated DESC LIMIT ?", (limit,))]
+    def set_automatic_title(self, sid: str, title: str) -> bool:
+        return bool(self.x("UPDATE sessions SET title=?,updated=? WHERE id=? AND deleted=0 AND manual_title=0 RETURNING id",
+                           (title, time.time(), sid)))
+
+    def list_sessions(self, limit: int = -1) -> list[dict]:
+        return [dict(r) for r in self.x("SELECT * FROM sessions WHERE deleted=0 ORDER BY pinned DESC,updated DESC LIMIT ?", (limit,))]
+
+    def search_sessions(self, query: str) -> list[dict]:
+        return [dict(r) for r in self.x("""
+            WITH matches AS (
+              SELECT e.session_id, MAX(e.seq) AS seq
+              FROM events e JOIN sessions s ON s.id=e.session_id
+              WHERE s.deleted=0 AND e.type='message'
+                AND instr(fold(json_extract(e.data,'$.content')),?)>0
+              GROUP BY e.session_id
+            )
+            SELECT s.id,s.title,s.updated,json_extract(e.data,'$.content') AS snippet
+            FROM sessions s LEFT JOIN matches m ON m.session_id=s.id
+              LEFT JOIN events e ON e.session_id=m.session_id AND e.seq=m.seq
+            WHERE s.deleted=0 AND (m.seq IS NOT NULL OR instr(fold(s.title),?)>0)
+            ORDER BY s.updated DESC LIMIT 100
+        """, (query.casefold(), query.casefold()))]
+
+    def list_projects(self) -> list[dict]:
+        return [dict(r) for r in self.x("SELECT * FROM projects ORDER BY created DESC")]
+
+    def create_project(self, name: str) -> dict:
+        return dict(self.x("INSERT INTO projects VALUES(?,?,?) RETURNING *", (uuid.uuid4().hex, name, time.time()))[0])
+
+    def rename_project(self, pid: str, name: str) -> Optional[dict]:
+        rows = self.x("UPDATE projects SET name=? WHERE id=? RETURNING *", (name, pid))
+        return dict(rows[0]) if rows else None
+
+    def delete_project(self, pid: str) -> bool:
+        return bool(self.x("DELETE FROM projects WHERE id=? RETURNING id", (pid,)))
 
     # share links -------------------------------------------------------------------------------
     def set_share_token(self, sid: str, token: str) -> None:
@@ -99,18 +161,26 @@ class DB:
     def session_by_share_token(self, token: str) -> Optional[dict]:
         if not token or len(token) > 200:
             return None
-        r = self.x("SELECT * FROM sessions WHERE share_token=? AND shared=1", (token,))
+        r = self.x("SELECT * FROM sessions WHERE share_token=? AND shared=1 AND deleted=0", (token,))
         return dict(r[0]) if r else None
 
     def delete_session(self, sid: str) -> None:
-        for t in ("events", "files"):
-            self.x(f"DELETE FROM {t} WHERE session_id=?", (sid,))
-        self.x("DELETE FROM sessions WHERE id=?", (sid,))
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute("UPDATE sessions SET deleted=1,project_id=NULL,shared=0,share_token=NULL WHERE id=?", (sid,))
+                for t in ("events", "files"):
+                    self._conn.execute(f"DELETE FROM {t} WHERE session_id=?", (sid,))
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
 
     # events ----------------------------------------------------------------------------------
     def append_event(self, sid: str, seq: int, event_id: str, etype: str, data: dict, ts: float) -> None:
-        self.x("INSERT INTO events(session_id,seq,event_id,type,data,ts) VALUES(?,?,?,?,?,?)",
-               (sid, seq, event_id, etype, json.dumps(data, ensure_ascii=False), ts))
+        self.x("""INSERT INTO events(session_id,seq,event_id,type,data,ts)
+                  SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM sessions WHERE id=? AND deleted=1)""",
+               (sid, seq, event_id, etype, json.dumps(data, ensure_ascii=False), ts, sid))
 
     def max_seq(self, sid: str) -> int:
         r = self.x("SELECT MAX(seq) m FROM events WHERE session_id=?", (sid,))
@@ -121,9 +191,11 @@ class DB:
         return [{"event": r["type"], "data": json.loads(r["data"])} for r in rows]
 
     # files -----------------------------------------------------------------------------------
-    def add_file(self, session_id: str, name: str, mime: str, path: str, size: int) -> str:
+    def add_file(self, session_id: str, name: str, mime: str, path: str, size: int, kind: str = "artifact") -> str:
         fid = uuid.uuid4().hex
-        self.x("INSERT INTO files VALUES(?,?,?,?,?,?,?)", (fid, session_id, name, mime, path, size, time.time()))
+        self.x("""INSERT INTO files(id,session_id,name,mime,path,size,created,kind)
+                  SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM sessions WHERE id=? AND deleted=1)""",
+               (fid, session_id, name, mime, path, size, time.time(), kind, session_id))
         return fid
 
     def get_file(self, fid: str) -> Optional[dict]:
@@ -132,6 +204,16 @@ class DB:
 
     def list_files(self, sid: str) -> list[dict]:
         return [dict(r) for r in self.x("SELECT id,name,mime,size,created FROM files WHERE session_id=? ORDER BY created", (sid,))]
+
+    def library_files(self) -> list[dict]:
+        return [dict(r) for r in self.x("""
+            SELECT f.id,f.session_id,f.name,f.mime,f.size,f.created,f.favorite,s.title AS session_title
+            FROM files f JOIN sessions s ON s.id=f.session_id
+            WHERE s.deleted=0 AND f.kind='artifact' ORDER BY f.created DESC
+        """)]
+
+    def favorite_file(self, fid: str, favorite: bool) -> bool:
+        return bool(self.x("UPDATE files SET favorite=? WHERE id=? AND kind='artifact' RETURNING id", (favorite, fid)))
 
     # memory ----------------------------------------------------------------------------------
     def add_memory(self, kind: str, content: str, session_id: str = "") -> str:

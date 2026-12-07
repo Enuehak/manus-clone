@@ -1,12 +1,16 @@
 """FastAPI app: WS /api/v1/ws/chat (ai-manus protocol v2 envelope) + REST."""
 from __future__ import annotations
 import asyncio, json, time, uuid
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
-from pydantic import BaseModel
+import base64
+import hashlib
+import sqlite3
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from .config import settings
 from .db import get_db
 from .events import streams, envelope, parse_event_id
 from .agent.loop import Runner, ToolCtx, runners
+from .agent.media import DECK_JS
 from .models.providers import detect, verify, BadKey
 from .models import keychat
 from . import crypto, scheduler, alexa, share as sharemod
@@ -19,6 +23,7 @@ from .workers.security import redact, verify_signature
 app = FastAPI(title="manus-clone backend")
 # Alexa custom skill (NUGU candle): no app token -- Alexa authenticates by skill id (ALEXA_SKILL_ID).
 app.include_router(alexa.router)
+_DECK_SCRIPT_HASH = base64.b64encode(hashlib.sha256(DECK_JS.encode()).digest()).decode()
 
 
 def _auth_ok(headers, cookies) -> bool:
@@ -56,13 +61,18 @@ async def _start_scheduler():
 
 
 @app.get("/api/v1/files/{fid}")
-def get_file(fid: str):
+def get_file(fid: str, preview: bool = False):
     from fastapi.responses import FileResponse
     f = get_db().get_file(fid)
     if not f:
         raise HTTPException(404, "no such file")
     # inline, not attachment: images/decks are shown in place (a `download` link still downloads)
-    return FileResponse(f["path"], media_type=f["mime"], filename=f["name"], content_disposition_type="inline")
+    headers = {"Content-Security-Policy": (
+        "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; "
+        f"img-src data:; script-src 'sha256-{_DECK_SCRIPT_HASH}'; frame-ancestors 'self'"
+    )} if preview else None
+    return FileResponse(f["path"], media_type=f["mime"], filename=f["name"],
+                        content_disposition_type="inline", headers=headers)
 
 
 class AddSchedule(BaseModel):
@@ -235,7 +245,125 @@ async def workers_callback(job_id: str, request: Request):
 
 @app.get("/api/v1/sessions")
 def sessions():
-    return get_db().list_sessions()
+    return [_task_summary(s) for s in get_db().list_sessions()]
+
+
+def _task_summary(session):
+    return {k: session[k] for k in ("id", "title", "status", "model_id", "created", "updated",
+                                     "project_id", "pinned", "favorite", "shared", "manual_title")}
+
+
+class ProjectName(BaseModel):
+    name: str = Field(max_length=120)
+
+
+class SessionCreate(BaseModel):
+    title: str = Field(default="New task", max_length=120)
+    project_id: str | None = None
+
+
+class SessionPatch(BaseModel):
+    title: str = Field(default="", max_length=120)
+    project_id: str | None = None
+    pinned: bool = False
+    favorite: bool = False
+
+
+def _clean_name(name: str) -> str:
+    clean = keychat.sanitize(name.strip())
+    if not clean:
+        raise HTTPException(422, "name is required")
+    return clean
+
+
+@app.get("/api/v1/projects")
+def projects():
+    return get_db().list_projects()
+
+
+@app.post("/api/v1/projects", status_code=201)
+def project_create(body: ProjectName):
+    return get_db().create_project(_clean_name(body.name))
+
+
+@app.patch("/api/v1/projects/{pid}")
+def project_rename(pid: str, body: ProjectName):
+    project = get_db().rename_project(pid, _clean_name(body.name))
+    if not project:
+        raise HTTPException(404, "no such project")
+    return project
+
+
+@app.delete("/api/v1/projects/{pid}", status_code=204)
+def project_delete(pid: str):
+    if not get_db().delete_project(pid):
+        raise HTTPException(404, "no such project")
+
+
+@app.post("/api/v1/sessions", status_code=201)
+def session_create(body: SessionCreate):
+    db = get_db()
+    try:
+        sid = db.create_session(title=_clean_name(body.title), project_id=body.project_id)
+    except sqlite3.IntegrityError:
+        raise HTTPException(404, "no such project")
+    return _task_summary(db.get_session(sid))
+
+
+@app.get("/api/v1/sessions/{sid}")
+def session_get(sid: str):
+    session = get_db().get_session(sid)
+    if not session:
+        raise HTTPException(404, "no such session")
+    return _task_summary(session)
+
+
+@app.patch("/api/v1/sessions/{sid}")
+async def session_patch(sid: str, body: SessionPatch):
+    db = get_db()
+    session_get(sid)
+    changes = body.model_dump(exclude_unset=True)
+    if "title" in changes:
+        changes.update(title=_clean_name(changes["title"]), manual_title=True)
+    try:
+        db.update_session(sid, **changes)
+    except sqlite3.IntegrityError:
+        raise HTTPException(404, "no such project")
+    if "title" in changes:
+        await streams.get(sid).emit("title", {"title": changes["title"], "manual": True})
+    return session_get(sid)
+
+
+@app.delete("/api/v1/sessions/{sid}", status_code=204)
+async def session_delete(sid: str):
+    session_get(sid)
+    get_db().delete_session(sid)
+    runner = runners.pop(sid, None)
+    if runner and runner.task and not runner.task.done():
+        runner.task.cancel()
+        await asyncio.gather(runner.task, return_exceptions=True)
+    streams.drop(sid)
+
+
+@app.get("/api/v1/search")
+def search_tasks(q: str = Query(default="", max_length=200)):
+    return get_db().search_sessions(q.strip()) if q.strip() else []
+
+
+@app.get("/api/v1/library")
+def library_files():
+    return get_db().library_files()
+
+
+class FileFavorite(BaseModel):
+    favorite: bool
+
+
+@app.patch("/api/v1/library/{fid}")
+def library_favorite(fid: str, body: FileFavorite):
+    if not get_db().favorite_file(fid, body.favorite):
+        raise HTTPException(404, "no such artifact")
+    return {"favorite": body.favorite}
 
 
 # ---------------------------------------------------------------- share links (read-only, no auth)
@@ -452,8 +580,13 @@ async def chat_ws(ws: WebSocket):
             t, rid = m.get("type"), m.get("id")
             if t != "leave_session" and m.get("version") != 2:
                 await ws.send_json({"type": "error", "error": "version must be 2", "code": 4000}); continue
-            sid = m.get("session_id") or get_db().create_session()
-            get_db().create_session(sid=sid)
+            db = get_db()
+            sid = m.get("session_id")
+            if t in ("join_session", "chat"):
+                sid = db.create_session(sid=sid)
+                if not db.get_session(sid):
+                    await ws.send_json({"type": "error", "error": "no such session", "code": 404})
+                    continue
             last = parse_event_id(m.get("last_event_id"))
             if t in ("join_session", "chat") and sid not in pumps:
                 pumps[sid] = asyncio.create_task(_pump(ws, sid, last))
@@ -471,6 +604,7 @@ async def chat_ws(ws: WebSocket):
                 if r and r.task:
                     r.task.cancel()
                     await streams.get(sid).emit("done", {}); await streams.get(sid).emit("status_update", {"agent_status": "completed"})
+                    db.update_session(sid, status="completed")
                 await ws.send_json({"type": "stopped", "session_id": sid})
             elif t == "leave_session":
                 p = pumps.pop(sid, None)
