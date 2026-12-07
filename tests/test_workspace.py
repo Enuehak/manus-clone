@@ -1,9 +1,12 @@
+import base64
 import sqlite3
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent.tools import save_generated, save_screenshot
+from app.config import settings
 from app.db import DB, get_db, set_db
 from app.events import streams
 from app.main import app
@@ -71,6 +74,25 @@ def test_task_menu_renames_pins_favorites_shares_and_deletes(workspace):
         ws.send_json({"type": "join_session", "version": 2, "session_id": sid})
         assert ws.receive_json()["code"] == 404
     assert client.get(task).status_code == 404
+
+
+def test_delete_task_removes_generated_files_and_screenshots(workspace, tmp_path, monkeypatch):
+    client, db = workspace
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    sid = db.create_session()
+    other = db.create_session()
+    artifact = save_generated(sid, "report.txt", b"report", "text/plain")
+    screenshot = save_screenshot(sid, base64.b64encode(b"screenshot").decode())
+    retained = save_generated(other, "report.txt", b"other report", "text/plain")
+    screenshot_id = screenshot.rsplit("/", 1)[1]
+    paths = list((tmp_path / "files" / sid).iterdir())
+    assert len(paths) == 2
+
+    assert client.delete(f"/api/v1/sessions/{sid}").status_code == 204
+    assert all(not path.exists() for path in paths)
+    assert db.get_file(artifact["file_id"]) is None
+    assert db.get_file(screenshot_id) is None
+    assert (tmp_path / "files" / other / retained["filename"]).read_bytes() == b"other report"
 
 
 def test_search_title_and_message_content(workspace):
