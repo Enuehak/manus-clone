@@ -12,6 +12,8 @@ The hidden Python grader requires Docker and a local `python:3.12-slim`
 image (`docker pull python:3.12-slim`). It runs without network access, host
 mounts, or inherited host environment variables. This isolates grading, not
 the separate LocalSandbox used by the agent during the benchmark.
+If the grader is unavailable, the item is recorded as unmeasured and retried
+when the same checkpoint is resumed.
 
 Run from the repository root, with the project's Python environment active:
 

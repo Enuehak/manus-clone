@@ -26,6 +26,10 @@ print(json.dumps([solve(*args) for args in inputs]))
 """
 
 
+class GraderUnavailable(OSError):
+    pass
+
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
 
@@ -39,27 +43,32 @@ async def grade(problem, sbx):
     inputs, expected = zip(*problem.cases)
     source = (await sbx.read("solution.py"))["content"]
     name = f"hard-grader-{uuid.uuid4().hex}"
-    proc = await asyncio.create_subprocess_exec(
-        "docker", "run", "--rm", "--pull=never", "--name", name, "-i",
-        "--network=none", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
-        "--workdir", "/tmp", "--user", "65534:65534", "--env", "HOME=/tmp",
-        "--cap-drop=ALL", "--security-opt", "no-new-privileges", "--pids-limit", "32",
-        "--memory", "128m", "--cpus", "1", "python:3.12-slim",
-        "timeout", "-k", "1", "8", "python3", "-IB", "-c", HARNESS,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "docker", "run", "--rm", "--pull=never", "--name", name, "-i",
+            "--network=none", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
+            "--workdir", "/tmp", "--user", "65534:65534", "--env", "HOME=/tmp",
+            "--cap-drop=ALL", "--security-opt", "no-new-privileges", "--pids-limit", "32",
+            "--memory", "128m", "--cpus", "1", "python:3.12-slim",
+            "timeout", "-k", "1", "8", "python3", "-IB", "-c", HARNESS,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise GraderUnavailable(f"could not launch Docker ({type(exc).__name__})") from None
     try:
         output, _ = await asyncio.wait_for(proc.communicate(json.dumps([source, inputs]).encode()), 15)
-    except (TimeoutError, asyncio.CancelledError):
+    except (TimeoutError, asyncio.CancelledError) as exc:
         if proc.returncode is None:
             proc.kill()
         await proc.wait()
         cleanup = await asyncio.create_subprocess_exec(
             "docker", "rm", "-f", name, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         await cleanup.wait()
+        if isinstance(exc, TimeoutError):
+            raise GraderUnavailable("Docker grader exceeded its host timeout") from None
         raise
     if proc.returncode == 125:
-        raise OSError("isolated grader unavailable; check Docker and python:3.12-slim")
+        raise GraderUnavailable("isolated grader unavailable; check Docker and python:3.12-slim")
     return proc.returncode == 0 and canonical(json.loads(output)) == canonical(list(expected))
 
 
@@ -81,12 +90,15 @@ async def run(args, storage):
             set_db(db)
             sid = db.create_session()
             scored, reason = False, "answer missing or incorrect"
+            unmeasured = ""
 
             class BenchSandbox(LocalSandbox):
                 async def stop(self):
-                    nonlocal scored, reason
+                    nonlocal scored, reason, unmeasured
                     try:
                         scored = await grade(problem, self)
+                    except GraderUnavailable as exc:
+                        unmeasured = str(exc)
                     except (OSError, ValueError, KeyError) as exc:
                         reason = f"grader: {type(exc).__name__}"
                     finally:
@@ -108,9 +120,12 @@ async def run(args, storage):
             finally:
                 elapsed = round(time.monotonic() - started, 3)
                 streams.drop(sid)
-            record(output, dict(task=problem.id, category=problem.category, model=model, mode=args.mode,
-                                success=scored, seconds=elapsed, calls=quota.calls - before,
-                                reason="" if scored else quota.last_error or reason), quota)
+            row = dict(task=problem.id, category=problem.category, model=model, mode=args.mode,
+                       success=scored, seconds=elapsed, calls=quota.calls - before,
+                       reason="" if scored else quota.last_error or reason)
+            if unmeasured:
+                row.update(success=None, unmeasured=unmeasured, reason=unmeasured)
+            record(output, row, quota)
 
 
 def main():
