@@ -461,7 +461,7 @@ async def tick():
                     "AND (SELECT count(*) FROM improvement_attempts WHERE started>=?) < ? "
                     "AND (SELECT count(*) FROM (SELECT status FROM improvement_attempts "
                     "WHERE status NOT IN ('protected_target','protected_path','change_limit','unsafe_content',"
-                    "'test_suppression','reproduction_timeout') "
+                    "'test_suppression','reproduction_timeout','unreproducible') "
                     "ORDER BY started DESC LIMIT ?) "
                     "WHERE status NOT IN ('healthy','patch','pr','pr_automerge_unavailable')) < ? RETURNING id",
                     (aid, now, now - INTERVAL, now - now % 86400, DAILY_LIMIT, FAILURE_LIMIT, FAILURE_LIMIT))
@@ -477,8 +477,9 @@ async def tick():
         token = github_token()
         publisher = GitHub(repo, token) if token else None
         bugs = db.x("SELECT * FROM bug_records WHERE trusted=1 AND status IN ('new','reproduced') "
+                    "AND reproduction_misses<? "
                     "AND NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE target=fingerprint AND status='patch') "
-                    "ORDER BY impact DESC,occurrences DESC,updated DESC LIMIT 1")
+                    "ORDER BY impact DESC,occurrences DESC,updated DESC LIMIT 1", (MAX_REPRODUCTION_MISSES,))
         bug = dict(bugs[0]) if bugs else None
         status, proposal = await attempt(
             aid, f"https://github.com/{repo}.git", base, Editor(get_llm()),

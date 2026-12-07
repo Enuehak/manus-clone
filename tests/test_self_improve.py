@@ -437,3 +437,37 @@ def test_reproduction_retry_cap_and_reopening_on_new_occurrence(db, monkeypatch,
     if timed_out:
         assert checks[-1] is None
         assert improve.history()["attempts"][0]["status"] == "healthy"
+
+
+@pytest.mark.parametrize("capped_status", ["unreproducible", "new"])
+def test_capped_bug_does_not_starve_other_maintenance_candidates(db, monkeypatch, capped_status):
+    monkeypatch.setenv("SELF_IMPROVE_ENABLED", "1")
+    monkeypatch.setenv("SELF_IMPROVE_REPOSITORY", "fixture/repo")
+    monkeypatch.setenv("SELF_IMPROVE_BASE", "main")
+    monkeypatch.setenv("SELF_IMPROVE_SANDBOX_IMAGE", "fixture")
+    monkeypatch.setattr(improve, "get_llm", lambda: None)
+    now = 86400 * 100
+    monkeypatch.setattr(improve.time, "time", lambda: now)
+    bugs.record("task", "step_failed", "capped", impact=True)
+    bugs.record("task", "step_failed", "eligible")
+    limit = bugs.MAX_REPRODUCTION_MISSES
+    db.x("UPDATE bug_records SET status=?, reproduction_misses=? WHERE location='capped'", (capped_status, limit))
+    for i in range(limit):
+        db.x("INSERT INTO improvement_attempts(id,started,status,target) "
+             "SELECT ?,?,'unreproducible',fingerprint FROM bug_records WHERE location='capped'",
+             (str(i), now - 86400 * (i + 1)))
+    selected = []
+
+    async def attempt(*args, bug, **kwargs):
+        selected.append(bug["location"] if bug else None)
+        return "healthy", None
+
+    monkeypatch.setattr(improve, "attempt", attempt)
+    asyncio.run(improve.tick())
+    assert selected == ["eligible"]
+    assert improve.history()["attempts"][0]["status"] == "healthy"
+
+    db.x("UPDATE bug_records SET status='resolved' WHERE location='eligible'")
+    now += 86400
+    asyncio.run(improve.tick())
+    assert selected == ["eligible", None]
