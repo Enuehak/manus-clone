@@ -498,6 +498,33 @@ def test_legacy_attachment_survives_startup_when_copy_runs_out_of_space(local, m
     assert legacy.read_bytes() == b"original attachment"
 
 
+@pytest.mark.parametrize("migration_fails", [True, False])
+def test_retained_legacy_attachment_counts_once_toward_quota(local, monkeypatch, migration_fails):
+    source = store.new_id("attachment")
+    legacy = files.filepath(source)
+    legacy.write_bytes(b"1234")
+    files.filepath(store.new_id("attachment")).write_bytes(b"unowned legacy attachment")
+    for _ in range(2):
+        sid = get_db().create_session()
+        store.put("task_inputs", sid, [["input.txt", source, "text/plain"]])
+
+    if migration_fails:
+        def disk_full(_legacy, _destination):
+            raise OSError(errno.ENOSPC, "no space left")
+
+        monkeypatch.setattr(files, "migrate_attachment", disk_full)
+
+    monkeypatch.setattr(files, "MAX_STORAGE", 5)
+    with TestClient(app) as restarted:
+        restarted.headers.update(local.headers)
+        resolved = files.retained_attachment_filepath(source)
+        assert resolved == (legacy if migration_fails else files.attachment_dir() / source)
+        assert resolved.read_bytes() == b"1234"
+        pending_upload = success(post(restarted, "file.upload", filename="new.txt"))
+        failure(restarted.put(pending_upload["upload_url"], content=b"12"), 429, "resource_exhausted")
+        assert restarted.put(pending_upload["upload_url"], content=b"1").status_code == 200
+
+
 def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch):
     stage_file = messages.stage_file
 

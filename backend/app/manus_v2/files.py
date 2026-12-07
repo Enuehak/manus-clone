@@ -57,10 +57,14 @@ def attachment_filepath(identifier):
     return private_storage_dir(attachment_dir()) / identifier
 
 
-def retained_attachment_filepath(identifier):
-    namespaced = attachment_dir() / identifier
+def retained_attachment_filepath(identifier, *, directory=None):
+    namespaced = (attachment_dir() if directory is None else directory) / identifier
     legacy = storage_dir() / identifier
     return legacy if not namespaced.exists() and legacy.is_file() else namespaced
+
+
+def retained_attachment_ids():
+    return {source for inputs in store.entries("task_inputs") for _, source, _ in inputs}
 
 
 def uploaded(fid):
@@ -90,7 +94,7 @@ def remove_orphaned_attachments():
     if not root.is_dir():
         return
     directory = attachment_dir()
-    retained = {source for inputs in store.entries("task_inputs") for _, source, _ in inputs}
+    retained = retained_attachment_ids()
     for source in retained:
         legacy = root / source
         try:
@@ -117,7 +121,10 @@ def check_storage(additional_bytes, *, purge_expired=False):
             store.take("upload", record["id"])
         else:
             active += record["bytes"]
-    for path in attachment_dir().glob("attachment_*"):
+    directory = attachment_dir()
+    paths = set(directory.glob("attachment_*"))
+    paths.update(retained_attachment_filepath(source, directory=directory) for source in retained_attachment_ids())
+    for path in paths:
         try:
             active += path.stat().st_size
         except FileNotFoundError:
