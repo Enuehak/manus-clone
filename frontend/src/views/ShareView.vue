@@ -11,6 +11,7 @@ import PlanSteps from '../components/thinking/PlanSteps.vue'
 import '../components/thinking/animations.css'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { newState, apply } from '../stores/session.js'
+import { t } from '../lib/i18n.js'
 
 const props = defineProps({ token: { type: String, required: true } })
 
@@ -192,7 +193,7 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
           <button class="ib" aria-label="Replay controls" title="Replay controls" data-test="share-more" @click="replaying = !replaying">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
           </button>
-          <a class="signin" href="#/" data-test="share-signin">Sign in</a>
+          <a class="signin" href="#/" data-test="share-signin">{{ t('Sign in') }}</a>
         </div>
       </header>
 
@@ -210,9 +211,9 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
               title="Task progress" :current="currentStep?.description || ''" />
             <div class="done" :class="{ attached: planSteps.length && !showComputer }">
               <svg class="done__mark" width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
-              <p>Agent task replay completed.</p>
-              <button class="again" data-test="replay-again" @click="play">Watch again</button>
-              <button class="try" data-test="replay-try" @click="home">Try it yourself</button>
+              <p>{{ t('Agent task replay completed.') }}</p>
+              <button class="again" data-test="replay-again" @click="play">{{ t('Watch again') }}</button>
+              <button class="try" data-test="replay-try" @click="home">{{ t('Try it yourself') }}</button>
             </div>
           </div>
           <div v-else class="rbar" data-test="replay-bar">

@@ -2,6 +2,7 @@
 import '../thinking/animations.css'
 import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
 import { mdSource } from '../../lib/markdown.js'
+import { isKo, t } from '../../lib/i18n.js'
 import WebCard from './WebCard.vue'
 import LiveControl from './LiveControl.vue'
 
@@ -67,6 +68,9 @@ const view = computed(() => (mode.value !== 'auto' ? mode.value
   : opened.value ? (openedIsImage.value ? 'image' : 'editor')
   : current.value ? toolKind(current.value) : 'editor'))
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
+const computerTitle = computed(() => t(`${props.ownerName}'s computer`))
+const usingPrefix = computed(() => t(`${props.ownerName} is using`))
+const usingTitle = computed(() => isKo ? `${usingPrefix.value} ${t(viewLabel.value)}를 사용 중입니다` : null)
 const d = computed(() => current.value?.data || {})
 // The preview tab loads the last port the agent exposed (`preview` event) or the selected preview tool's url.
 const previewUrl = computed(() => {
@@ -120,6 +124,7 @@ const stepIndex = computed(() => {
   const i = stepsArr.value.findIndex(s => s.status === 'running')
   return i >= 0 ? i + 1 : Math.min(stepDone.value || 1, stepsArr.value.length || 1)
 })
+const stepLabel = (n, total) => t('Step {n}/{m}').replace('{n}', String(n)).replace('{m}', String(total))
 const stepCur = computed(() => stepsArr.value.find(s => s.status === 'running') || [...stepsArr.value].reverse().find(s => s.status === 'completed') || null)
 const shelf = ref(false)
 
@@ -158,18 +163,18 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
   <aside class="pc" data-test="pc">
     <header class="pc__head">
       <div ref="menuRef" class="pc__pillwrap">
-        <button class="pc__pill" :aria-expanded="menu" :title="ownerName + '\'s computer'" @click="menu = !menu">
+        <button class="pc__pill" :aria-expanded="menu" :title="computerTitle" @click="menu = !menu">
           <span class="pc__pico" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           </span>
-          <span class="pc__plabel">{{ ownerName }}'s computer</span>
+          <span class="pc__plabel">{{ computerTitle }}</span>
           <span class="pc__x" role="button" tabindex="0" aria-label="Close" @click.stop="emit('close')" @keydown.enter.stop="emit('close')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </span>
         </button>
         <div v-if="menu" class="pc__menu" role="menu">
           <button v-for="m in [['auto', 'Auto (follow the tool)'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['browser', 'Browser'], ['web', 'Web results'], ['preview', 'Preview'], ['image', 'Image'], ['deck', 'Deck']]" :key="m[0]"
-            class="pc__mitem" :class="{ on: mode === m[0] }" role="menuitemradio" :aria-checked="mode === m[0]" @click="pick(m[0])">{{ m[1] }}</button>
+            class="pc__mitem" :class="{ on: mode === m[0] }" role="menuitemradio" :aria-checked="mode === m[0]" @click="pick(m[0])">{{ t(m[1]) }}</button>
         </div>
       </div>
       <span class="pc__spacer" />
@@ -179,9 +184,9 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
     </header>
 
-    <div class="pc__status" data-test="pc-status">
-      <span class="pc__using">{{ ownerName }} is using</span>
-      <span class="pc__tool" data-test="pc-tool">{{ viewLabel }}</span>
+    <div class="pc__status" :title="usingTitle || undefined" data-test="pc-status">
+      <span class="pc__using">{{ usingPrefix }}</span>
+      <span class="pc__tool" data-test="pc-tool"><template v-if="isKo"><b>{{ t(viewLabel) }}</b>를 사용 중입니다</template><template v-else>{{ viewLabel }}</template></span>
       <span class="pc__sep" aria-hidden="true" />
       <span class="pc__act" data-test="pc-action">{{ current ? verb : 'Waiting for the first tool' }}</span>
       <code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
@@ -237,8 +242,8 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <Transition name="shelf">
         <div v-if="shelf" class="pc__shelf" data-test="pc-shelf">
           <div class="pc__shead">
-            <span class="pc__stitle">Task progress</span>
-            <span class="pc__scount">Step {{ stepIndex }}/{{ stepsArr.length }}</span>
+            <span class="pc__stitle">{{ t('Task progress') }}</span>
+            <span class="pc__scount">{{ stepLabel(stepIndex, stepsArr.length) }}</span>
           </div>
           <ol class="pc__slist">
             <li v-for="s in stepsArr" :key="s.id" class="pc__srow" :class="'is-' + s.status">
@@ -258,9 +263,9 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
             <svg v-if="stepCur && stepCur.status === 'completed'" class="pc__ok" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
             <svg v-else class="th-spin" width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--th-accent)" stroke-width="2" stroke-linecap="round"/></svg>
           </span>
-          <span class="pc__sblabel" data-test="stepbar-label">{{ stepCur ? stepCur.description : 'Task progress' }}</span>
+          <span class="pc__sblabel" data-test="stepbar-label">{{ stepCur ? stepCur.description : t('Task progress') }}</span>
         </span>
-        <span class="pc__sbcount" data-test="stepbar-count">Step {{ stepIndex }}/{{ stepsArr.length }}
+        <span class="pc__sbcount" data-test="stepbar-count">{{ stepLabel(stepIndex, stepsArr.length) }}
           <svg class="pc__chev" :class="{ open: shelf }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
         </span>
       </button>
@@ -268,7 +273,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 
     <button v-else class="pc__stepbar" disabled data-test="stepbar">
       <span class="pc__sbrow"><span class="pc__sblabel">No plan yet</span></span>
-      <span class="pc__sbcount">Step 0/0</span>
+      <span class="pc__sbcount">{{ stepLabel(0, 0) }}</span>
     </button>
   </aside>
 </template>

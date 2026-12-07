@@ -5,6 +5,7 @@ import WebCard from './WebCard.vue'
 import SubagentGroup from './SubagentGroup.vue'
 import { toolChip } from '../../lib/toolLabel.js'
 import { md } from '../../lib/markdown.js'
+import { isKo, t } from '../../lib/i18n.js'
 import '../thinking/animations.css'
 
 // events: [{event,type,data,ts}] from store.current.events (backend field names, see stores/session.js)
@@ -78,6 +79,11 @@ const dateTs = computed(() => view.value.dateTs)
 const fmtDate = ts => {
   if (!ts) return ''
   const d = new Date(ts)
+  if (isKo) {
+    const day = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric' }).format(d)
+    const time = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' }).format(d)
+    return `${day} ${time}`
+  }
   const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return `${day} ${time}`
@@ -270,12 +276,12 @@ defineExpose({ scroller })
                   </span>
                   <span class="fchip__txt">
                     <span class="fchip__name">{{ f.title || f.filename }}</span>
-                    <span class="fchip__meta">{{ kindOf(f) }} · {{ fmtSize(f.bytes) }}</span>
+                    <span class="fchip__meta">{{ t(kindOf(f)) }} · {{ fmtSize(f.bytes) }}</span>
                   </span>
                 </button>
                 <button class="fall" data-test="view-all-files" @click="emit('open-files', b.attachments)">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.1 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.589 3.588A2.4 2.4 0 0 1 20 8v3.25"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m21 22-2.88-2.88"/><circle cx="16" cy="17" r="3"/></svg>
-                  <span>View all files in this task</span>
+                  <span>{{ t('View all files in this task') }}</span>
                 </button>
               </div>
             </div>
@@ -283,7 +289,7 @@ defineExpose({ scroller })
             <div v-if="b.done" class="notice notice--done" data-test="task-done">
               <span class="notice__main">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                <span>Task completed</span>
+                <span>{{ t('Task completed') }}</span>
               </span>
               <span class="mfdiv" />
               <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
@@ -298,7 +304,7 @@ defineExpose({ scroller })
             </div>
           </div>
 
-          <div v-else-if="b.kind === 'done'" class="notice notice--done"><span class="notice__main"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg><span>Task completed</span></span></div>
+          <div v-else-if="b.kind === 'done'" class="notice notice--done"><span class="notice__main"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg><span>{{ t('Task completed') }}</span></span></div>
           <div v-else-if="b.kind === 'error'" class="notice notice--err">{{ b.text }}</div>
         </template>
       </div>
