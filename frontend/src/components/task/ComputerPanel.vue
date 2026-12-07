@@ -128,7 +128,6 @@ const onTrack = e => {
   const p = Math.max(0, Math.min(1, (e.clientX - el.left) / el.width))
   if (p > 0.985) jumpToLive(); else seek(Math.round(p * (total.value - 1)))
 }
-const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
 // take control of the live machine (kubernetes noVNC, or the screenshot+input fallback)
 const live = ref(false)
 watch(() => view.value, v => { if (v !== 'browser') live.value = false })
@@ -155,7 +154,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <span class="pc__spacer" />
       <button class="pc__ib" aria-label="Maximize" title="Maximize" @click="emit('maximize')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
-      <button class="pc__ib" aria-label="Copy link" title="Copy task link" @click="copyLink">
+      <button class="pc__ib" aria-label="Hide panel" title="Hide panel" data-test="pc-hide" @click="emit('close')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
     </header>
 
