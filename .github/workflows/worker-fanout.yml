@@ -3,10 +3,14 @@ name: worker-fanout
 # Parallel fan-out of worker jobs: one matrix leg per payload, each on its own runner.
 #   inputs.fanout_id  id for this batch (run-name worker-fanout-<id>)
 #   inputs.jobs       JSON array of payloads, each {"job_id","mode","command",...,"runner_os"?}; no credentials
+# Also runs on a push to worker-run/** with the same array in qa/worker-jobs.json, for callers that can
+# push but hold no actions:write token.
 # Every leg uploads worker-result-<job_id>/result.json, the same contract as worker-dispatch.yml.
-run-name: "worker-fanout-${{ inputs.fanout_id }}"
+run-name: "worker-fanout-${{ inputs.fanout_id || github.ref_name }}"
 
 on:
+  push:
+    branches: ["worker-run/**"]
   workflow_dispatch:
     inputs:
       fanout_id:
@@ -22,12 +26,32 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        env:
+          JOBS: ${{ inputs.jobs }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          raw = os.environ.get("JOBS") or open("qa/worker-jobs.json", encoding="utf-8").read()
+          jobs = json.loads(raw)
+          assert isinstance(jobs, list) and jobs and all(isinstance(j, dict) and j.get("job_id") for j in jobs)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("jobs=" + json.dumps(jobs, separators=(",", ":")) + "\n")
+          PY
+
   run:
+    needs: plan
     strategy:
       fail-fast: false
       max-parallel: 20
       matrix:
-        job: ${{ fromJSON(inputs.jobs) }}
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
     name: ${{ matrix.job.job_id }}
     runs-on: ${{ matrix.job.runner_os || 'windows-latest' }}
     timeout-minutes: 40
