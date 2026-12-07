@@ -7,8 +7,8 @@
 #   export OC_TOKEN="$(cat ~/.oc_token)"        # service account salt-ci, valid until 2027-11-28
 #   ./deploy/openshift/from-jump-host.sh        # or: ./deploy/openshift/from-jump-host.sh https://github.com/Enuehak/manus-clone feat/thinking-live-1208
 #
-# It clones the branch, builds the frontend when node is present (otherwise uses the committed dist),
-# uploads binary builds for mc-backend and mc-frontend, and rolls them out one at a time.
+# It clones the branch, builds the frontend itself (node) or uses a prebuilt dist you point at
+# (DIST_DIR), uploads binary builds for mc-backend and mc-frontend, and rolls them out one at a time.
 set -euo pipefail
 REPO="${1:-https://github.com/Enuehak/manus-clone}"
 REF="${2:-feat/thinking-live-1208}"
@@ -24,9 +24,13 @@ oc project enuehak-dev >/dev/null
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 git clone --depth 1 --branch "$REF" "$REPO" "$WORK/mc"
 cd "$WORK/mc"
-if command -v node >/dev/null; then
+if [[ -n "${DIST_DIR:-}" ]]; then
+  rm -rf frontend/dist && cp -r "$DIST_DIR" frontend/dist   # a dist/ built elsewhere (scp'd from the workspace)
+elif command -v node >/dev/null; then
   (cd frontend && npx vite build)
 else
-  echo "node not found: using the dist/ committed in the branch"
+  echo "node is not installed and DIST_DIR was not given: frontend/dist cannot be produced here." >&2
+  echo "Either install node, or scp the workspace's frontend/dist to this host and pass DIST_DIR=<path>." >&2
+  exit 1
 fi
 SKIP_FRONTEND_BUILD=1 ./deploy/openshift/redeploy.sh
