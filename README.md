@@ -55,6 +55,11 @@ WORKER_POOL='[{"id":"vps1","url":"https://worker.example","token":"...","max_con
 | `ALEXA_SKILL_ID` | (빈 값) | 허용할 스킬 ID. 비우면 아무 스킬이나 호출 가능(로컬 개발용) |
 | `ALEXA_ANSWER_TIMEOUT` | `6` | 빠른 답에 쓸 초. `0`이면 빠른 답을 건너뜀 |
 | `ALEXA_BACKGROUND_RUN` | `auto` | `auto`: 빠른 답이 없을 때만 백그라운드 작업 · `always`: 항상 · `off`: 안 함 |
+| `ALEXA_AUDIO` | `auto` | 답을 MP3 `<audio>`로 응답. `auto`: 한국어 문장만 · `always` · `off`(PlainText) |
+| `ALEXA_TTS_TIMEOUT` | `2.5` | 음성 합성에 쓸 최대 초. 넘기거나 실패하면 PlainText로 응답 |
+| `TTS_ENGINE` | `auto` | `auto`(edge-tts → gTTS) · `edge` · `gtts`(ffmpeg 필요) · `off` |
+| `TTS_VOICE_KO` | `ko-KR-SunHiNeural` | edge-tts 한국어 음성 |
+| `PUBLIC_BASE_URL` | (빈 값) | Alexa가 MP3를 받아 갈 HTTPS 주소. 비우면 `X-Forwarded-Proto/Host`를 사용, HTTPS가 아니면 PlainText |
 
 ## 한계 (솔직하게)
 - 기본 1.7B CPU 모델은 데모용입니다. 복잡한 다단계 작업은 API 키를 추가해야 제대로 됩니다.
