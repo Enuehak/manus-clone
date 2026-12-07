@@ -1,19 +1,31 @@
 name: images
-on: {push: {branches: [main]}, workflow_dispatch: {}}
+# push to main / manual run: build and push to GHCR. Pull requests: build only (no push, no registry
+# login), so an image change is proven to build before it is merged.
+on:
+  push: {branches: [main]}
+  pull_request:
+    paths: ["backend/**", "sandbox/**", ".github/workflows/images.yml"]
+  workflow_dispatch: {}
 permissions: {contents: read, packages: write}
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy: {matrix: {image: [backend, sandbox]}}
+    strategy:
+      fail-fast: false   # one image failing must not cancel the other
+      matrix: {image: [backend, sandbox]}
     steps:
       - uses: actions/checkout@v4
       - id: o
         run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
         with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.image }}/Dockerfile
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ghcr.io/${{ steps.o.outputs.owner }}/manus-clone-${{ matrix.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
