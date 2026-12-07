@@ -200,7 +200,11 @@ def _observed_command_failure(request: str, tool: str, args: dict, content: dict
     if re.search(r"\b(?:fix|repair|resolve|correct|pass|until)\b", request, re.I):
         return ""
     command = args.get("command")
-    if not command or not re.search(r"\b(?:run|execute)\s+`?" + re.escape(command) + r"`?(?=\s|[.,;]|$)", request, re.I):
+    requested = re.search(
+        r"\b(?:run|execute)\s+(?:`([^`\n]+)`|([^`\n]+?)\s+and\s+(?:report|show|tell me|capture)\b)",
+        request, re.I,
+    )
+    if not command or not requested or command != (requested[1] or requested[2]).strip():
         return ""
     console = content.get("console") or []
     if len(console) != 1:
