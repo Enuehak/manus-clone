@@ -201,6 +201,30 @@ def test_deep_call_budget_stops_without_claiming_completion(monkeypatch):
     assert get_db().get_session(sid)["status"] == "error"
 
 
+def test_deep_extraction_budget_exhaustion_is_not_reported_as_schema_mismatch(monkeypatch):
+    from app.manus_v2.structured import extract
+    from app.model_budget import active_budget
+
+    sid = get_db().create_session()
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: ScriptLLM())
+    runner = Runner(sid, model="mock", thinking_mode="deep")
+    emitted = []
+
+    async def emit(event, data):
+        emitted.append((event, data))
+
+    async def extract_at_limit(llm, summary):
+        active_budget.get().requests_left = 0
+        client = LLM("ollama_chat/lfm3:1.7b")
+        return await extract(client, summary, {"type": "object", "properties": {"count": {"type": "integer"}}})
+
+    monkeypatch.setattr(runner.s, "emit", emit)
+    asyncio.run(runner.run("Return the count", extract=extract_at_limit))
+    assert ("error", {"error": "deep reasoning budget exhausted"}) in emitted
+    assert not any(event == "done" for event, _ in emitted)
+    assert get_db().get_session(sid)["status"] == "error"
+
+
 def test_deep_time_budget_cancels_and_stops_without_claiming_completion(monkeypatch):
     cancelled = []
 
