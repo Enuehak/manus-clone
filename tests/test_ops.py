@@ -110,7 +110,8 @@ def test_backup_reclaims_old_snapshots_but_preserves_latest(tmp_path, monkeypatc
     directory = tmp_path / "backup"
     monkeypatch.setattr(settings, "ops_backup_keep", keep)
     monkeypatch.setattr(settings, "ops_min_free_bytes", 0)
-    with closing(db.DB(path)._conn):
+    with closing(db.DB(path)._conn) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         first = sqlite.create_backup(path, directory, 1000)
         newest = sqlite.create_backup(path, directory, 1001)
         budget = first.stat().st_size if keep == 2 else 0
@@ -125,6 +126,28 @@ def test_backup_reclaims_old_snapshots_but_preserves_latest(tmp_path, monkeypatc
             with pytest.raises(OSError, match="insufficient free space"):
                 sqlite.create_backup(path, directory, 1002)
             assert sqlite.snapshots(directory) == [newest]
+
+
+def test_backup_budgets_for_uncheckpointed_wal_before_evicting(tmp_path, monkeypatch):
+    db_file = tmp_path / "app.db"
+    directory = tmp_path / "backup"
+    monkeypatch.setattr(settings, "ops_backup_keep", 2)
+    monkeypatch.setattr(settings, "ops_min_free_bytes", 4096)
+    state = db.DB(str(db_file))
+    with closing(state._conn):
+        first = sqlite.create_backup(str(db_file), directory, 1000)
+        newest = sqlite.create_backup(str(db_file), directory, 1001)
+        state.x("INSERT INTO memories (id,content) VALUES (?,?)", ("wal", "x" * 250_000))
+        db_size = db_file.stat().st_size
+        wal_size = (tmp_path / "app.db-wal").stat().st_size
+        first_size = first.stat().st_size
+        assert wal_size > first_size
+        before_eviction = db_size + settings.ops_min_free_bytes - 1
+        monkeypatch.setattr(sqlite.shutil, "disk_usage", lambda _: SimpleNamespace(
+            free=before_eviction if first.exists() else before_eviction + first_size))
+        with pytest.raises(OSError, match="insufficient free space"):
+            sqlite.create_backup(str(db_file), directory, 1002)
+        assert sqlite.snapshots(directory) == [newest, first]
 
 
 @pytest.mark.parametrize("failure", [None, "db", "disk", "model"])
