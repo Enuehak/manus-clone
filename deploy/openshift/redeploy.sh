@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Rebuild and roll out the live mc-* deployment from this checkout. Usage: oc login ... && deploy/openshift/redeploy.sh
+#   SKIP_FRONTEND_BUILD=1  use the dist/ already in the tree (a jump host without node)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-(cd "$ROOT/frontend" && npx vite build)
+if [[ "${SKIP_FRONTEND_BUILD:-0}" == "1" ]]; then
+  [[ -f "$ROOT/frontend/dist/index.html" ]] || { echo "frontend/dist is missing; build it or drop SKIP_FRONTEND_BUILD" >&2; exit 1; }
+  echo "frontend: using the existing dist/"
+else
+  (cd "$ROOT/frontend" && npx vite build)
+fi
 mkdir -p "$TMP/fe" "$TMP/be/backend"
 cp -r "$ROOT/deploy/openshift/frontend-image/." "$ROOT/frontend/dist" "$TMP/fe/"
 cp "$ROOT/backend/Dockerfile" "$TMP/be/Dockerfile"
