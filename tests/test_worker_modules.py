@@ -273,6 +273,18 @@ def test_shell_tasks(llm, tmp_path):
     assert boom["status"] == "failed" and ("FileNotFoundError" in boom["error"] or "NotADirectoryError" in boom["error"])
 
 
+def test_shell_task_powershell_exit_status(llm):
+    import shutil
+    if not shutil.which("pwsh"):
+        pytest.skip("pwsh not installed")
+    gone = ar.run_shell_task("Get-Item ./no-such-file-xyz", shell="pwsh")       # cmdlet error: only `$?` is set
+    assert gone["status"] == "failed" and gone["exit_code"] == 1
+    native = ar.run_shell_task('python -c "import sys; sys.exit(3)"', shell="pwsh")
+    assert native["status"] == "failed" and native["exit_code"] == 3
+    ok = ar.run_shell_task("echo a; echo b", shell="pwsh")
+    assert ok["status"] == "completed" and ok["result"].split() == ["a", "b"]
+
+
 def test_shell_task_shell_selection(llm, tmp_path, monkeypatch):
     import shutil
     monkeypatch.setattr(ar.os, "name", "posix")
@@ -287,7 +299,7 @@ def test_shell_task_shell_selection(llm, tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda n: "C:/pwsh.exe" if n == "pwsh" else None)
     argv = ar._shell_argv("echo a; python -V")
     assert argv[0] == "C:/pwsh.exe" and argv[-2] == "-Command"
-    assert argv[-1].startswith("echo a; python -V") and "exit $LASTEXITCODE" in argv[-1]
+    assert argv[-1].startswith("echo a; python -V") and "exit $LASTEXITCODE" in argv[-1] and "-not $?" in argv[-1]
     monkeypatch.setattr(shutil, "which", lambda n: "C:/powershell.exe" if n == "powershell" else None)
     assert ar._shell_argv("echo a")[0] == "C:/powershell.exe"
     monkeypatch.setattr(shutil, "which", lambda n: None)

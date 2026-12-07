@@ -114,7 +114,8 @@ def _shell_argv(command: str, shell: str = "") -> list[str] | None:
         exe = shutil.which("pwsh") or (shutil.which("powershell") if os.name == "nt" else None)
         if exe:
             # native exit codes are not propagated by -Command on their own
-            script = command + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE }"
+            # exit status of the last command: a failed cmdlet sets only `$?`, a native command also $LASTEXITCODE
+            script = command + "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }"
             return [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]
     elif want == "bash":
         exe = shutil.which("bash")
@@ -156,15 +157,20 @@ def run_shell_task(command: str, *, timeout_seconds: int = 900, cwd: str = "", s
             shutil.rmtree(workdir, ignore_errors=True)
 
 
+def run_shell_payload(payload: dict) -> dict:
+    """Shell job from a worker payload: `command`, `timeout_seconds`, `shell`, and `workdir: "repo"` (run in the checkout)."""
+    cwd = (os.environ.get("MC_WORKER_REPO") or os.environ.get("GITHUB_WORKSPACE") or os.getcwd()) \
+        if str(payload.get("workdir") or "") == "repo" else ""
+    return run_shell_task(str(payload.get("command") or payload.get("task") or ""),
+                          timeout_seconds=int(payload.get("timeout_seconds") or 900),
+                          cwd=cwd, shell=str(payload.get("shell") or ""))
+
+
 async def run_payload(payload: dict) -> dict[str, Any]:
     mode = str(payload.get("mode") or "agent").lower()
     timeout = int(payload.get("timeout_seconds") or 900)
     if mode == "shell":
-        # workdir="repo": run inside the checkout the worker was started from (CI jobs such as pytest)
-        cwd = (os.environ.get("MC_WORKER_REPO") or os.environ.get("GITHUB_WORKSPACE") or os.getcwd()) \
-            if str(payload.get("workdir") or "") == "repo" else ""
-        return run_shell_task(str(payload.get("command") or payload.get("task") or ""), timeout_seconds=timeout,
-                              cwd=cwd, shell=str(payload.get("shell") or ""))
+        return run_shell_payload(payload)
     if mode != "agent":
         return {"status": "failed", "error": f"unknown mode {mode!r}"}
     model = str(payload.get("model") or "") or None
