@@ -2,7 +2,7 @@
 that becomes the `tool` event's `content` (status=called). `ctx` (optional) gives tools the session id and emit()
 for side-channel events (browser_frame, preview). spawn_subagents is handled in loop.py (needs the LLM)."""
 from __future__ import annotations
-import base64, json, os, time, uuid
+import base64, json, os, subprocess, sys, time, uuid
 from contextlib import nullcontext
 from ..config import settings
 from . import media, web
@@ -97,7 +97,12 @@ async def code_exec(sbx, args: dict) -> dict:
     path = f".mc/code_{uuid.uuid4().hex[:8]}.{ext}"
     await sbx.write(path, str(args.get("code", "")))
     t0 = time.time()
-    r = await sbx.shell(f"timeout -k 2 {t} {interp} {path}", timeout=t + 10)
+    if os.name == "nt":
+        command = subprocess.list2cmdline([sys.executable if interp == "python3" else interp,
+                                           os.path.normpath(path)])
+    else:
+        command = f"{interp} {path}"
+    r = await sbx.shell(command, timeout=t + 2)
     timed_out = r["exit_code"] in (124, 137, -1)
     return {"language": "python" if interp == "python3" else "node", "exit_code": r["exit_code"], "timed_out": timed_out,
             "duration_ms": int((time.time() - t0) * 1000),
@@ -107,7 +112,8 @@ async def code_exec(sbx, args: dict) -> dict:
 async def _ensure_browserd(sbx) -> None:
     if getattr(sbx, "_browserd_ok", False):
         return
-    await sbx.write(".mc/browserd.py", open(_BROWSERD).read())
+    with open(_BROWSERD, encoding="utf-8") as f:
+        await sbx.write(".mc/browserd.py", f.read())
     sbx._browserd_ok = True
 
 

@@ -174,7 +174,9 @@ def test_crypto_generates_one_key_file_and_reuses_it(monkeypatch, tmp_path):
     monkeypatch.setattr(crypto.settings, "data_dir", str(tmp_path))
     a = crypto.enc("x")
     p = tmp_path / ".fernet.key"
-    assert p.exists() and oct(p.stat().st_mode)[-3:] == "600"
+    assert p.exists()
+    if os.name != "nt":
+        assert oct(p.stat().st_mode)[-3:] == "600"
     first = p.read_bytes()
     b = crypto.enc("y")
     assert p.read_bytes() == first                  # not regenerated on the second call

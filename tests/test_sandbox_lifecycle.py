@@ -1,6 +1,6 @@
 """Sandbox lifecycle and browser concurrency.
 
-1. `LocalSandbox.stop()` removes its temp workdir (`/tmp/mc-*`) and kills the browserd daemon plus
+1. `LocalSandbox.stop()` removes its temp workdir (`mc-*`) and kills the browserd daemon plus
    Chromium under it, so a test run leaves no directories and no orphan processes behind.
 2. `browser_*` tools are serialised per sandbox: parallel sub-agent workers share one daemon and one
    page, so two navigations at once would interleave clicks and screenshots.
@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 import pytest
@@ -93,7 +94,7 @@ def wait_dead(pids, seconds=5.0):
 def test_stop_removes_workdir_and_previews(new_sbx):
     sbx = new_sbx()
     wd = sbx.workdir
-    assert wd.startswith("/tmp/mc-") and os.path.isdir(wd)
+    assert os.path.basename(wd).startswith("mc-") and os.path.isdir(wd)
     run(sbx.write("keep.txt", "x"))
     run(sbx.expose(8000))
     assert PREVIEWS[sbx.sid][8000] == "http://127.0.0.1:8000"
@@ -113,6 +114,18 @@ def test_stop_kills_daemon_and_its_child(new_sbx):
     run(sbx.stop())
 
     assert wait_dead(pids) == [], "browserd / Chromium survived stop()"
+
+
+def test_procs_under_posix_uses_cwd_and_command_line(monkeypatch, tmp_path):
+    target_pid, child_pid = 12345, 12346
+
+    def fake_run(command, **kwargs):
+        if command[0] == "lsof":
+            return SimpleNamespace(stdout=f"p{target_pid}\nfcwd\nn{tmp_path}\n")
+        return SimpleNamespace(stdout=f"{child_pid} python {tmp_path}/.mc/child.py\n")
+
+    monkeypatch.setattr(base.subprocess, "run", fake_run)
+    assert base._procs_under_posix(str(tmp_path), os.getpid()) == [target_pid, child_pid]
 
 
 def test_stop_does_not_touch_processes_outside_the_sandbox(new_sbx, tmp_path):

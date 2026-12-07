@@ -68,7 +68,8 @@ def serve():
         state["n"] += 1
         path = os.path.join(shots, f"{state['n'] % 20}.jpg")  # ring of 20 files
         page.screenshot(path=path, type="jpeg", quality=60)
-        out.update(url=page.url, title=page.title(), screenshot_path=os.path.relpath(path, os.getcwd()))
+        out.update(url=page.url, title=page.title(),
+                   screenshot_path=os.path.relpath(path, os.getcwd()).replace(os.sep, "/"))
         return out
 
     class H(BaseHTTPRequestHandler):

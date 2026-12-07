@@ -152,18 +152,29 @@ def test_code_exec_timeout_clamped_and_validated():
         async def shell(self, cmd, timeout=60):
             seen["cmd"], seen["t"] = cmd, timeout; return {"exit_code": 0, "output": ""}
     run(run_tool(Fake(), "code_exec", {"code": "1", "timeout": 99999}))
-    assert "timeout -k 2 120 " in seen["cmd"] and seen["t"] == 130
+    assert ".mc/code_" in seen["cmd"] and "timeout " not in seen["cmd"] and seen["t"] == 122
     run(run_tool(Fake(), "code_exec", {"code": "1", "timeout": -5}))
-    assert "timeout -k 2 1 " in seen["cmd"]
+    assert ".mc/code_" in seen["cmd"] and "timeout " not in seen["cmd"] and seen["t"] == 3
     with pytest.raises(ValueError):
         run(run_tool(Fake(), "code_exec", {"code": "1", "timeout": "abc"}))
 
 
 # ================================================================ shell / file safety
 def test_shell_timeout_kills_process_group(sbx):
+    run(sbx.write(".mc/timeout_parent.py",
+                  "import subprocess, sys, time\n"
+                  "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                  "open('.mc/timeout-child.pid', 'w').write(str(child.pid))\n"
+                  "time.sleep(30)\n"))
     t0 = time.time()
-    r = run(sbx.shell("sleep 30 & sleep 30; echo never", timeout=1))
+    r = run(sbx.shell(f'"{sys.executable}" .mc/timeout_parent.py', timeout=1))
     assert r["exit_code"] == -1 and time.time() - t0 < 5
+    with open(os.path.join(sbx.workdir, ".mc", "timeout-child.pid"), encoding="ascii") as f:
+        child_pid = int(f.read())
+    deadline = time.time() + 5
+    while base._alive(child_pid) and time.time() < deadline:
+        time.sleep(0.05)
+    assert not base._alive(child_pid), "timed-out child process survived"
 
 
 @pytest.mark.parametrize("path", ["../escape.txt", "/etc/passwd", "a/../../escape.txt", "/tmp/x"])
@@ -728,7 +739,10 @@ def test_plan_text_drops_results_the_planner_made_up():
 def test_all_side_channel_events_are_registered():
     from app.events import EVENT_TYPES
     import re as _re
-    src = open(tools.__file__).read() + open(loopmod.__file__).read()
+    with open(tools.__file__, encoding="utf-8") as f:
+        src = f.read()
+    with open(loopmod.__file__, encoding="utf-8") as f:
+        src += f.read()
     emitted = set(_re.findall(r'emit\("([a-z_]+)"', src))
     assert emitted and emitted <= EVENT_TYPES, emitted - EVENT_TYPES
 
@@ -753,6 +767,7 @@ def test_k8s_shell_exit_code_and_quoting():
     assert run(k.shell("x"))["exit_code"] == -1  # exec stream died without the marker
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="K8s exec payloads require Linux GNU timeout and base64 tools")
 def test_k8s_write_read_b64_are_injection_safe(tmp_path):
     """Run the exact command strings K8sSandbox would exec, in a local bash, with hostile paths/content."""
     import subprocess
