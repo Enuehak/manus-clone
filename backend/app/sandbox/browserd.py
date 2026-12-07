@@ -56,6 +56,13 @@ def serve():
     page = context.new_page()
     state = {"n": 0, "challenge": None, "index": []}
 
+    def restore_page():
+        nonlocal page
+        if page.is_closed():
+            live = [p for p in context.pages if not p.is_closed()]
+            page = live[-1] if live else context.new_page()
+            state["index"] = []
+
     def target(a):
         if a.get("index") is not None:
             return state["index"][int(a["index"]) - 1] if 1 <= int(a["index"]) <= len(state["index"]) else None
@@ -76,6 +83,7 @@ def serve():
         out = {}
         if kind == "close":
             return {"closed": True}
+        restore_page()
         if kind == "challenge_status":
             state["challenge"] = verification_pending(page)
             return {"requires_user": state["challenge"]}
@@ -142,11 +150,13 @@ def serve():
                     break
         elif kind != "screenshot":
             raise ValueError(f"unknown action {kind}")
-        new_pages = [p for p in context.pages if p not in tabs]
+        new_pages = [p for p in context.pages if p not in tabs and not p.is_closed()]
         if new_pages:
             page = new_pages[-1]
             page.wait_for_load_state("domcontentloaded")
             out["popup"] = True
+            state["index"] = []
+        restore_page()
         if kind not in ("inspect", "screenshot", "wait", "extract", "scroll"):
             state["index"] = []
         state["challenge"] = state["challenge"] or verification_pending(page)

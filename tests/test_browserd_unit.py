@@ -26,6 +26,7 @@ class FakePage:
         self.calls = []
         self.timeout = None
         self.captcha = False
+        self.closed = False
         self.code_field = False
         self.code_typed = False
         self.elements = []
@@ -44,7 +45,7 @@ class FakePage:
         return self.captcha
 
     def is_closed(self):
-        return False
+        return self.closed
 
     def locator(self, selector):
         def wait_for(state, **_):
@@ -210,6 +211,23 @@ def test_browser_controls(daemon):
     popup = FakePage()
     popup.url = "https://example.invalid/popup"
     browser_controls(daemon.bd._post, daemon.page, popup)
+
+
+def test_returns_to_open_tab_after_popup_closes(daemon):
+    page = daemon.page
+    popup = FakePage()
+    popup.url = "https://example.invalid/popup"
+    popup.context = page.context
+    page.elements = [SimpleNamespace(is_visible=lambda: True, evaluate=lambda _: "Open",
+                                     click=lambda: page.context.pages.append(popup))]
+    post = daemon.bd._post
+    post({"action": "inspect"})
+    assert post({"action": "click", "index": 1})["url"] == popup.url
+    popup.elements = [SimpleNamespace(is_visible=lambda: True, evaluate=lambda _: "Popup control")]
+    assert post({"action": "inspect"})["elements"]
+    popup.closed = True
+    assert "error" in post({"action": "wait", "index": 1})
+    assert post({"action": "extract"})["url"] == page.url
 
 
 def test_code_field_requires_manual_submission(daemon):
