@@ -506,13 +506,22 @@ class Runner:
                             if korean else "Preview links work only while the sandbox is running and close when the task ends.")
                 summary += f"\n\n{lifetime}\n\n" + "\n".join(
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
+            try:
+                done = {"structured_output": await self.budget.run(extract, self.llm, summary)} if extract else {}
+            except BudgetExceeded as e:
+                if self._deep_budget is not None:
+                    raise ModelBudgetExceeded from e
+                await s.emit("error", {"error": f"Structured output extraction stopped: {e}"})
+                await s.emit("status_update", {"agent_status": "error"})
+                db.update_session(self.sid, status="error")
+                return
             await s.emit("message", {"role": "assistant", "content": summary})
             if not self._had_takeover and any(st["status"] == "completed" for st in steps):
                 steering = " ".join(self.steering[-3:])
                 session = db.get_session(self.sid)
                 memory = f"{(session or {}).get('title') or title}: {summary[:480]}\nRequest: {message[:140]} {steering[:60]}"
                 db.add_memory("task_result", sanitize(redact_text(memory), limit=700), self.sid)
-            await s.emit("done", {"structured_output": await self.budget.run(extract, self.llm, summary)} if extract else {})
+            await s.emit("done", done)
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")
         except BudgetExceeded as e:

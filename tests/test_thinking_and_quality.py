@@ -240,11 +240,13 @@ def test_deep_extraction_budget_exhaustion_is_not_reported_as_schema_mismatch(mo
     monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: ScriptLLM())
     runner = Runner(sid, model="mock", thinking_mode="deep")
     emitted = []
+    extracts = []
 
     async def emit(event, data):
         emitted.append((event, data))
 
     async def extract_at_limit(llm, summary):
+        extracts.append(summary)
         active_budget.get().requests_left = 0
         client = LLM("ollama_chat/lfm3:1.7b")
         return await extract(client, summary, {"type": "object", "properties": {"count": {"type": "integer"}}})
@@ -252,6 +254,32 @@ def test_deep_extraction_budget_exhaustion_is_not_reported_as_schema_mismatch(mo
     monkeypatch.setattr(runner.s, "emit", emit)
     asyncio.run(runner.run("Return the count", extract=extract_at_limit))
     assert ("error", {"error": "deep reasoning budget exhausted"}) in emitted
+    assert not any(event == "done" for event, _ in emitted)
+    completion, = extracts
+    assert not any(event == "message" and data.get("content") == completion for event, data in emitted)
+    assert get_db().get_session(sid)["status"] == "error"
+
+
+@pytest.mark.parametrize("mode", ["fast", "deep"])
+def test_extraction_time_budget_does_not_announce_completion(monkeypatch, mode):
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: ScriptLLM())
+    sid = get_db().create_session()
+    runner = Runner(sid, model="mock", thinking_mode=mode)
+    emitted, extracts = [], []
+
+    async def emit(event, data):
+        emitted.append((event, data))
+
+    async def expire_extraction(llm, summary):
+        extracts.append(summary)
+        scope, = runner.budget._timeouts
+        scope.reschedule(asyncio.get_running_loop().time())
+        await asyncio.Future()
+
+    monkeypatch.setattr(runner.s, "emit", emit)
+    asyncio.run(runner.run("Return the count", extract=expire_extraction))
+    completion, = extracts
+    assert not any(event == "message" and data.get("content") == completion for event, data in emitted)
     assert not any(event == "done" for event, _ in emitted)
     assert get_db().get_session(sid)["status"] == "error"
 
