@@ -1,5 +1,5 @@
 <script setup>
-import { watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { route } from './router.js'
 import { store, openTask } from './stores/session.js'
 import Sidebar from './components/Sidebar.vue'
@@ -9,10 +9,24 @@ import { isPhone } from './lib/viewport.js'
 import TaskView from './views/TaskView.vue'
 import ShareView from './views/ShareView.vue'
 import ModelSettings from './views/ModelSettings.vue'
-watch(()=>route.value,r=>{if(r.name==='task'&&store.current?.id!==r.id)openTask(r.id)},{immediate:true})
+import PublicView from './views/PublicView.vue'
+const demo = new URLSearchParams(location.search).get('demo') === '1'
+const account = ref({ configured: false, requires_token: false })
+const ready = ref(demo)
+const publicPage = computed(() => route.value.name === 'pricing' ||
+  (!demo && !account.value.configured && route.value.name !== 'share'))
+
+if (!demo) fetch('/api/session').then(r => r.ok ? r.json() : null)
+  .then(data => { if (data) account.value = data }).catch(() => {}).finally(() => { ready.value = true })
+
+watch([route, publicPage], ([r, isPublic]) => {
+  if (!isPublic && r.name === 'task' && store.current?.id !== r.id) openTask(r.id)
+}, { immediate: true })
 </script>
 <template>
-  <div class="shell">
+  <PublicView v-if="publicPage && (ready || route.name === 'pricing')" :pricing="route.name === 'pricing'" :account="account"
+    @enter="account = { ...account, configured: true }"/>
+  <div v-else-if="!publicPage" class="shell">
     <!-- The task screen is full-bleed: the live reference for it (the public share page) has no rail,
          and its chat/computer split is measured at 0–720 / 720–1440 of the whole viewport.
          A share link (?/#/share/<token>) is the same read-only screen with no account rail either. -->

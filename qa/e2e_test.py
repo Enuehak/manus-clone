@@ -16,6 +16,7 @@ def test(f): TESTS.append(f); return f
 class Ctx:
     def __init__(s, browser):
         s.ctx = browser.new_context(viewport={'width': 1440, 'height': 900})
+        assert s.ctx.request.post(BASE + '/api/session').ok
         s.page = s.ctx.new_page(); s.sent = []; s.recv = []; s.errors = []; s.requests = []
         s.page.on('console', lambda m: m.type == 'error' and s.errors.append(m.text))
         s.page.on('pageerror', lambda e: s.errors.append(str(e)))
@@ -544,7 +545,7 @@ def live_view_take_control_drives_the_page(c):
     """Take control on the live browser: local mode has no desktop, so clicks and typing are posted to
     /api/v1/sandbox/{sid}/input and each answer repaints the frame."""
     p = c.page
-    start_task(p, script(['browser_navigate', {'url': 'https://example.com'}],
+    sid = start_task(p, script(['browser_navigate', {'url': 'https://example.com'}],
                          ['message_notify', {'text': 'Reading the page'}],
                          ['message_notify', {'text': 'Still reading'}],
                          ['message_notify', {'text': 'Almost done'}]))
@@ -557,23 +558,28 @@ def live_view_take_control_drives_the_page(c):
     expect(p.locator('[data-test=live-mode]')).to_have_text('Live view')
     frame = p.locator('[data-test=live-frame]')
     expect(frame).to_be_visible()
+    busy = p.locator('[data-test=live-control] .lc__busy')
+    expect(busy).to_be_hidden()
     before = frame.get_attribute('src')
     box = frame.bounding_box()
-    p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
-    changed = False
-    for _ in range(40):
-        if p.locator('[data-test=live-frame]').get_attribute('src') != before:
-            changed = True; break
-        p.wait_for_timeout(250)
-    assert changed, 'a take-control click did not come back with a new frame'
+    def input_action(action):
+        return lambda r: (r.url == f'{BASE}/api/v1/sandbox/{sid}/input'
+                          and r.request.method == 'POST' and r.request.post_data_json['action'] == action)
+
+    with p.expect_response(input_action('click')) as click:
+        p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
+    assert click.value.ok
+    screenshot = click.value.json()['screenshot_url']
+    assert screenshot != before, 'a take-control click did not come back with a new frame'
+    expect(frame).to_have_attribute('src', screenshot)
     inputs = [u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]
     assert inputs, 'no input request reached the backend'
+    expect(busy).to_be_hidden()
     p.fill('[data-test=live-type]', 'hello')
-    p.keyboard.press('Enter')
-    for _ in range(40):
-        if len([u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]) >= 3:
-            break
-        p.wait_for_timeout(250)
+    with p.expect_response(input_action('key')) as key, p.expect_response(input_action('type')) as typing:
+        p.keyboard.press('Enter')
+    assert typing.value.ok and typing.value.request.post_data_json['text'] == 'hello'
+    assert key.value.ok and key.value.request.post_data_json['key'] == 'Enter'
     assert len([u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]) >= 3, c.requests[-5:]
     p.screenshot(path=f'{A.shots}/task-live-view.png')
     p.locator('[data-test=live-stop]').click()
@@ -596,6 +602,7 @@ def mobile_task_layout(c):
         ctx = c.ctx.browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, is_mobile=True,
                                         has_touch=True, user_agent=UA)
         try:
+            assert ctx.request.post(BASE + '/api/session').ok
             p = ctx.new_page(); errs = []
             p.on('pageerror', lambda e: errs.append(str(e)))
             p.goto(BASE + '/#/'); p.fill('textarea', 'Write hello'); p.locator('button.send').tap()
@@ -615,6 +622,82 @@ def mobile_task_layout(c):
             p.screenshot(path=f'{A.shots}/e2e-mobile-task-{w}.png')
         finally:
             ctx.close()
+
+
+@test
+def public_landing_for_unconfigured_user(c):
+    with c.ctx.browser.new_context(locale='ko-KR', viewport={'width': 393, 'height': 695},
+                                   device_scale_factor=3, is_mobile=True, has_touch=True) as ctx:
+        p = ctx.new_page()
+        p.goto(BASE + '/')
+        expect(p.locator('[data-test=public-landing] h1')).to_have_text('무엇을 도와드릴까요?')
+        assert p.evaluate('document.documentElement.scrollWidth') == 393
+        trailer = p.get_by_role('button', name='Manus 2.0 소개', exact=True)
+        trailer.press('Enter')
+        dialog = p.get_by_role('dialog', name='Manus 2.0 소개')
+        close = dialog.get_by_role('button', name='닫기')
+        link = dialog.get_by_role('link')
+        expect(close).to_be_focused()
+        p.keyboard.press('Shift+Tab')
+        expect(link).to_be_focused()
+        p.keyboard.press('Tab')
+        expect(close).to_be_focused()
+        p.keyboard.press('Tab')
+        expect(link).to_be_focused()
+        p.keyboard.press('Escape')
+        expect(dialog).to_be_hidden()
+        expect(trailer).to_be_focused()
+        p.get_by_role('button', name='메뉴', exact=True).click()
+        p.get_by_role('navigation', name='메뉴').get_by_role('link', name='가격').click()
+        expect(p).to_have_url(BASE + '/pricing')
+
+
+@test
+def public_pricing_has_no_checkout(c):
+    with c.ctx.browser.new_context(locale='ko-KR') as ctx:
+        p = ctx.new_page()
+        p.goto(BASE + '/pricing')
+        expect(p.locator('h1')).to_have_text('Manus 가격 요금제')
+        p.get_by_role('button', name='연간 · 17% 절약하기').click()
+        expect(p.locator('.public-plan--pro strong')).to_have_text('$17')
+        for button in p.locator('.public-plan__action').all():
+            button.click()
+            notice = p.get_by_role('alertdialog')
+            expect(notice).to_have_text(re.compile('개인용 버전에서는 결제가 없습니다'))
+            close = notice.get_by_role('button', name='닫기', exact=True)
+            expect(close).to_be_focused()
+            for key in ('Tab', 'Shift+Tab'):
+                p.keyboard.press(key)
+                expect(close).to_be_focused()
+            p.keyboard.press('Escape')
+            expect(notice).to_be_hidden()
+            expect(button).to_be_focused()
+            button.click()
+            p.get_by_role('button', name='닫기', exact=True).click()
+            expect(button).to_be_focused()
+        expect(p).to_have_url(BASE + '/pricing')
+
+
+@test
+def public_login_and_signup_use_the_same_local_dialog(c):
+    with c.ctx.browser.new_context(locale='ko-KR') as ctx:
+        p = ctx.new_page()
+        p.goto(BASE + '/')
+        p.get_by_role('button', name='로그인', exact=True).click()
+        dialog = p.get_by_role('dialog', name='Manus에 오신 것을 환영합니다')
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role('button', name='Google으로 계속하기')).to_be_disabled()
+        assert not dialog.locator('input[type=email]').count()
+        p.keyboard.press('Escape')
+        expect(dialog).not_to_be_visible()
+        p.get_by_role('button', name='가입', exact=True).click()
+        expect(dialog).to_be_visible()
+        expect(p).to_have_url(BASE + '/')
+        dialog.get_by_role('button', name='계속', exact=True).click()
+        expect(p.locator('[data-test=rail]')).to_be_visible()
+        p.reload()
+        expect(p.locator('[data-test=rail]')).to_be_visible()
+        assert not p.locator('[data-test=public-landing]').count()
 
 
 def main():
