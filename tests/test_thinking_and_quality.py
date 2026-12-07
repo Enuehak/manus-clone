@@ -303,6 +303,16 @@ def test_unknown_tool_is_corrected(monkeypatch):
 
 
 # ---------------------------------------------------------------- memory seed + model continuity
+@pytest.mark.parametrize("timeout_words", ["1초 안에", "timeout=1"])
+def test_user_timeout_is_enforced_when_model_omits_argument(monkeypatch, timeout_words):
+    llm = ScriptLLM(first_tool=("code_exec", {"code": "import time; time.sleep(3)"}))
+    _, frames, _ = run_ws(monkeypatch, message=f"코드를 {timeout_words} 실행해 주세요.",
+                          thinking_mode="fast", llm=llm)
+    tool = next(e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called")
+    assert tool["args"]["timeout"] == 1
+    assert tool["content"]["timed_out"] and tool["content"]["duration_ms"] < 2500
+
+
 def test_memory_seed_is_idempotent_and_recallable():
     added = memory_seed.ensure_seeded()
     assert memory_seed.ensure_seeded() == 0

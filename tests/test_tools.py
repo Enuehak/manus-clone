@@ -160,6 +160,26 @@ def test_code_exec_timeout_clamped_and_validated():
 
 
 # ================================================================ shell / file safety
+def test_execution_tools_have_distinct_defaults_and_shell_respects_explicit_timeout():
+    seen = []
+
+    class Fake:
+        async def write(self, path, content):
+            return {}
+
+        async def shell(self, cmd, timeout=60):
+            seen.append((cmd, timeout))
+            return {"exit_code": 0, "output": ""}
+
+    sbx = Fake()
+    run(run_tool(sbx, "shell_exec", {"command": "true"}))
+    run(run_tool(sbx, "code_exec", {"code": "pass"}))
+    run(run_tool(sbx, "shell_exec", {"command": "true", "timeout": 1}))
+    assert seen[0] == ("true", 60)
+    assert seen[1][0].startswith("timeout -k 2 30 ") and seen[1][1] == 40
+    assert seen[2] == ("true", 1)
+
+
 def test_shell_timeout_kills_process_group(sbx):
     t0 = time.time()
     r = run(sbx.shell("sleep 30 & sleep 30; echo never", timeout=1))

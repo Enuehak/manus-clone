@@ -79,6 +79,11 @@ def plan_text(description: object) -> str:
 
 MEMORY_NOTE = ("Relevant memory (notes from earlier, separate tasks; their files are NOT in this workspace -- "
                "do not plan steps about them unless the request names them):")
+_REQUEST_TIMEOUT = re.compile(
+    r"""\btimeout\s*["']?\s*[:=]\s*(\d{1,9})(?![\d.])"""
+    r"|(?<![\d.])(\d{1,9})\s*초\s*(?:안에|이내|제한)|\b(?:within|timeout of)\s+(\d{1,9})\s*(?:seconds?|secs?)\b",
+    re.I,
+)
 _PREVIEW_LINK = re.compile(
     r"(?:https?://[^/\s<>]+)?/api/v1/preview/[A-Za-z0-9_-]+/[0-9]+/?"
     r"|https://sbx-[a-z0-9-]{1,12}-[0-9a-f]{4}-p[0-9]+(?:-[a-z0-9-]+)?"
@@ -151,6 +156,7 @@ class Runner:
         self.criteria = ""      # what "finished" looks like, from intent expansion (used by the verifier)
         self.task: asyncio.Task | None = None
         self.cleaning_up = False
+        self.request_timeout: int | None = None
 
     def _plan_ev(self, steps: list[dict]) -> dict:
         return {"steps": steps, "thinking_mode": self.thinking.name}
@@ -163,6 +169,8 @@ class Runner:
 
     async def run(self, message: str):
         s, db = self.s, get_db()
+        if match := _REQUEST_TIMEOUT.search(message):
+            self.request_timeout = max(1, int(next(g for g in match.groups() if g)))
         await s.emit("status_update", {"agent_status": "running"})
         await s.emit("message", {"role": "user", "content": message})
         await s.emit("message", {"role": "assistant", "content": ack_for(message)})  # instant ack, no LLM
@@ -324,6 +332,8 @@ class Runner:
                     return False, f"model could not produce a valid tool call ({type(e).__name__})"
                 continue
             tool, args = normalize_call(d)
+            if self.request_timeout is not None and tool in ("code_exec", "shell_exec"):
+                args = {**args, "timeout": self.request_timeout}
             if not tool:  # valid JSON but no tool chosen: a format retry, not a tool call
                 bad += 1
                 msgs.append({"role": "user", "content": 'Your reply had no "tool". Reply with ONE JSON object: '
