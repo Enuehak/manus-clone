@@ -21,7 +21,7 @@ const pools=computed(()=>{const out=[],by={}
   }
   return out})
 const STATUS={ok:'Healthy',cooldown:'Cooling down',disabled:'Disabled'}
-const ERR={RateLimitError:'Rate limited',AuthenticationError:'Key rejected',PermissionDeniedError:'Key rejected'}
+const ERR={rate_limit:'Rate limited',auth:'Key rejected',denied:'Access denied'}
 async function remove(k){
   if(!confirm(t('Delete the key ending {last4}?').replace('{last4}',k.key_last4)))return
   err.value=''

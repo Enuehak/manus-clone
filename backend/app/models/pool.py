@@ -26,7 +26,6 @@ _TAKE = threading.Lock()
 MAX_KEYS = 10
 COOLDOWN_SECONDS = 60.0
 RATE_KINDS = {"RateLimitError"}
-AUTH_KINDS = {"AuthenticationError", "PermissionDeniedError"}
 OK, COOLDOWN, DISABLED = "ok", "cooldown", "disabled"
 
 
@@ -64,12 +63,16 @@ def key_status(row, now: float | None = None) -> str:
 
 
 def error_kind(exc: BaseException) -> str | None:
-    """'rate_limit' | 'auth' for an error that is about this one key, else None (do not rotate)."""
+    """'rate_limit' | 'auth' | 'denied' | 'no_model' for an error about this one key, else None (do not rotate)."""
     status, kind = getattr(exc, "status_code", None), getattr(exc, "kind", "")
     if status == 429 or kind in RATE_KINDS:
         return "rate_limit"
-    if status in (401, 403) or kind in AUTH_KINDS:
+    if status == 401 or kind == "AuthenticationError":
         return "auth"
+    if status == 403 or kind == "PermissionDeniedError":
+        return "denied"  # may be about this one model, so the key is rested rather than switched off
+    if status == 404 or kind == "NotFoundError":
+        return "no_model"  # this account lacks the model: the next key is tried, the key itself is fine
     return None
 
 
@@ -77,6 +80,11 @@ def _lists(row, model: str | None) -> bool:
     """Whether this key's account lists the model (keys of one provider can belong to different accounts)."""
     have = json.loads(row["models"] or "[]")
     return not model or not have or model in have or model.split("/", 1)[-1] in have
+
+
+def _names(row, model: str | None) -> bool:
+    have = json.loads(row["models"] or "[]")
+    return bool(model) and (model in have or model.split("/", 1)[-1] in have)
 
 
 def take(provider: str, base_url: str | None = None, skip: set[str] | None = None, db: DB | None = None,
@@ -88,8 +96,10 @@ def take(provider: str, base_url: str | None = None, skip: set[str] | None = Non
     with _TAKE:  # pick + stamp in one step so two concurrent calls get different keys
         rows = [r for r in members(provider, base_url, db)
                 if r["id"] not in (skip or ()) and key_status(r, now) == OK]
-        # a model no stored list names (an override, or past the stored part of a long catalog) is tried on any key
-        rows = [r for r in rows if _lists(r, model)] or rows
+        # keys whose account lists the model; a model no stored list names (an override, or past the stored
+        # part of a long catalog) is tried on any key
+        if any(_names(r, model) for r in members(provider, base_url, db)):
+            rows = [r for r in rows if _lists(r, model)]
         if not rows:
             return None
         row = min(rows, key=lambda r: (r["rr"] or 0))
@@ -211,5 +221,6 @@ class PoolLLM(LLM):
                 kind = error_kind(e)
                 if kind is None:
                     raise
-                mark_error(row["id"], kind)
+                if kind != "no_model":
+                    mark_error(row["id"], kind)
                 log.warning("key pool %s: key ...%s %s; trying the next key", self.pool, row["key_last4"], kind)

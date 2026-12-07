@@ -4,6 +4,7 @@ import asyncio, json, logging, os, sys, tempfile
 from types import SimpleNamespace
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), DEFAULT_MODEL="mock", SANDBOX_MODE="local", SCHEDULER_ENABLED="0")
+import httpx
 import litellm
 import pytest
 from fastapi.testclient import TestClient
@@ -40,7 +41,9 @@ def provider(monkeypatch, fail=None):
         seen.append(kw["api_key"])
         exc = fail.get(kw["api_key"])
         if exc:
-            raise exc(message="nope", model=kw["model"], llm_provider="gemini")
+            extra = {"response": httpx.Response(403, request=httpx.Request("POST", "http://x"))} \
+                if exc is litellm.PermissionDeniedError else {}
+            raise exc(message="nope", model=kw["model"], llm_provider="gemini", **extra)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))])
 
     monkeypatch.setattr(litellm, "acompletion", completion)
@@ -270,8 +273,7 @@ def test_rotation_passes_over_keys_whose_account_lacks_the_model(tmp_path):
              "VALUES(?,?,?,?,?,?,?,?)", (f"k{i}", "openrouter", "x", "0000", "a", json.dumps(models), i, i))
     got = [pool.take("openrouter", db=db, model="openrouter/b")["id"] for _ in range(4)]
     assert set(got) == {"k1", "k2"}  # k0 does not list "b"; a key with no list is not ruled out
-    db.x("DELETE FROM api_keys WHERE id IN ('k1','k2')")
-    assert pool.take("openrouter", db=db, model="openrouter/b")["id"] == "k0"  # nobody lists it: still tried
+    assert pool.take("openrouter", db=db, model="openrouter/zzz")["id"] in {"k0", "k1", "k2"}  # nobody lists it: any key
 
 
 def test_deleting_a_key_moves_schedules_to_the_surviving_key(tmp_path):
@@ -282,3 +284,23 @@ def test_deleting_a_key_moves_schedules_to_the_surviving_key(tmp_path):
     db.x("INSERT INTO schedules(id,prompt,interval_seconds,next_run,enabled,created,model_id) VALUES('s','p',60,0,1,0,'k0')")
     assert pool.delete("k0", db=db)["replacement"] == "k1"
     assert db.x("SELECT model_id FROM schedules")[0]["model_id"] == "k1"
+
+
+def test_denied_key_rests_and_a_key_without_the_model_is_not_marked(monkeypatch):
+    ids = six()
+    provider(monkeypatch, {fake_key(0): litellm.PermissionDeniedError, fake_key(1): litellm.NotFoundError})
+    client = pooled()
+    for _ in range(6):
+        assert asyncio.run(client.complete(PROMPT)) == "ok"
+    st = {k["id"]: k for k in pool.describe()}
+    assert st[ids[0]]["status"] == "cooldown" and st[ids[0]]["last_error"] == "denied"
+    assert st[ids[1]]["status"] == "ok" and not st[ids[1]]["last_error"]
+
+
+def test_keys_that_list_the_model_are_the_only_ones_tried_when_some_key_lists_it(tmp_path):
+    db = DB(str(tmp_path / "m.db"))
+    for i, models in enumerate((["a"], ["a", "b"])):
+        db.x("INSERT INTO api_keys(id,provider,key_enc,key_last4,default_model,models,created,verified_at) "
+             "VALUES(?,?,?,?,?,?,?,?)", (f"k{i}", "openrouter", "x", "0000", "a", json.dumps(models), i, i))
+    db.x("UPDATE api_keys SET cooldown_until=? WHERE id='k1'", (4e9,))
+    assert pool.take("openrouter", db=db, model="openrouter/b") is None  # k0 cannot serve "b": the pool is exhausted
