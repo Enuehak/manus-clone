@@ -258,7 +258,7 @@ h1{margin:151px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .dots i{width:7px;height:7px;border-radius:50%;background:var(--dot)}
 .dots i.on{background:var(--dot-on)}
 /* model menu */
-.mmenu{position:fixed;left:48px;right:3px;top:43px;padding:6px 0;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);z-index:30}
+.mmenu{position:fixed;left:48px;right:3px;top:43px;max-height:calc(100dvh - 51px);overflow-y:auto;padding:6px 0;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);z-index:30}
 .mi{width:100%;display:flex;align-items:center;gap:12px;padding:8px 22px 8px 16px;text-align:left}
 .mt{flex:1;min-width:0;display:flex;flex-direction:column}
 .mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg)}
