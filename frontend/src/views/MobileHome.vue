@@ -44,7 +44,7 @@ const extra = [
 ]
 const tips = [
   { text: 'Run on your own model key', art: 'key', act: settings },
-  { text: 'Enable Computer Use in Manus', art: 'screen', act: settings },
+  { text: 'Enable Computer Use in Manus', img: '/tips/computer-use.webp', act: settings },
   { text: 'Share a task as a replay link', art: 'link', act: () => { drawer.value = true } },
   { text: 'Make slides from a prompt', art: 'deck', act: () => fill('Create a slide deck about ') },
   { text: 'Pick how deeply the agent thinks', art: 'depth', act: () => { menu.value = true } },
@@ -114,7 +114,7 @@ const navFill = p => { drawer.value = false; fill(p) }
       </button>
       <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Upgrade') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
-        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2.500 15.500a6.500 6.500 0 0 1 8-6.300 M11 13.500a2.700 2.700 0 1 0 .900-2 M11.500 10v1.800h1.800"/></svg>{{ t('Account recovery') }}</button>
+        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2.500 15.500a6.500 6.500 0 0 1 8-6.300 M11 13.500a2.700 2.700 0 1 0 .900-2 M11.500 10v1.800h1.800"/></svg><span>{{ t('Account recovery') }}</span></button>
         <button class="rec__x" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
       </span>
       <span class="grow"></span>
@@ -182,7 +182,8 @@ const navFill = p => { drawer.value = false; fill(p) }
     <div ref="rail" class="tips" data-test="tips" @scroll.passive="onScroll">
       <button v-for="(c, i) in tips" :key="i" class="tip" @click="c.act()">
         <span class="tt">{{ t(c.text) }}</span>
-        <span class="art" :class="c.art"><i></i><i></i><i></i></span>
+        <img v-if="c.img" class="pic" :src="c.img" alt="" width="96" height="70"/>
+        <span v-else class="art" :class="c.art"><i></i><i></i><i></i></span>
       </button>
     </div>
     <div class="dots"><i v-for="(c, i) in tips" :key="i" :class="{ on: i === tip }"></i></div>
@@ -241,15 +242,19 @@ const navFill = p => { drawer.value = false; fill(p) }
 button{border:0;background:none;padding:0;color:inherit}
 .grow{flex:1}
 .bar{height:48px;display:flex;align-items:center;gap:9px;padding:0 20px 0 12px}
-.burger{width:36px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
-.model{height:32px;min-width:0;display:flex;align-items:center;gap:6px;padding:0 6px;margin:0 -6px 0 0;border-radius:8px;font-size:16px;line-height:22px;font-weight:500;color:var(--fg)}
+.bar>.grow{margin-right:-10px}
+.burger{flex:none;margin-right:-4px;width:36px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
+.model{height:32px;min-width:0;display:flex;align-items:center;gap:6px;padding:0 0 0 6px;margin:0 -5px 0 0;border-radius:8px;font-size:17px;line-height:22px;font-weight:500;color:var(--fg);padding-top:2px}
+.model{flex:none}
 .model span{min-width:0;max-width:38px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model svg{flex:none;color:var(--fg3)}
 .model.on{background:var(--hover)}
 .tb{flex:none;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
-.tb.blue{color:var(--blue)}
-.tb.rec{display:flex;align-items:center;gap:2px;padding:0 6px 0 8px}
-.rec__go{display:flex;align-items:center;gap:2px;font:inherit;color:inherit}
+.tb.blue{color:var(--blue);padding:0 12px}
+.tb.rec{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:2px;padding:0 7px 0 10px}
+.rec__go{min-width:0;display:flex;align-items:center;gap:2px;font:inherit;color:inherit}
+.rec__go svg,.rec__x{flex:none}
+.rec__go span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rec__x{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
 @media (max-width:370px){.tb.rec{display:none}}
 .tb.sq{width:32px;padding:0;display:flex;align-items:center;justify-content:center}
@@ -281,6 +286,8 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .tips::-webkit-scrollbar{display:none}
 .tip{flex:none;width:100%;height:98px;scroll-snap-align:start;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 34px 0 16px;background:var(--tip);border-radius:12px;text-align:left}
 .tt{max-width:170px;font-size:16px;line-height:22px;color:var(--fg)}
+.tip{position:relative}
+.pic{position:absolute;right:32px;top:16px;width:96px;height:70px;pointer-events:none}
 .art{position:relative;flex:none;width:92px;height:64px;border-radius:8px;border:2px solid #111;background:linear-gradient(160deg,#8fb4e8,#c9dcf3 60%,#a9c4ea);overflow:hidden}
 .art i{position:absolute;display:block}
 .art i:nth-child(1){left:22px;top:16px;width:46px;height:28px;border-radius:4px;background:#2b2b2b}
