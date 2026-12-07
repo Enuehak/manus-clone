@@ -3,7 +3,7 @@ from fastapi import APIRouter, Request
 from . import agents, files, keys, projects, skills, tasks, webhooks
 from .common import dispatch, identity, method, methods
 
-router = APIRouter()
+router = APIRouter(on_startup=[files.remove_orphaned_attachments])
 router.include_router(keys.router)
 router.include_router(files.router)
 

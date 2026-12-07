@@ -326,6 +326,43 @@ def test_retained_inputs_share_the_upload_quota(local, monkeypatch):
     assert local.put(pending_upload["upload_url"], content=b"123").status_code == 200
 
 
+def test_backend_startup_recovers_quota_from_lost_queued_inputs(local, monkeypatch):
+    from app.agent.loop import Runner
+
+    prepared = asyncio.Event()
+
+    async def keep_running(runner, _text, *, prepare, **_options):
+        sandbox = LocalSandbox(runner.sid)
+        try:
+            await prepare(sandbox)
+            prepared.set()
+            await asyncio.Event().wait()
+        finally:
+            await sandbox.stop()
+
+    async def wait_for_prepare():
+        await asyncio.wait_for(prepared.wait(), timeout=5)
+
+    monkeypatch.setattr(Runner, "run", keep_running)
+    monkeypatch.setattr(files, "MAX_STORAGE", 9)
+    message = {"content": [{"type": "file", "file_data": "data:text/plain;base64,MTIzNA=="}]}
+    sid = success(post(local, "task.create", message=message))["task_id"]
+    local.portal.call(wait_for_prepare)
+    success(post(local, "task.sendMessage", task_id=sid, delivery_mode="queue", message=message))
+    queued, = tasks._queued.pop(sid)
+    orphan, = queued["temporary"]
+    retained, = set(files.filepath("").glob("attachment_*")) - {orphan}
+    assert orphan.read_bytes() == retained.read_bytes() == b"1234"
+
+    local.portal.call(tasks.cancel, sid)
+    runners.pop(sid)
+    with TestClient(app) as restarted:
+        restarted.headers.update(local.headers)
+        upload(restarted, "new.txt", b"12345")
+        assert not orphan.exists()
+        assert retained.read_bytes() == b"1234"
+
+
 def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch):
     stage_file = messages.stage_file
 
