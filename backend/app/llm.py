@@ -12,6 +12,7 @@ import os
 import contextvars
 import json, re, time
 from .config import settings
+from .model_budget import active_budget
 
 _THINK = re.compile(r"<think\b[^>]*>.*?</think\s*>", re.S | re.I)
 _REASON = re.compile(r"<(reasoning|analysis|scratchpad)\b[^>]*>.*?</\1\s*>", re.S | re.I)
@@ -217,6 +218,9 @@ class LLM:
         t0 = time.time()
         rate_retries = 0
         while True:
+            budget = active_budget.get()
+            if budget is not None:
+                budget.request()
             try:
                 r = await litellm.acompletion(**base, **self._extra(want_json))
                 break
@@ -308,7 +312,7 @@ class MockLLM(LLM):
         if "PLAN_REVIEW" in sys:
             return json.dumps({"issues": "", "steps": []})
         if "THINK" in sys:
-            return json.dumps({"approach": "inspect first, then act"})
+            return json.dumps({"candidates": ["Inspect, act and read back the result", "Run an independent check"]})
         if "VERIFIER" in sys:
             return json.dumps({"ok": True, "issue": ""})
         if "APIKEY_HINT" in sys:

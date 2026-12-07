@@ -157,6 +157,66 @@ def test_deep_reports_reasoning_as_detail(monkeypatch):
     assert any(e["data"].get("detail") == "read it back first" for e in events(frames, "thinking"))
 
 
+def test_deep_critic_retries_with_another_candidate_and_fresh_tool_evidence(monkeypatch):
+    class CriticLLM(ScriptLLM):
+        checks = 0
+
+        async def json(self, messages):
+            prompt = messages[0]["content"]
+            if prompt.startswith("THINK"):
+                return {"candidates": ["Check with an example", "Check with an edge-case assertion"]}
+            if prompt.startswith("VERIFIER / CRITIC"):
+                self.checks += 1
+                assert "shell_exec:" in messages[-1]["content"]
+                if self.checks == 1:
+                    return {"ok": False, "issue": "Missing the empty-input case"}
+                assert "EDGE-CASE-OK" in messages[-1]["content"]
+                return {"ok": True, "issue": ""}
+            if "You operate your own Linux computer" in prompt:
+                history = "\n".join(m["content"] for m in messages[1:])
+                assert "Approach to take: Check with an example" in history
+                if "no successful tool has run since" in history and "EDGE-CASE-OK" not in history:
+                    return {"tool": "shell_exec", "args": {"command": "python3 -c 'assert sum([]) == 0; print(\"EDGE-CASE-OK\")'"}}
+                if "Missing the empty-input case" in history:
+                    assert "Use a different approach: Check with an edge-case assertion" in history
+                    return {"tool": "step_complete", "args": {"success": True, "result": "checked"}}
+                if "Tool result:" not in history:
+                    return {"tool": "shell_exec", "args": {"command": "python3 -c 'assert sum([2,3]) == 5'"}}
+                return {"tool": "step_complete", "args": {"success": True, "result": "checked"}}
+            return await super().json(messages)
+
+    _, frames, llm = run_ws(monkeypatch, thinking_mode="deep", llm=CriticLLM())
+    assert llm.checks == 2
+    assert len([f for f in events(frames, "tool") if f["data"]["status"] == "called"]) == 2
+    assert events(frames, "done")
+
+
+def test_deep_call_budget_stops_without_claiming_completion(monkeypatch):
+    monkeypatch.setattr(loopmod, "DEEP_CALL_LIMIT", 2)
+    sid, frames, llm = run_ws(monkeypatch, thinking_mode="deep")
+    assert len(llm.prompts) == 2
+    assert events(frames, "error")[-1]["data"]["error"] == "deep reasoning budget exhausted"
+    assert not events(frames, "done")
+    assert get_db().get_session(sid)["status"] == "error"
+
+
+def test_deep_time_budget_cancels_and_stops_without_claiming_completion(monkeypatch):
+    cancelled = []
+
+    class SlowLLM(ScriptLLM):
+        async def json(self, messages):
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.append(True)
+
+    monkeypatch.setattr(loopmod, "DEEP_TIME_LIMIT", 0.15)
+    _, frames, _ = run_ws(monkeypatch, thinking_mode="deep", llm=SlowLLM())
+    assert cancelled
+    assert events(frames, "error")[-1]["data"]["error"] == "deep reasoning budget exhausted"
+    assert not events(frames, "done")
+
+
 def test_failed_self_check_sends_the_step_back(monkeypatch):
     plan = [{"id": "1", "description": "one"}]
     llm = ScriptLLM(plan=plan, verify=[{"ok": False, "issue": "no proof"}, {"ok": True, "issue": ""}])
