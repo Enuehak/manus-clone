@@ -216,6 +216,24 @@ def test_replan_keeps_failure_visible_and_uses_observed_state(monkeypatch):
     assert "Earlier failed attempts" in report and "forbidden" in report and "backup verified" in report
 
 
+def test_empty_replan_does_not_run_pending_steps(monkeypatch):
+    from app.db import get_db
+
+    r = runner(monkeypatch, {"steps": [{"description": "Read required input"}, {"description": "Send report"}]},
+               {"steps": []})
+    r.sid = get_db().create_session()
+    executed = []
+
+    async def step(sbx, st, ctx, history):
+        executed.append(st["description"])
+        return False, "source unavailable"
+
+    monkeypatch.setattr(r, "_step", step)
+    asyncio.run(r.run("Read the source and send a report"))
+    assert executed == ["Read required input"]
+    assert any(event == "step" and data["status"] == "skipped" for event, data in r.s.events)
+
+
 def test_user_steering_is_applied_before_next_tool_and_retained_across_steps(monkeypatch):
     r = runner(monkeypatch, call("file_read", path="initial.txt"), finish(), finish())
 

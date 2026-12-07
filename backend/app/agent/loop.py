@@ -346,15 +346,23 @@ class Runner:
                 history.append(f"Step {st['id']} ({st['description']}) {st['status']}: {res[1][:1200]}"
                                + (f"; last tool failure: {st['failure_evidence']}" if st.get("failure_evidence") else ""))
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
-                if not res[0] and not replanned:
-                    replanned = True
-                    recovered = await self._replan(ctx, history, steps[idx + 1:], max(1, cap - idx))
+                if not res[0]:
+                    recovered = []
+                    if not replanned:
+                        replanned = True
+                        recovered = await self._replan(ctx, history, steps[idx + 1:], max(1, cap - idx))
                     if recovered:
                         replacement = [{"id": str(len(steps) + i + 1), "description": desc, "status": "pending"}
                                        for i, desc in enumerate(recovered)]
                         steps[idx + 1:] = replacement
                         st["replanned"] = True
                         await s.emit("plan", self._plan_ev(steps))
+                    else:
+                        for pending in steps[idx + 1:]:
+                            pending.update(status="skipped", result="No safe recovery after the earlier step failed.")
+                            await s.emit("step", dict(pending))
+                        await s.emit("plan", self._plan_ev(steps))
+                        break
                 idx += 1
             summary = final_report(steps, message)
             await s.emit("message", {"role": "assistant", "content": summary})
