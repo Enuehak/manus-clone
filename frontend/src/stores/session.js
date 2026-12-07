@@ -13,15 +13,39 @@ import { reactive } from 'vue'
 import { connect, demo } from './ws.js'
 import { prefs } from './prefs.js'
 import { maskSecrets } from '../lib/secretMask.js'
+import { api, taskUrl } from './workspace.js'
+import { go, route } from '../router.js'
 const newState=(id,title='New task')=>({id,title,status:'pending',events:[],plan:[],tools:{},stepItems:{},thinking:'',
   subagents:{},model:null,modelId:null,tiers:null,
   startedAt:null,endedAt:null,conn:'idle',seen:new Set(),addressed:new Set(),demo:false})
 // The reducer is exported so a read-only share view can rebuild a task's state locally from the
 // persisted event log (same field names, same folding) without a websocket or the task list.
 export {newState}
-export const store=reactive({tasks:JSON.parse(localStorage.getItem('tasks')||'[]'),current:null,models:JSON.parse(localStorage.getItem('models')||'[]')})
+export const store=reactive({tasks:[],current:null,models:JSON.parse(localStorage.getItem('models')||'[]')})
 let client=null
-const save=()=>localStorage.setItem('tasks',JSON.stringify(store.tasks.map(t=>({id:t.id,title:t.title,status:t.status}))))
+let taskRequest=0
+export async function loadTasks(){
+  if(isDemo())return
+  const request=++taskRequest
+  const tasks=await api('sessions')
+  if(request===taskRequest)store.tasks=tasks
+}
+export async function editTask(task, changes){
+  const updated=await api('sessions/'+task.id,'PATCH',changes)
+  const row=store.tasks.find(t=>t.id===updated.id)
+  if(row)Object.assign(row,updated)
+  if(store.current?.id===updated.id && updated.manual_title){
+    store.current.title=updated.title;store.current.manualTitle=true
+  }
+  await loadTasks()
+}
+export async function deleteTask(task){
+  await api('sessions/'+task.id,'DELETE')
+  store.tasks=store.tasks.filter(t=>t.id!==task.id)
+  if(store.current?.id===task.id){client?.close();store.current=null}
+  if(route.value.name==='task'&&route.value.id===task.id)go('/')
+  await loadTasks()
+}
 const items=(s,sid)=>(s.stepItems[sid??'_']??=[])
 // A worker's thinking / tool rows live under the sub-agent that made them (session.subagents[sub_id].items),
 // not in the main step list; the spawn chip renders them nested (ChatColumn -> SubagentGroup).
@@ -34,7 +58,7 @@ export function apply(s,ev,d){
   if(ev==='browser_frame'){const t=s.tools[d.tool_call_id];if(t){s.tools[d.tool_call_id]={...t,frame:d.image,frame_url:d.url,frame_title:d.title};const e=s.events.find(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id]}return} // ephemeral live screenshot, not stored as an event
   if(ev!=='tool'||d.status==='calling'||!s.tools[d.tool_call_id]) s.events.push({event:ev,type:ev,data:d,ts})
   switch(ev){
-    case 'title':s.title=d.title;break
+    case 'title':if(d.manual||!s.manualTitle){s.title=d.title;s.manualTitle=!!d.manual}break
     case 'plan':s.plan=(d.steps||[]).map(x=>({...x}));break
     case 'step':{const st=s.plan.find(p=>p.id===d.id);if(st)Object.assign(st,d);else s.plan.push({...d});break}
     case 'model_selected':{
@@ -64,13 +88,14 @@ export function apply(s,ev,d){
     case 'done':s.thinking='';if(!s.endedAt)s.endedAt=ts;break
     case 'error':s.status=d.transport?s.status:'error';break
   }
-  const t=store.tasks.find(t=>t.id===s.id);if(t){t.title=s.title;t.status=s.status;save()}
 }
 const isDemo=()=>new URLSearchParams(location.search).has('demo')
 export function openTask(id){
   client?.close()
   const meta=store.tasks.find(t=>t.id===id)
-  const s=store.current=newState(id,meta?.title)
+  store.current=newState(id,meta?.title)
+  const s=store.current
+  s.manualTitle=!!meta?.manual_title
   s.demo=isDemo()
   const on=(e,d)=>{
     // the fixture carries the recorded user message: it replaces the optimistic echo of the typed prompt
@@ -78,20 +103,27 @@ export function openTask(id){
       const i=s.events.findIndex(x=>x.local&&x.event==='message')
       if(i>=0)s.events.splice(i,1)
     }
-    apply(store.current,e,d)
+    apply(s,e,d)
+    if(store.current!==s)return
+    const row=store.tasks.find(t=>t.id===id)
+    if(row&&e==='title'){row.title=s.title;row.manual_title=s.manualTitle}
+    if(row&&['status_update','wait','error'].includes(e))row.status=s.status
   }
   client=s.demo?demo(on):connect(id,on,st=>s.conn=st)
 }
 function localEcho(text){store.current.events.push({event:'message',type:'message',local:true,data:{role:'user',content:text},ts:Date.now()})}
 // after a key is registered the session has its own model_id (API_CONTRACT §"chat API keys"); send it back
 const modelArg=()=>store.current?.modelId||null
-export function startTask(text){
-  const id=(crypto.randomUUID?.()||String(Date.now()))
-  const shown=maskSecrets(text) // a pasted key never lands in the title, the flyout or localStorage
-  store.tasks.unshift({id,title:shown.slice(0,60),status:'running'});save()
+export function startTask(text, existingId){
+  const id=existingId||(crypto.randomUUID?.()||String(Date.now()))
+  const shown=maskSecrets(text)
   openTask(id);store.current.title=shown.slice(0,60);store.current.status='running';store.current.startedAt=Date.now()
   localEcho(shown);client?.chat(text, [], prefs.thinking, null) // queued until the server answers `joined`
   return id
+}
+export async function startProjectTask(text, project){
+  const task=await api('sessions','POST',{title:maskSecrets(text).slice(0,60),project_id:project.id})
+  go(taskUrl(startTask(text,task.id)))
 }
 export const sendMessage=t=>{localEcho(maskSecrets(t));client?.chat(t, [], prefs.thinking, modelArg())}
 export const stopTask=()=>client?.stop()

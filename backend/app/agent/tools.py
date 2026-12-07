@@ -174,7 +174,7 @@ def save_screenshot(sid: str, b64: str) -> str:
     p = os.path.join(d, f"shot_{uuid.uuid4().hex[:10]}.jpg")
     with open(p, "wb") as f:
         f.write(raw)
-    fid = get_db().add_file(sid, os.path.basename(p), "image/jpeg", p, len(raw))
+    fid = get_db().add_file(sid, os.path.basename(p), "image/jpeg", p, len(raw), kind="screenshot")
     return f"/api/v1/files/{fid}"
 
 

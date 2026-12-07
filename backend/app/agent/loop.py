@@ -322,8 +322,8 @@ class Runner:
             steps = [{"id": str(i + 1), "description": desc, "status": "pending"}
                      for i, desc in enumerate(_descriptions(plan, cap) or [message])]
             title = explicit_title or sanitize(plan.get("title") or "", limit=120, fallback=message[:40]) or message[:40]
-            db.update_session(self.sid, title=title)
-            await s.emit("title", {"title": title})
+            if db.set_automatic_title(self.sid, title):
+                await s.emit("title", {"title": title})
             if plan.get("message"):
                 msg = sanitize(plan["message"], limit=1200)
                 if msg:
