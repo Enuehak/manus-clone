@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio, json, time, uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from .config import settings
 from .db import get_db
@@ -38,8 +39,7 @@ async def auth_mw(request: Request, call_next):
     # A share link IS the credential (an unguessable token, read-only, revocable); the token is checked
     # in the handler and only that session's events/files are served.
     shared = path.startswith("/api/v1/share/")
-    if path.startswith("/api/") and path != "/api/health" and not callback and not alexa_hook and not shared and not _auth_ok(request.headers, request.cookies):
-        from fastapi.responses import JSONResponse
+    if path.startswith("/api/") and path not in {"/api/health", "/api/session"} and not callback and not alexa_hook and not shared and not _auth_ok(request.headers, request.cookies):
         return JSONResponse({"error": "unauthorized"}, 401)
     return await call_next(request)
 
@@ -116,6 +116,26 @@ async def preview_proxy(sid: str, port: int, path: str, request: Request):
 def health():
     return {"ok": True, "model": settings.default_model, "sandbox_mode": settings.sandbox_mode,
             "worker_mode": settings.worker_mode}
+
+
+@app.get("/api/session")
+def app_session(request: Request):
+    requires_token = bool(settings.app_token)
+    configured = (_auth_ok(request.headers, request.cookies) if requires_token
+                  else request.cookies.get("mc_local_user") == "1")
+    return JSONResponse({"configured": configured, "requires_token": requires_token},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/session")
+def enter_app_session(request: Request):
+    if settings.app_token and not _auth_ok(request.headers, request.cookies):
+        raise HTTPException(401, "unauthorized")
+    response = JSONResponse({"configured": True}, headers={"Cache-Control": "no-store"})
+    key, value = ("mc_token", settings.app_token) if settings.app_token else ("mc_local_user", "1")
+    response.set_cookie(key, value, httponly=True, secure=request.url.scheme == "https",
+                        samesite="strict", max_age=60 * 60 * 24 * 30)
+    return response
 
 
 # ---------------------------------------------------------------- distributed workers

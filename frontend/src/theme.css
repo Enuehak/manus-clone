@@ -33,4 +33,9 @@
   --ac04:#1a93fe0a;--ac06:#1a93fe0f;--ac08:#1a93fe14;--ac09:#1a93fe1a;--ac28:#1a93fe47;
   --th-accent:#1a93fe;
 }}
+.public-site{
+  --public-bg:#f8f8f7;--public-text:#1a1a1a;--public-secondary:#4d4d4d;--public-muted:#737373;
+  --public-line:#0000000f;--public-border:#0000001f;--public-paper:#fff;--public-action:#1a1a19;
+  --public-fast:150ms cubic-bezier(.4,0,.2,1);
+}
 *{box-sizing:border-box}body{margin:0}button{font:inherit;cursor:pointer;color:inherit}

@@ -16,6 +16,7 @@ def test(f): TESTS.append(f); return f
 class Ctx:
     def __init__(s, browser):
         s.ctx = browser.new_context(viewport={'width': 1440, 'height': 900})
+        assert s.ctx.request.post(BASE + '/api/session').ok
         s.page = s.ctx.new_page(); s.sent = []; s.recv = []; s.errors = []; s.requests = []
         s.page.on('console', lambda m: m.type == 'error' and s.errors.append(m.text))
         s.page.on('pageerror', lambda e: s.errors.append(str(e)))
@@ -596,6 +597,7 @@ def mobile_task_layout(c):
         ctx = c.ctx.browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, is_mobile=True,
                                         has_touch=True, user_agent=UA)
         try:
+            assert ctx.request.post(BASE + '/api/session').ok
             p = ctx.new_page(); errs = []
             p.on('pageerror', lambda e: errs.append(str(e)))
             p.goto(BASE + '/#/'); p.fill('textarea', 'Write hello'); p.locator('button.send').tap()
@@ -615,6 +617,56 @@ def mobile_task_layout(c):
             p.screenshot(path=f'{A.shots}/e2e-mobile-task-{w}.png')
         finally:
             ctx.close()
+
+
+@test
+def public_landing_for_unconfigured_user(c):
+    with c.ctx.browser.new_context(locale='ko-KR', viewport={'width': 393, 'height': 695},
+                                   device_scale_factor=3, is_mobile=True, has_touch=True) as ctx:
+        p = ctx.new_page()
+        p.goto(BASE + '/')
+        expect(p.locator('[data-test=public-landing] h1')).to_have_text('무엇을 도와드릴까요?')
+        assert p.evaluate('document.documentElement.scrollWidth') == 393
+        p.get_by_role('button', name='메뉴', exact=True).click()
+        p.get_by_role('navigation', name='메뉴').get_by_role('link', name='가격').click()
+        expect(p).to_have_url(BASE + '/pricing')
+
+
+@test
+def public_pricing_has_no_checkout(c):
+    with c.ctx.browser.new_context(locale='ko-KR') as ctx:
+        p = ctx.new_page()
+        p.goto(BASE + '/pricing')
+        expect(p.locator('h1')).to_have_text('Manus 가격 요금제')
+        p.get_by_role('button', name='연간 · 17% 절약하기').click()
+        expect(p.locator('.public-plan--pro strong')).to_have_text('$17')
+        for button in p.locator('.public-plan__action').all():
+            button.click()
+            expect(p.get_by_role('alertdialog')).to_have_text(re.compile('개인용 버전에서는 결제가 없습니다'))
+            p.get_by_role('button', name='닫기', exact=True).click()
+        expect(p).to_have_url(BASE + '/pricing')
+
+
+@test
+def public_login_and_signup_use_the_same_local_dialog(c):
+    with c.ctx.browser.new_context(locale='ko-KR') as ctx:
+        p = ctx.new_page()
+        p.goto(BASE + '/')
+        p.get_by_role('button', name='로그인', exact=True).click()
+        dialog = p.get_by_role('dialog', name='Manus에 오신 것을 환영합니다')
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role('button', name='Google으로 계속하기')).to_be_disabled()
+        assert not dialog.locator('input[type=email]').count()
+        p.keyboard.press('Escape')
+        expect(dialog).not_to_be_visible()
+        p.get_by_role('button', name='가입', exact=True).click()
+        expect(dialog).to_be_visible()
+        expect(p).to_have_url(BASE + '/')
+        dialog.get_by_role('button', name='계속', exact=True).click()
+        expect(p.locator('[data-test=rail]')).to_be_visible()
+        p.reload()
+        expect(p.locator('[data-test=rail]')).to_be_visible()
+        assert not p.locator('[data-test=public-landing]').count()
 
 
 def main():
