@@ -157,7 +157,8 @@ const toggleComputer = () => action(async () => {
       <p v-if="!busy && !schedules.length">{{ t('No scheduled tasks yet') }}</p>
       <div v-for="item in schedules" :key="item.id" class="settings-row"><div>{{ item.prompt }}
         <p v-if="item.enabled">{{ t('Next run') }}: {{ date(item.next_run) }}</p>
-        <p v-else>{{ t(completed(item) ? 'Completed' : 'Disabled') }}</p></div>
+        <p v-else>{{ t(completed(item) ? 'Completed' : 'Disabled') }}</p>
+        <a v-if="item.last_session_id" :href="`#/task/${item.last_session_id}`" @click="openSettings('')">{{ t('Last run') }}</a></div>
         <button type="button" class="settings-switch" role="switch" :aria-label="item.prompt" :aria-checked="!!item.enabled" :disabled="busy || completed(item)" @click="toggleSchedule(item)"></button>
       </div>
     </template>

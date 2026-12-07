@@ -68,7 +68,7 @@ const KO = {
   'Choose a non-empty Markdown file (up to 12,000 characters).': '비어 있지 않은 마크다운 파일을 선택하세요(최대 12,000자).',
   'Create scheduled task': '예약 작업 만들기', 'Task instructions': '작업 지시', 'First run': '첫 실행',
   'Repeat': '반복', 'Once': '한 번', 'Hourly': '매시간', 'Daily': '매일', 'Weekly': '매주',
-  'Next run': '다음 실행', 'No scheduled tasks yet': '아직 예약 작업이 없습니다',
+  'Next run': '다음 실행', 'Last run': '마지막 실행', 'No scheduled tasks yet': '아직 예약 작업이 없습니다',
   'Choose a future time.': '미래 시간을 선택하세요.', 'Enter task instructions.': '작업 지시를 입력하세요.',
   'The scheduler is disabled on this server. Tasks will not run here.': '이 서버의 스케줄러가 꺼져 있어 예약 작업이 여기에서 실행되지 않습니다.',
   'Computer Use': 'Computer Use', 'Use the browser or desktop of a running task.': '실행 중인 작업의 브라우저 또는 데스크톱을 사용할 수 있습니다.',

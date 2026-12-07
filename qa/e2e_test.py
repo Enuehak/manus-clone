@@ -804,6 +804,26 @@ def personal_computer_use_setting(c):
     personal_pair(c, 'computer', exercise)
 
 
+@test
+def personal_automation_opens_last_run(c):
+    page = c.page
+    sid = '1234567890abcdef'
+    page.route('**/api/v1/schedules', lambda route: route.fulfill(json=[
+        {'id': 'scheduled-fixture', 'prompt': 'One-time fixture', 'interval_seconds': 0,
+         'enabled': 0, 'last_session_id': sid},
+    ]))
+    page.goto(BASE + '/#/')
+    page.locator('[data-k=auto]').click()
+    dialog = page.locator('.settings-dialog')
+    link = dialog.get_by_role('link', name='Last run')
+    expect(link).to_have_attribute('href', f'#/task/{sid}', timeout=3000)
+    expect(dialog.get_by_role('switch', name='One-time fixture')).to_be_disabled()
+    link.click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator('[data-test=task-header]')).to_be_visible()
+    assert page.url.endswith(f'#/task/{sid}')
+
+
 def main():
     res = []
     with sync_playwright() as pw:
