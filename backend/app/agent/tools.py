@@ -12,7 +12,7 @@ TOOLS = {
     "file_read": "Read a file. args: {path}",
     "file_write": "Write a file. args: {path, content}",
     "code_exec": "Run a code snippet and get stdout/stderr. args: {language: python|node, code, timeout?: seconds<=120}",
-    "web_search": "Search public web results. args: {query, max_results?, source?: auto|duckduckgo-html|duckduckgo-lite|bing|wikipedia|searxng}",
+    "web_search": "Search public web results. args: {query, max_results?, source?: auto|naver|google-news|duckduckgo-html|duckduckgo-lite|bing|wikipedia|searxng}",
     "web_fetch": "Fetch a URL as plain text. args: {url, max_chars?}",
     "browser_navigate": "Open a URL in your browser (screenshot returned). args: {url}",
     "browser_click": "Click an element. args: {index} from latest inspect, {selector, alternatives?: [str]}, or {x, y}",

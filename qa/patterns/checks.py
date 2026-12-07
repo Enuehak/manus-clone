@@ -37,7 +37,7 @@ async def search_changes_source():
         urls.append(request.url.host)
         if len(urls) == 1:
             return httpx.Response(200, text="<html>No matches</html>")
-        return httpx.Response(200, text='<a href="https://example.invalid/proof" class="result-link">Proof</a>')
+        return httpx.Response(200, text='<a href="https://example.invalid/proof" class="result-link">Registry proof</a>')
 
     with patch.object(web.settings, "search_endpoint", "https://html.example.invalid/search"), patch.object(
         web, "_client", side_effect=lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(respond), **kwargs)
@@ -45,7 +45,7 @@ async def search_changes_source():
         result = await web.web_search("registry marker")
     assert urls == ["html.example.invalid", "lite.duckduckgo.com"]
     assert result["engine"] == "duckduckgo-lite"
-    assert result["results"][0]["title"] == "Proof"
+    assert result["results"][0]["title"] == "Registry proof"
 
 
 def compaction_preserves_goal_and_latest_evidence():

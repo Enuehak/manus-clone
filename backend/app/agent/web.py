@@ -11,6 +11,7 @@ import httpx
 from ..config import settings
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+WIKI_UA = "manus-clone/1.0 (https://github.com/Enuehak/manus-clone)"
 _transport: httpx.AsyncBaseTransport | None = None  # tests inject httpx.MockTransport
 _resolve = socket.getaddrinfo                        # tests patch DNS; the SSRF check always runs
 
@@ -95,22 +96,74 @@ def parse_bing(page: str, limit: int) -> list[dict]:
 _SEARCH_TIMEOUT = 3
 
 
+_NAVER_LINK = re.compile(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', re.S)
+_NAVER_SKIP = re.compile(r"^https?://(?:(?!blog\.|cafe\.|post\.|kin\.|n\.news\.|m\.blog\.|sports\.|m\.entertain\.)[^/]*naver\.com"
+                         r"|[^/]*(?:pstatic\.net|navercorp\.com))|^https?://[^/]+/?$|/w/%EB%82%98%EB%AC%B4%EC%9C%84%ED%82%A4:")
+_NAVER_NOISE = re.compile(r"›|^[\d. ]+(?:초|분|시간|일|주|개월|년) 전$|^\d{4}\.\d{1,2}\.\d{1,2}\.?$")
+
+
+def parse_naver(page: str, limit: int) -> list[dict]:
+    """Organic links from a Naver result page: the first anchor text is the title, the longest later one the snippet."""
+    found: dict[str, dict] = {}
+    for href, inner in _NAVER_LINK.findall(page):
+        url, text = html.unescape(href), _strip(inner).replace("새 창 열림", "").strip()
+        if _NAVER_SKIP.search(url) or len(text) < 8 or _NAVER_NOISE.search(text):
+            continue
+        hit = found.setdefault(url, {"title": text[:160], "url": url, "snippet": ""})
+        if text != hit["title"] and len(text) > len(hit["snippet"]):
+            hit["snippet"] = text[:300]
+    return list(found.values())[:limit]
+
+
+def parse_rss(page: str, limit: int) -> list[dict]:
+    out = []
+    for item in re.findall(r"<item>(.*?)</item>", page, re.S)[:limit]:
+        get = lambda tag: html.unescape(_strip((re.search(rf"<{tag}[^>]*>(.*?)</{tag}>", item, re.S) or [None, ""])[1]
+                                               .replace("<![CDATA[", "").replace("]]>", "")))
+        out.append({"title": get("title"), "url": get("link").strip(), "snippet": _strip(get("description"))[:300]})
+    return out
+
+
+_WORD = re.compile(r"[0-9A-Za-z\u00c0-\u024f\u0400-\u052f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]{2,}")
+
+
+def relevant(query: str, results: list[dict]) -> list[dict]:
+    """Results sharing a word with the query first; none at all when no result does (a blocked engine
+    answers with unrelated filler pages)."""
+    words = {w.lower() for w in _WORD.findall(query)}
+    if not words:
+        return results
+    hit = lambda x: any(w in f"{x.get('title', '')} {x.get('snippet', '')} {unquote(x.get('url', ''))}".lower() for w in words)
+    return sorted(results, key=lambda x: not hit(x)) if any(map(hit, results)) else []
+
+
+_HANGUL = re.compile(r"[\uac00-\ud7a3]")
+_SOURCE_NAMES = ("auto", "duckduckgo-html", "duckduckgo-lite", "bing", "wikipedia", "naver", "google-news", "searxng")
+
+
 async def web_search(query: str, max_results: int = 8, source: str = "auto") -> dict:
     """Return the first nonempty result set, without retrying a challenged provider."""
     if not query.strip():
         raise ValueError("empty query")
     n = max(1, min(int(max_results), 20))
-    if source not in ("auto", "duckduckgo-html", "duckduckgo-lite", "bing", "wikipedia", "searxng"):
+    if source not in _SOURCE_NAMES:
         raise ValueError("invalid search source")
     tried = []
     ddg_blocked = False
     empty = False
+    korean = bool(_HANGUL.search(query))
+    wiki = "ko" if korean else "en"
     ddg_args = {"data": {"q": query, "kl": "wt-wt"}}
     sources = [("duckduckgo-html", "POST", settings.search_endpoint, ddg_args, parse_ddg),
                ("duckduckgo-lite", "POST", "https://lite.duckduckgo.com/lite/", ddg_args, parse_ddg_lite),
                ("bing", "GET", "https://www.bing.com/search", {"params": {"q": query}}, parse_bing),
-               ("wikipedia", "GET", "https://en.wikipedia.org/w/rest.php/v1/search/page",
-                {"params": {"q": query, "limit": n}}, None)]
+               ("wikipedia", "GET", f"https://{wiki}.wikipedia.org/w/rest.php/v1/search/page",
+                {"params": {"q": query, "limit": n}, "headers": {"user-agent": WIKI_UA}}, None),
+               ("naver", "GET", "https://search.naver.com/search.naver", {"params": {"query": query}}, parse_naver),
+               ("google-news", "GET", "https://news.google.com/rss/search",
+                {"params": {"q": query, **({"hl": "ko", "gl": "KR", "ceid": "KR:ko"} if korean else {})}}, parse_rss)]
+    if korean:  # Korean questions are answered best by Korean engines; the global ones stay as fallbacks
+        sources = sources[4:] + sources[:4]
     if sx := os.environ.get("SEARXNG_URL"):
         sources.append(("searxng", "GET", sx.rstrip("/") + "/search", {"params": {"q": query, "format": "json"}}, None))
     elif source == "searxng":
@@ -131,14 +184,19 @@ async def web_search(query: str, max_results: int = 8, source: str = "auto") -> 
                     tried.append(f"{name}: 응답 오류(HTTP {r.status_code})")
                     continue
                 if parser:
-                    results = parser(r.text, n)
+                    results = parser(r.text, n * 4)
                 elif name == "wikipedia":
-                    results = [{"title": x["title"], "url": "https://en.wikipedia.org/wiki/" + quote(x["key"], safe=""),
+                    results = [{"title": x["title"], "url": f"https://{wiki}.wikipedia.org/wiki/" + quote(x["key"], safe=""),
                                 "snippet": _strip(x.get("excerpt") or "")} for x in r.json().get("pages", [])[:n]]
                 else:
                     results = [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": x.get("content", "")}
                                for x in r.json().get("results", [])[:n]]
                 results = [x for x in results if x["url"].startswith(("http://", "https://"))]
+                if source == "auto" and results and not (results := relevant(query, results)):
+                    tried.append(f"{name}: 검색어와 무관한 결과")
+                    empty = True
+                    continue
+                results = results[:n]
                 if results or source != "auto":
                     return {"query": query, "results": results, "engine": name}
                 empty = True
