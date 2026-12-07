@@ -195,3 +195,10 @@ Files: `frontend/src/{stores/session.js,stores/ws.js,views/TaskView.vue,lib/mode
   home 1920×1440 99.99 %/SSIM 0.9999, task 1440×900 99.99 %/0.9998(`qa/screens/regress-*.png`; 차이는 날짜·타이머뿐).
   테스트 이음매는 `qa/`에만: `E2ETEST` 포함 키의 `keychat.verify` 스텁, `SEARCH_ENDPOINT`→`qa/fixtures/serve.py`(실제 파서).
 - **한계**: 검색 결과 favicon 없음, 워커별 재생 없음, 실행 종료 후 프리뷰 소멸, 실제 키 모델 실행은 `litellm` 미설치로 미검증.
+
+## 2026-12-08 06:13–06:50 KST — hark/integration-1208 병합·검증 (배포 막힘)
+- 브랜치: `hark/integration-1208` = `hark/fix-ui-search-1208`(89481f6) + `hark/features-1208`(b7449eb) 병합 커밋 1678a4c (부모 2개, 기준 e1c879a).
+- 충돌 8개 파일 해결, 양쪽 동작 유지: loop.py(검색 빠른 답 필드 + 첨부/연결 끄기/결과물 필드 모두), HomeView·MobileHome·TaskView·Sidebar(기능 메뉴·첨부·음성 동작 + 한국어 라벨 t()·44px 터치 영역), ChatColumn(메시지별 다시 시도 retryFrom, data-test=msg-retry), vite.config.js(MC_BACKEND_URL 우선, 없으면 BACKEND_PORT), qa/run_all.sh(포트 변수 한 벌로 통일). i18n.js·e2e_test.py는 자동 병합.
+- 측정(aarch64): vite build 4.65s 성공 / e2e `sh qa/run_all.sh` **56 passed, 0 failed of 56** (460s) / `pytest -q tests` **610 passed, 10 skipped, 0 failed** (339s). 건너뛴 10개 중 9개는 Chromium 라이브러리 미설치 때문 — 라이브러리 넣고 test_tools.py+test_generic_work.py 재실행 **104 passed, 1 skipped** (262s).
+- GitHub: hark/fix-ui-search-1208, hark/features-1208, hark/integration-1208 origin에 push. main·devin/* 무변경, PR 병합 없음, worker-fanout.yml 미실행.
+- 배포: **안 함.** Hark 샌드박스의 토큰 주입 게이트웨이가 `api.rm2.thpm.p1.openshiftapps.com:6443`에 연결 못 함 (`502 upstream unreachable`, 2회). 토큰 거부(401/403)는 아님. 라이브는 이전 버전 그대로: `/api/health` 200, model `ollama_chat/lfm3:1.7b`.
