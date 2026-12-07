@@ -154,6 +154,9 @@ def normalize_call(d: dict) -> tuple[str, dict]:
     tool = TOOL_ALIASES.get(tool, tool)
     raw = d.get("args", d.get("arguments"))
     args = dict(raw) if isinstance(raw, dict) else (repair_json(raw) or {}) if isinstance(raw, str) else {}
+    if tool == "browser_inspect":
+        tool = "browser_control"
+        args["action"] = "inspect"
     slots = {"shell_exec": {"command": ("cmd",)}, "file_read": {"path": ("filename", "file_path")},
              "file_write": {"path": ("filename", "file_path"), "content": ("text",)},
              "browser_navigate": {"url": ("link",)}, "web_fetch": {"url": ("link",)},

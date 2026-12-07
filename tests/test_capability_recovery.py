@@ -250,3 +250,16 @@ def test_literal_first_action_and_local_practice_form_guidance():
     assert "Fill all required fields before submitting" in prompt
     assert "Never solve or bypass a CAPTCHA" in prompt
     assert "browser_control" in tools_for_task("Enter the demo ID and practice code in the browser")
+
+
+def test_browser_inspect_alias_dispatches_the_read_only_control(monkeypatch):
+    r = runner(monkeypatch, call("browser_inspect", selector="form"), finish())
+    used = []
+
+    async def tool(_, name, args, ctx):
+        used.append((name, args))
+        return {"controls": [{"selector": "#account"}]}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    assert asyncio.run(r._act(None, {"id": "1"}, "Inspect the web form", "Find the current form", []))[0]
+    assert used == [("browser_control", {"selector": "form", "action": "inspect"})]
