@@ -68,6 +68,18 @@ def test_reporting_requested_command_output_is_not_claiming_it_passed(monkeypatc
         assert result[1] == "pytest -q exited with code 1. Output:\nAssertionError: 2 != 3"
 
 
+def test_report_only_uses_observed_result_not_executor_verdict(monkeypatch):
+    r = runner(monkeypatch, call("shell_exec", command="pytest -q"), finish("It passed"))
+
+    async def tool(*args):
+        return {"console": [{"exit_code": 1, "output": "AssertionError: 2 != 3"}]}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    instruction = "Run `pytest -q` and report the output."
+    result = asyncio.run(r._act(None, {"id": "1"}, "Run tests", instruction, []))
+    assert result == (True, "pytest -q exited with code 1. Output:\nAssertionError: 2 != 3")
+
+
 @pytest.mark.parametrize("ok", [True, False])
 def test_command_failure_preserves_explanation_and_completion_status(monkeypatch, ok):
     explanation = ("The expected values differ." if ok else "Could not explain the discrepancy.")

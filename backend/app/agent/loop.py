@@ -192,28 +192,28 @@ def _descriptions(plan: object, cap: int) -> list[str]:
                               and plan_text(x["description"])))[:cap]
 
 
-def _observed_command_failure(request: str, tool: str, args: dict, content: dict) -> str:
-    if tool != "shell_exec" or not re.search(r"\b(?:report|show|tell me|capture)\b", request, re.I):
-        return ""
-    if not re.search(r"\b(?:output|stdout|stderr|exit code|result)\b", request, re.I):
-        return ""
+def _observed_command_failure(request: str, tool: str, args: dict, content: dict) -> tuple[str, bool] | None:
+    if tool != "shell_exec":
+        return None
     if re.search(r"\b(?:fix|repair|resolve|correct|pass|until)\b", request, re.I):
-        return ""
+        return None
     command = args.get("command")
     requested = re.search(
-        r"\b(?:run|execute)\s+(?:`([^`\n]+)`|([^`\n]+?)\s+and\s+(?:report|show|tell me|capture)\b)",
+        r"\b(?:run|execute)\s+(?:`([^`\n]+)`|([^`\n]+?))\s+and\s+"
+        r"(?:report|show|tell me|capture)\s+(?:the\s+)?(?:output|stdout|stderr|exit code|result)\b",
         request, re.I,
     )
     if not command or not requested or command != (requested[1] or requested[2]).strip():
-        return ""
+        return None
     console = content.get("console") or []
     if len(console) != 1:
-        return ""
+        return None
     code = console[0].get("exit_code")
     if not isinstance(code, int) or not 0 < code < 124:
-        return ""
+        return None
     output = str(console[0].get("output", "")).strip()
-    return f"{command} exited with code {code}. Output:\n{output[-900:] or '(none)'}"
+    report_only = not request[:requested.start()].strip() and request[requested.end():].strip() in ("", ".", "!", "?")
+    return f"{command} exited with code {code}. Output:\n{output[-900:] or '(none)'}", report_only
 
 
 def _bounded_messages(messages: list[dict], budget: int = 12000) -> list[dict]:
@@ -483,7 +483,7 @@ class Runner:
         succeeded: dict[tuple[str, str], str] = {}
         failures: dict[tuple[str, str], tuple[str, int]] = {}
         last_error = ""
-        observed_failure = ""
+        observed_failure = None
         turn_limit = settings.max_turns_per_step
         resume_at_limit = False
         confirm_at_limit = False
@@ -560,8 +560,12 @@ class Runner:
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
             if tool == "step_complete":
                 ok, result = args.get("success", True) not in (False, "false", "False"), str(args.get("result", ""))
-                if ok and observed_failure and observed_failure not in result:
-                    result = f"{observed_failure}\n\n{result}" if result else observed_failure
+                if ok and observed_failure:
+                    observed, report_only = observed_failure
+                    if report_only or not result:
+                        result = observed
+                    elif observed not in result:
+                        result = f"{observed}\n\n{result}"
                 if ok and last_error and not observed_failure:
                     msgs.append({"role": "user", "content": "The last tool failed. Demonstrate recovery from "
                                  + last_error + " or report the step as unsuccessful."})
@@ -650,7 +654,7 @@ class Runner:
                 if schedule_key is not None and content.get("schedule_id"):
                     self._scheduled.add(schedule_key)
                 last_error = ""
-                observed_failure = ""
+                observed_failure = None
                 failures.clear()  # a changed browser or workspace may make the earlier call valid
             confirm_at_limit = turn == turn_limit and not failed
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
