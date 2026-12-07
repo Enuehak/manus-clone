@@ -102,6 +102,7 @@ async def web_search(query: str, max_results: int = 8) -> dict:
     n = max(1, min(int(max_results), 20))
     tried = []
     ddg_blocked = False
+    empty = False
     ddg_args = {"data": {"q": query, "kl": "wt-wt"}}
     sources = [("duckduckgo-html", "POST", settings.search_endpoint, ddg_args, parse_ddg),
                ("duckduckgo-lite", "POST", "https://lite.duckduckgo.com/lite/", ddg_args, parse_ddg_lite),
@@ -136,6 +137,7 @@ async def web_search(query: str, max_results: int = 8) -> dict:
                 results = [x for x in results if x["url"].startswith(("http://", "https://"))]
                 if results:
                     return {"query": query, "results": results, "engine": name}
+                empty = True
                 tried.append(f"{name}: 검색 결과 없음")
             except (TimeoutError, httpx.TimeoutException):
                 tried.append(f"{name}: 시간 초과")
@@ -143,7 +145,11 @@ async def web_search(query: str, max_results: int = 8) -> dict:
                 tried.append(f"{name}: 연결 오류({type(e).__name__})")
             except (KeyError, TypeError, ValueError, AttributeError):
                 tried.append(f"{name}: 응답 형식을 읽을 수 없음")
-    raise SearchBlocked("웹 검색에 실패했어요. " + "; ".join(tried))
+    reasons = "; ".join(tried)
+    if empty:
+        return {"query": query, "results": [],
+                "error": f"검색 결과가 없어요. 검색어를 바꿔 다시 시도해 보세요. {reasons}"}
+    raise SearchBlocked("웹 검색에 실패했어요. " + reasons)
 
 
 class _Text(HTMLParser):

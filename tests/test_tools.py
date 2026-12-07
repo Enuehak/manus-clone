@@ -653,7 +653,7 @@ def test_ws_all_search_providers_failed_reports_korean_reason_in_final_chat(mock
     monkeypatch.delenv("SEARXNG_URL", raising=False)
     mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(202)
     mock_http["GET www.bing.com/search"] = lambda r: httpx.Response(403)
-    mock_http["GET en.wikipedia.org/w/rest.php/v1/search/page"] = lambda r: httpx.Response(200, json={"pages": []})
+    mock_http["GET en.wikipedia.org/w/rest.php/v1/search/page"] = lambda r: httpx.Response(503)
     evs = _ws_run(_script([["web_search", {"query": "Python"}], ["web_search", {"query": "Python again"}]]),
                   "search-exhausted")
     searches = [f["data"] for f in evs if f["event"] == "tool" and f["data"]["status"] == "called"]
@@ -661,7 +661,21 @@ def test_ws_all_search_providers_failed_reports_korean_reason_in_final_chat(mock
     messages = [f["data"]["content"] for f in evs if f["event"] == "message" and f["data"]["role"] == "assistant"]
     assert "웹 검색에 실패했어요." in messages[-1]
     assert "bing: 요청 제한 또는 챌린지(HTTP 403)" in messages[-1]
-    assert "wikipedia: 검색 결과 없음" in messages[-1]
+    assert "wikipedia: 응답 오류(HTTP 503)" in messages[-1]
+
+
+def test_ws_empty_search_allows_a_broader_query(mock_http, monkeypatch):
+    monkeypatch.delenv("SEARXNG_URL", raising=False)
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(
+        200, text=DDG_HTML if r.content == b"q=Python&kl=wt-wt" else "<html>No results</html>")
+    mock_http["GET en.wikipedia.org/w/rest.php/v1/search/page"] = lambda r: httpx.Response(200, json={"pages": []})
+    evs = _ws_run(_script([["web_search", {"query": "obscure Python query"}],
+                          ["web_search", {"query": "Python"}]]), "search-broadened")
+    results = [f["data"]["content"] for f in evs if f["event"] == "tool" and f["data"]["status"] == "called"]
+    assert len(results) == 2
+    assert results[0]["results"] == [] and not results[0].get("search_exhausted")
+    assert "검색 결과가 없어요." in results[0]["error"]
+    assert results[1]["results"]
 
 
 @needs_chromium
