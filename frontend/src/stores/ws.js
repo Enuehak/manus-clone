@@ -26,8 +26,8 @@ export function connect(sessionId, onEvent, onState){
   open()
   return {
     // modelId: the session's own model after a key was registered in chat (API_CONTRACT §chat API keys);
-    // omitted for a fresh task, which then uses the model picker's choice (localStorage.model_id).
-    chat:(text,attachments=[],thinkingMode,modelId)=>send({id:'c'+Date.now(),version:2,type:'chat',session_id:sessionId,message:text,model_id:modelId||localStorage.getItem('model_id')||'builtin',thinking_mode:thinkingMode||'fast',last_event_id:lastId,attachments}),
+    // Fresh tasks use the picker choice if set; undefined leaves routing to the server.
+    chat:(text,attachments=[],thinkingMode,modelId)=>send({id:'c'+Date.now(),version:2,type:'chat',session_id:sessionId,message:text,model_id:modelId||localStorage.getItem('model_id')||undefined,thinking_mode:thinkingMode||'fast',last_event_id:lastId,attachments}),
     stop:()=>send({id:'s'+Date.now(),version:2,type:'stop_session',session_id:sessionId}),
     close:()=>{closed=true;try{ws?.readyState===1&&ws.send(JSON.stringify({type:'leave_session',session_id:sessionId}))}catch{};ws?.close()} }
 }
