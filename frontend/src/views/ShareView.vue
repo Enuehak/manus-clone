@@ -124,9 +124,15 @@ const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so cl
 const filesShown = ref(null)   // attachments listed by "View all files in this task" (a page-wide dialog, as on the live share page)
 const fileKey = f => f.asset || f.url || f.filename
 const shareFiles = computed(() => {
-  const generated = (payload.value?.files || []).map(f => ({ filename: f.name, url: f.url, mime: f.mime }))
+  const files = new Map((payload.value?.files || []).map(f => [
+    f.url, { filename: f.name, url: f.url, mime: f.mime, previewHtml: /^text\/html(?:;|$)/i.test(f.mime) },
+  ]))
   const attachments = s.value.events.flatMap(e => e.data?.attachments || [])
-  return [...new Map([...generated, ...attachments].map(f => [fileKey(f), f])).values()]
+  for (const f of attachments) {
+    const key = fileKey(f)
+    files.set(key, { ...files.get(key), ...f })
+  }
+  return [...files.values()]
 })
 const fdEl = ref(null)
 let fdBack = null

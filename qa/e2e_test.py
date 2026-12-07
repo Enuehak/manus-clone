@@ -510,7 +510,8 @@ def image_generation_and_slide_deck_cards(c):
     sid = start_task(p, script(['generate_image', {'prompt': 'revenue by channel', 'title': 'Revenue by channel',
                                             'data': {'labels': ['Web', 'App', 'Shop'], 'values': [120, 84, 45]}}],
                          ['create_slides_doc', {'title': 'Q4 Plan',
-                                                'content': '## Where we are\n- 12k users\n- 4% paid\n\n## What ships\n- App v2\n- Team workspaces'}]))
+                                                'content': '## Where we are\n- 12k users\n- 4% paid\n\n## What ships\n- App v2\n- Team workspaces'}],
+                         ['create_slides_doc', {'kind': 'doc', 'title': 'Q4 Report', 'content': '# Quarterly results'}]))
     wait_done(p, 120000)
     img = p.locator('[data-test=gen-image]')
     expect(img).to_be_visible(timeout=15000)
@@ -518,7 +519,7 @@ def image_generation_and_slide_deck_cards(c):
     assert src.startswith('/api/v1/files/'), src
     assert img.evaluate('e=>e.complete && e.naturalWidth') >= 800, 'the generated image did not load'
     expect(p.locator('[data-test=gen-image-chart]')).to_be_visible()
-    card = p.locator('[data-test=deck-card]')
+    card = p.locator('[data-test=deck-card]', has_text='Q4 Plan')
     expect(card).to_be_visible()
     expect(card.locator('[data-test=deck-sub]')).to_have_text('2 slides · HTML')
     expect(card).to_contain_text('Where we are')
@@ -543,7 +544,8 @@ def image_generation_and_slide_deck_cards(c):
     share_api = f'/api/v1/share/{token}'
     payload = p.evaluate('url => fetch(url).then(r=>r.json())', share_api)
     image = next(f for f in payload['files'] if f['mime'].startswith('image/'))
-    assert len(payload['files']) == 2
+    slides, doc = [f for f in payload['files'] if f['mime'].startswith('text/html')]
+    assert len(payload['files']) == 3
     assert not any(e['data'].get('attachments') for e in payload['events'])
     mobile = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, is_mobile=True, has_touch=True, locale='ko-KR')
     try:
@@ -557,8 +559,20 @@ def image_generation_and_slide_deck_cards(c):
             expect(dialog).to_be_visible()
             return dialog
 
+        for file, heading in ((slides, 'Where we are'), (doc, 'Quarterly results')):
+            dialog = open_files()
+            assert dialog.locator('.fdrow').count() == 3, dialog.inner_text()
+            dialog.locator('.fdrow', has_text=file['name']).tap()
+            frame = q.frame_locator('[data-test=pc-deck-frame]')
+            rendered = frame.get_by_role('heading', name=heading)
+            expect(rendered).to_be_visible()
+            if file == slides:
+                rendered.tap()
+                expect(frame.get_by_role('heading', name='What ships')).to_be_visible()
+            q.screenshot(path=f'{A.shots}/mobile-share-{file["name"]}.png')
+            q.locator('[data-test=pc-hide]').tap()
+
         dialog = open_files()
-        assert dialog.locator('.fdrow').count() == 2, dialog.inner_text()
         dialog.locator('.fdrow', has_text=image['name']).tap()
         opened = q.locator('[data-test=pc-image-img]')
         expect(opened).to_be_visible()
@@ -571,7 +585,7 @@ def image_generation_and_slide_deck_cards(c):
         q.route('**' + share_api, lambda route: route.fulfill(json=payload))
         q.goto('about:blank')
         dialog = open_files()
-        assert dialog.locator('.fdrow').count() == 2, dialog.inner_text()
+        assert dialog.locator('.fdrow').count() == 3, dialog.inner_text()
         expect(dialog.locator('.fdrow', has_text='Attached chart')).to_be_visible()
     finally:
         mobile.close()

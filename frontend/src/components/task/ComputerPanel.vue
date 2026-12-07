@@ -45,18 +45,19 @@ function toolKind(f) {
   return f?.data?.content?.screenshot_url ? 'browser' : 'terminal'
 }
 const mode = ref('auto')                  // auto follows the running tool; a manual pick sticks
-// A file opened from the chat takes the panel over (image -> picture, anything else -> editor) until a tool or tab is picked.
+// An opened file takes the panel over until a tool or tab is picked.
 const opened = ref(null)                // cleared by any tab pick, timeline move or tool selection
 const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
 const openedIsImage = computed(() => !!opened.value && (/^image\//.test(opened.value.mime || opened.value.content_type || '')
   || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
+const openedHtml = computed(() => props.phoneSheet && !!opened.value?.previewHtml && !!openedSrc.value)
 const openedText = ref('')
 watch(() => props.fileToOpen, a => {
   opened.value = a || null
   openedText.value = ''
   if (!a) return
   stop(); mode.value = 'auto'
-  if (!openedIsImage.value && openedSrc.value) {
+  if (!openedHtml.value && !openedIsImage.value && openedSrc.value) {
     fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
   }
 }, { immediate: true })
@@ -66,7 +67,7 @@ watch(() => props.selectedToolId, id => {
   if (i >= 0) { opened.value = null; stop(); index.value = i }
 }, { immediate: props.phoneSheet })
 const view = computed(() => (mode.value !== 'auto' ? mode.value
-  : opened.value ? (openedIsImage.value ? 'image' : 'editor')
+  : opened.value ? (openedHtml.value ? 'deck' : openedIsImage.value ? 'image' : 'editor')
   : current.value ? toolKind(current.value) : 'editor'))
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
 const computerTitle = computed(() => t(`${props.ownerName}'s computer`))
@@ -228,7 +229,8 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         <div v-else class="pc__empty">No image yet.</div>
       </div>
       <div v-else-if="view === 'deck'" class="pc__prev" data-test="pc-deck">
-        <iframe v-if="d.content?.url" class="pc__iframe" :src="d.content.url" :title="d.content.title || 'Deck'" data-test="pc-deck-frame" />
+        <iframe v-if="openedHtml" class="pc__iframe" sandbox="allow-scripts" :src="openedSrc" :title="monoName" data-test="pc-deck-frame" />
+        <iframe v-else-if="d.content?.url" class="pc__iframe" :src="d.content.url" :title="d.content.title || 'Deck'" data-test="pc-deck-frame" />
         <div v-else class="pc__empty">No deck yet.</div>
       </div>
       <div v-else class="pc__doc" data-test="pc-editor">
