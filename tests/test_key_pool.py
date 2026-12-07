@@ -304,3 +304,15 @@ def test_keys_that_list_the_model_are_the_only_ones_tried_when_some_key_lists_it
              "VALUES(?,?,?,?,?,?,?,?)", (f"k{i}", "openrouter", "x", "0000", "a", json.dumps(models), i, i))
     db.x("UPDATE api_keys SET cooldown_until=? WHERE id='k1'", (4e9,))
     assert pool.take("openrouter", db=db, model="openrouter/b") is None  # k0 cannot serve "b": the pool is exhausted
+
+
+def test_cut_off_catalog_rules_nothing_out_and_a_denied_key_is_the_last_one_waited_on(tmp_path):
+    db = DB(str(tmp_path / "m.db"))
+    full = [f"m{i}" for i in range(pool.CATALOG_CAP)]
+    for i, models in enumerate((["a", "b"], full)):
+        db.x("INSERT INTO api_keys(id,provider,key_enc,key_last4,default_model,models,created,verified_at) "
+             "VALUES(?,?,?,?,?,?,?,?)", (f"k{i}", "openrouter", "x", "0000", "a", json.dumps(models), i, i))
+    pool.mark_error("k0", "rate_limit", db=db)
+    assert pool.take("openrouter", db=db, model="openrouter/b")["id"] == "k1"  # its stored list was cut off
+    pool.mark_error("k1", "denied", db=db, now=1.0)                            # frees up first, but was denied
+    assert pool.soonest("openrouter", db=db)["id"] == "k0"

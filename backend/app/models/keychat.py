@@ -215,7 +215,7 @@ def store_key(key: str, provider: str, models: list[str] | None = None, base_url
               model: str | None = None, db: DB | None = None) -> dict:
     """Fernet-encrypt and save a verified key. Re-pasting the same key updates its row instead of adding one."""
     db = db or get_db()
-    models = [str(m) for m in (models or []) if m][:200]
+    models = [str(m) for m in (models or []) if m][:pool.CATALOG_CAP]
     last4, now = key[-4:], time.time()
     dm = model or (models[0] if models else None)
     for row in db.x("SELECT id,provider,key_enc FROM api_keys WHERE provider=? AND key_last4=?", (provider, last4)):

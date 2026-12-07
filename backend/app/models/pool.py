@@ -25,6 +25,7 @@ _TAKE = threading.Lock()
 
 MAX_KEYS = 10
 COOLDOWN_SECONDS = 60.0
+CATALOG_CAP = 200  # store_key keeps this many model names per key
 RATE_KINDS = {"RateLimitError"}
 OK, COOLDOWN, DISABLED = "ok", "cooldown", "disabled"
 
@@ -79,7 +80,9 @@ def error_kind(exc: BaseException) -> str | None:
 def _lists(row, model: str | None) -> bool:
     """Whether this key's account lists the model (keys of one provider can belong to different accounts)."""
     have = json.loads(row["models"] or "[]")
-    return not model or not have or model in have or model.split("/", 1)[-1] in have
+    if not model or not have or len(have) >= CATALOG_CAP:  # no list, or a cut-off one, rules nothing out
+        return True
+    return model in have or model.split("/", 1)[-1] in have
 
 
 def _names(row, model: str | None) -> bool:
@@ -111,7 +114,8 @@ def take(provider: str, base_url: str | None = None, skip: set[str] | None = Non
 def soonest(provider: str, base_url: str | None = None, db: DB | None = None):
     """When every key is cooling down: the one that frees up first (disabled keys are never returned)."""
     rows = [r for r in members(provider, base_url, db) if (r["state"] or OK) != DISABLED]
-    return min(rows, key=lambda r: (r["cooldown_until"] or 0)) if rows else None
+    # a key that was denied is the last resort: waiting on a rate-limited one is what can succeed
+    return min(rows, key=lambda r: (r["last_error"] == "denied", r["cooldown_until"] or 0)) if rows else None
 
 
 def mark_error(key_id: str, kind: str, db: DB | None = None, now: float | None = None) -> None:
