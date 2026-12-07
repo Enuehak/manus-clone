@@ -1,0 +1,137 @@
+import base64
+import hmac
+import json
+import secrets
+from pathlib import Path
+
+from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse, Response
+
+from ..config import settings
+from . import store
+from .common import Error, base_url, invalid, key_digest, method, response, string
+
+router = APIRouter(prefix="/v2")
+MAX_FILE = 512_000_000
+MAX_STORAGE = 10_000_000_000
+BLOCKED = {".exe", ".sh", ".bat", ".dmg", ".cmd", ".ps1", ".msi", ".com", ".scr",
+           ".vbs", ".js", ".jar", ".app", ".apk", ".dll", ".so", ".py", ".php", ".rb"}
+
+
+def filename(value, *, extension=False):
+    ext = Path(value).suffix.lower()
+    if (not 1 <= len(value) <= 255 or value in {".", ".."}
+            or any(c in "/\\?#" or ord(c) < 32 or ord(c) == 127 for c in value)
+            or ext in BLOCKED or (extension and not ext)):
+        invalid("Invalid filename or prohibited file type")
+    return value
+
+
+def filepath(identifier):
+    parent = Path(settings.data_dir) / "manus-v2-files"
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return parent / identifier
+
+
+def uploaded(fid):
+    record = store.get("upload", fid)
+    if not record or record["status"] != "uploaded" or record["expires"] <= store.now():
+        invalid("file_id must reference an uploaded, unexpired file")
+    return record
+
+
+def public_file(record):
+    return {k: record[k] for k in ("id", "filename", "status", "created_at")}
+
+
+@method("file.upload", "POST", 40)
+async def upload(request, data, _key):
+    name = filename(string(data, "filename", mandatory=True))
+    fid = store.new_id("file")
+    secret = secrets.token_urlsafe(32)
+    now = store.now()
+    record = store.put("upload", fid, {"id": fid, "filename": name, "status": "pending",
+                                       "created_at": str(now), "expires": now + 180,
+                                       "token_hash": key_digest(secret)})
+    return {"file": public_file(record), "upload_url": f"{base_url(request)}/v2/upload/{fid}/{secret}",
+            "upload_expires_at": str(record["expires"])}
+
+
+@router.put("/upload/{fid}/{token}")
+async def put_content(fid: str, token: str, request: Request):
+    request.scope["path"] = "/v2/upload/[redacted]"
+    record = store.get("upload", fid)
+    if (not record or record["status"] != "pending" or record["expires"] <= store.now()
+            or not secrets.compare_digest(key_digest(token), record["token_hash"])):
+        return response(error=Error("permission_denied", "Invalid or expired upload URL"))
+    path = filepath(fid)
+    try:
+        output = path.open("xb")
+    except FileExistsError:
+        return response(error=Error("invalid_argument", "Upload is already in progress"))
+    total = 0
+    try:
+        with output:
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > MAX_FILE:
+                    invalid("File exceeds the upload size limit")
+                output.write(chunk)
+        now = store.now()
+        active = 0
+        for r in store.entries("upload"):
+            if r["expires"] <= now and r["status"] == "uploaded":
+                filepath(r["id"]).unlink(missing_ok=True)
+                store.take("upload", r["id"])
+            elif r["status"] == "uploaded":
+                active += r["bytes"]
+        if active + total > MAX_STORAGE:
+            raise Error("resource_exhausted", "Account upload quota exceeded")
+        record.update(status="uploaded", bytes=total, expires=now + 48 * 3600)
+        del record["token_hash"]
+        store.put("upload", fid, record)
+    except Error as exc:
+        path.unlink(missing_ok=True)
+        return response(error=exc)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return Response(status_code=200)
+
+
+def download_key():
+    return bytes.fromhex(store.settings_value("download_key", lambda: secrets.token_hex(32)))
+
+
+def download_url(request, key, name, *, ttl=180, filesystem=True):
+    expires = store.now() + ttl
+    payload = json.dumps([key, name, expires, filesystem], separators=(",", ":")).encode()
+    token = base64.urlsafe_b64encode(payload + hmac.digest(download_key(), payload, "sha256")).decode().rstrip("=")
+    return f"{base_url(request)}/v2/download/{token}", expires
+
+
+@router.get("/download/{token}")
+def get_content(token: str, request: Request):
+    from ..db import get_db
+    request.scope["path"] = "/v2/download/[redacted]"
+    try:
+        if len(token) > 3300:
+            raise ValueError
+        decoded = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
+        payload, signature = decoded[:-32], decoded[-32:]
+        if not hmac.compare_digest(signature, hmac.digest(download_key(), payload, "sha256")):
+            raise ValueError
+        key, name, expires, filesystem = json.loads(payload)
+        if expires <= store.now():
+            raise ValueError
+    except (ValueError, UnicodeError):
+        return response(error=Error("not_found", "Download not found or expired"))
+    if filesystem:
+        path = filepath(key)
+    else:
+        artifact = get_db().get_file(key)
+        path = Path(artifact["path"]) if artifact else None
+    if path is None or not path.is_file():
+        return response(error=Error("not_found", "File not found"))
+    return FileResponse(path, filename=name, media_type="application/octet-stream",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
