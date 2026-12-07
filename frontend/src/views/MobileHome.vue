@@ -4,12 +4,13 @@
 // (radius 22, #242424) on a 164px tray (#303030) whose bottom 45px holds Cloud / Choose project;
 // three 40px outline pills at y=457; a 98px swipeable tip card at y=537 with 5 dots at y=651.
 // Drawer 300px (#1f1f1f); model menu x=48..390 from y=43. The name, logo and artwork are our own.
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { store, startTask } from '../stores/session.js'
 import { prefs, THINKING } from '../stores/prefs.js'
 import { route, go } from '../router.js'
 import { t } from '../lib/i18n.js'
-const text = ref('')
+import { homeDraft } from '../lib/draft.js'
+const text = homeDraft
 const box = ref(null)
 const submit = () => { const v = text.value.trim(); if (!v) return; text.value = ''; go('/task/' + startTask(v)) }
 const onKey = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }

@@ -8,8 +8,9 @@
 import { ref } from 'vue'
 import { startTask } from '../stores/session.js'
 import { go } from '../router.js'
+import { homeDraft } from '../lib/draft.js'
 import ThinkingPicker from '../components/thinking/ThinkingPicker.vue'
-const text = ref('')
+const text = homeDraft
 const box = ref(null)
 const submit = () => { const t = text.value.trim(); if (!t) return; text.value = ''; go('/task/' + startTask(t)) }
 const onKey = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }
