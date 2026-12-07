@@ -147,6 +147,10 @@ def _without_preview_links(text: str) -> str:
     return re.sub(r"\s*\(URL:\s*\)", "", text)
 
 
+# a remembered failure ("site X returned 403") steers the next attempt back to the same dead end
+_FAILED_NOTE = re.compile(r"\b40[0-9]\b|접근 제한|찾지 못|실패|확인할 수 없|couldn't|could not|unable to|failed|not found", re.I)
+
+
 def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
     """Memory rows worth showing the planner: notes and preferences always, an old task result only when the request
     names its title or shares at least two meaningful words with it (one common word like "files" pulled in unrelated tasks,
@@ -157,6 +161,8 @@ def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
         if m.get("kind") != "task_result":
             return True
         text = str(m.get("content") or "")
+        if _FAILED_NOTE.search(text):
+            return False
         # saved as "<title>: <summary>": naming the task itself is enough
         return bool(want & _words(text.split(":", 1)[0])) or len(want & _words(text)) >= 2
 
@@ -459,7 +465,8 @@ class Runner:
                 summary += f"\n\n{lifetime}\n\n" + "\n".join(
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
-            if not self._had_takeover and any(st["status"] == "completed" for st in steps):
+            if not self._had_takeover and steps and all(st["status"] == "completed" for st in steps) \
+                    and not _FAILED_NOTE.search(summary):
                 steering = " ".join(self.steering[-3:])
                 session = db.get_session(self.sid)
                 memory = f"{(session or {}).get('title') or title}: {summary[:480]}\nRequest: {message[:140]} {steering[:60]}"

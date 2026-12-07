@@ -344,7 +344,7 @@ async def web_search_chain(sbx, query: str, limit=8, source=None, ctx=None) -> d
     if not query.strip():
         raise ValueError("empty query")
     limit = max(1, min(int(limit or 8), 20))
-    if sbx is not None and source in (None, "", "auto", "google", "browser"):
+    if sbx is not None and source != "github":  # small models pick a source at random; the real browser goes first
         if found := await browser_search(sbx, query, limit, ctx):
             return found
     if source == "github":
