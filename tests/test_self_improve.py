@@ -37,6 +37,34 @@ def test_encrypted_credential_and_frontend_intake(db, monkeypatch, tmp_path):
         response = client.get("/api/v1/settings/bugs")
         assert secret not in response.text
         assert response.json()["bugs"][0]["occurrences"] == 2
+        assert response.json()["bugs"][0]["trusted"] == 1
+
+
+def test_untrusted_frontend_reports_are_bounded_and_not_selected(db, monkeypatch):
+    monkeypatch.setattr(settings, "app_token", "")
+    monkeypatch.setattr(bugs, "UNTRUSTED_REPORTS_PER_MINUTE", 2)
+    monkeypatch.setattr(bugs, "_untrusted_reports", bugs.deque())
+    with TestClient(app) as client:
+        path = "/api/v1/frontend-errors"
+        assert client.post(path, content=b"x" * (bugs.MAX_REPORT_BYTES + 1)).status_code == 413
+        assert client.post(path, json={"kind": "TypeError"}).status_code == 202
+        assert client.post(path, json={"kind": "TypeError"}).status_code == 429
+    row, = bugs.list_bugs()["bugs"]
+    assert row["trusted"] == 0
+    monkeypatch.setenv("SELF_IMPROVE_ENABLED", "1")
+    monkeypatch.setenv("SELF_IMPROVE_REPOSITORY", "fixture/repo")
+    monkeypatch.setenv("SELF_IMPROVE_BASE", "main")
+    monkeypatch.setenv("SELF_IMPROVE_SANDBOX_IMAGE", "fixture")
+    monkeypatch.setattr(improve, "get_llm", lambda: None)
+    selected = []
+
+    async def attempt(*args, bug, **kwargs):
+        selected.append(bug)
+        return "healthy", None
+
+    monkeypatch.setattr(improve, "attempt", attempt)
+    asyncio.run(improve.tick())
+    assert selected == [None]
 
 
 @pytest.mark.parametrize("mode", ["pr", "patch", "unreproducible"])

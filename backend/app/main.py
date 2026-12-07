@@ -52,6 +52,9 @@ def _auth_ok(headers, cookies) -> bool:
 @app.middleware("http")
 async def auth_mw(request: Request, call_next):
     path = request.url.path
+    if path == "/api/v1/frontend-errors":
+        request.state.frontend_report_trusted = bool(settings.app_token and _auth_ok(request.headers, request.cookies))
+        return await call_next(request)
     # Worker callbacks carry their own HMAC signature (checked in the handler), not the app token.
     callback = path.startswith("/api/v1/workers/callback/")
     # Alexa cannot send our token either; its own gate is ALEXA_SKILL_ID (see app/alexa.py).

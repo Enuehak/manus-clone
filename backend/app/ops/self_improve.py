@@ -410,7 +410,7 @@ async def tick():
             for row in db.x("SELECT fingerprint,pr_url FROM bug_records WHERE status='fix_pr' ORDER BY updated DESC LIMIT 10"):
                 if row["pr_url"] and await asyncio.to_thread(publisher.merged, row["pr_url"]):
                     db.x("UPDATE bug_records SET status='resolved' WHERE fingerprint=?", (row["fingerprint"],))
-        bugs = db.x("SELECT * FROM bug_records WHERE status IN ('new','reproduced') "
+        bugs = db.x("SELECT * FROM bug_records WHERE trusted=1 AND status IN ('new','reproduced') "
                     "AND NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE target=fingerprint AND status='patch') "
                     "ORDER BY impact DESC,occurrences DESC,updated DESC LIMIT 1")
         status, proposal = await attempt(
