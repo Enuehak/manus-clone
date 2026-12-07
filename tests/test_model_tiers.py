@@ -316,9 +316,22 @@ def test_gemini_ids_lose_the_models_prefix(monkeypatch):
                 return Resp({"data": [{"id": "models/gemini-2.5-flash"}, {"id": "models/gemini-2.5-pro"}]})
             if url.endswith("/key"):
                 return Resp({"data": {"label": "x"}})
+            seen.append(url)
+            if url.endswith("/models/user"):
+                if not user_list:
+                    r = Resp({}); r.status_code = 404
+                    return r
+                assert headers and headers["Authorization"] == "Bearer sk-or-x"
+                return Resp({"data": [{"id": "openai/gpt-5"}]})
+            assert not headers                                   # the public catalogue is asked without the key
             return Resp({"data": [{"id": "openai/gpt-5"}, {"id": "anthropic/claude-haiku-4.5"}]})
 
+    seen, user_list = [], True
     monkeypatch.setattr(httpx, "AsyncClient", Client)
+    # OpenRouter: the account's own list first (a restricted key must not be offered models it cannot call)
+    assert asyncio.run(providers.verify("sk-or-x", [("openrouter", .99)])) == ("openrouter", ["openai/gpt-5"])
+    assert not any(u.endswith("/v1/models") for u in seen)
+    user_list = False                                            # no such list -> the public catalogue
     assert asyncio.run(providers.verify(KEY, [("gemini", .9)])) == ("gemini", ["gemini-2.5-flash", "gemini-2.5-pro"])
     assert asyncio.run(providers.verify("sk-or-x", [("openrouter", .99)])) == (
         "openrouter", ["openai/gpt-5", "anthropic/claude-haiku-4.5"])
