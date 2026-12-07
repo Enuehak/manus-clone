@@ -29,3 +29,7 @@ htmlcov/
 # runtime & logs
 *.log
 mc-runs/
+
+# gemini-cli
+.gemini/
+gha-creds-*.json
