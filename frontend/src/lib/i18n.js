@@ -29,10 +29,12 @@ const KO = {
   'Research and summarise ': '다음 주제를 조사하고 요약해 줘: ', 'Make a short video about ': '다음 주제로 짧은 비디오를 만들어 줘: ',
   'Log in': '로그인', 'Sign in': '로그인',
   'Markdown': '마크다운', 'View all files': '모든 파일 보기',
+  'Copy link': '링크 복사', 'Show computer': '컴퓨터 보기',
   'View all files in this task': '이 작업의 모든 파일 보기', 'Task completed': '작업 완료',
   'Task progress': '작업 진행 상황', 'Step {n}/{m}': '단계 {n}/{m}',
   "Agent's computer": 'Manus의 컴퓨터', 'Agent is using': 'Manus 님은', 'Editor': '에디터',
   'Agent task replay completed.': 'Manus 작업 재생이 완료되었습니다.',
+  'Agent is replaying the task...': 'Manus가 작업을 재생 중입니다...', 'Go to result': '결과로 이동',
   'Watch again': '다시 보기', 'Replay': '다시 보기', 'Try it yourself': '직접 시도하기',
 }
 export const isKo = ko

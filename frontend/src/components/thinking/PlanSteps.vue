@@ -72,9 +72,10 @@ function leave(el, done) {
 </script>
 
 <template>
-  <section class="plan" :class="{ 'is-open': open }">
+  <section class="plan" :class="{ 'is-open': open, 'has-thumb-action': $slots.thumbnail }">
+    <div v-if="$slots.thumbnail" class="plan-thumb-action"><slot name="thumbnail" /></div>
     <button type="button" class="plan-header" :aria-expanded="open" @click="open = !open">
-      <span class="plan-thumb" aria-hidden="true"><i/><i/><i/></span>
+      <span v-if="!$slots.thumbnail" class="plan-thumb" aria-hidden="true"><i/><i/><i/></span>
       <span class="plan-state" aria-hidden="true">
         <svg v-if="running" class="th-spin" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-opacity=".2" stroke-width="1.5" />
@@ -91,6 +92,7 @@ function leave(el, done) {
         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
 
+    <p v-if="$slots.thumbnail && open" class="plan-open-title">{{ displayTitle() }}</p>
     <Transition :css="false" @enter="enter" @leave="leave">
       <ol v-show="open" class="plan-list">
         <li v-for="step in steps" :key="step.id" class="step" :class="['is-' + step.status]">
@@ -146,6 +148,17 @@ function leave(el, done) {
 }
 .plan-header { height: 20px; color: var(--th-text); font-weight: 400; font-size: 14px; line-height: 20px; gap: 8px; }
 .plan-header:focus-visible, .step-row:focus-visible { outline: 2px solid var(--th-accent); outline-offset: 2px; border-radius: 6px; }
+.plan-thumb-action { float: left; margin-right: 12px; }
+.plan-thumb-action + .plan-header { width: calc(100% - 42px); margin-left: 42px; }
+.plan-thumb-action + .plan-header .plan-count { margin-left: 16px; }
+.plan-thumb-action ~ .plan-list { clear: both; }
+.plan.has-thumb-action.is-open { padding-bottom: 32px; }
+.has-thumb-action.is-open .plan-state, .has-thumb-action.is-open .plan-title { visibility: hidden; }
+.plan-open-title { margin: 10px 0 0; color: var(--th-muted); line-height: 20px; }
+.has-thumb-action .step-row { gap: 8px; padding: 4px 0; }
+.has-thumb-action .step.is-done .step-title { color: var(--th-text); }
+.has-thumb-action .check { background: none; color: var(--ok); }
+.has-thumb-action .check svg { width: 14px; height: 14px; }
 .plan-thumb { width: 30px; height: 20px; margin-right: 4px; flex: none; border-radius: 3px; background: var(--surface); border: 1px solid var(--a08); display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 3px; overflow: hidden; }
 .plan-thumb i { display: block; height: 2px; border-radius: 1px; background: #d6d6d4; }
 .plan-thumb i:first-child { width: 60%; background: #b9c6d8; }

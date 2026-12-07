@@ -26,7 +26,8 @@ const props = defineProps({
   dateTs: { type: Number, default: null },
   tail: { type: Number, default: 190 },        // bottom padding: 190 on the live page / 144 with the panel open
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
-  readonly: { type: Boolean, default: false }  // shared replay: no retry / share actions
+  readonly: { type: Boolean, default: false },  // shared replay: no retry / share actions
+  phoneShare: { type: Boolean, default: false },
 })
 const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'branch'])
 const scroller = ref(null)
@@ -164,7 +165,7 @@ defineExpose({ scroller })
 </script>
 
 <template>
-  <div class="chatcolscroll">
+  <div class="chatcolscroll" :class="{ 'phone-share': phoneShare }">
     <div ref="scroller" class="chat__scroll" data-test="chat-scroll" @scroll="onScroll">
       <div class="col" :class="{ split }" :style="{ paddingBottom: tail + 'px' }">
         <div v-if="dateTs" class="date" data-test="date-stamp">{{ fmtDate(dateTs) }}</div>
@@ -281,7 +282,7 @@ defineExpose({ scroller })
                 </button>
                 <button class="fall" data-test="view-all-files" @click="emit('open-files', b.attachments)">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.1 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.589 3.588A2.4 2.4 0 0 1 20 8v3.25"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m21 22-2.88-2.88"/><circle cx="16" cy="17" r="3"/></svg>
-                  <span>{{ t('View all files in this task') }}</span>
+                  <span>{{ t(phoneShare ? 'View all files' : 'View all files in this task') }}</span>
                 </button>
               </div>
             </div>
@@ -441,5 +442,20 @@ defineExpose({ scroller })
   .img{width:calc(50% - 4px);height:auto;aspect-ratio:1/1}
   .fchips{grid-template-columns:1fr}
   .fchip,.fall{width:100%}
+}
+@media (width < 768px){
+  .phone-share .chat__scroll{position:relative;top:.5px}
+  .phone-share .col{padding-inline:24px}
+  .phone-share .imgs{flex-flow:column nowrap}
+  .phone-share .img{width:204px;height:auto;max-width:100%;aspect-ratio:1;border-color:rgba(0,0,0,.03)}
+  .phone-share .fchips{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .phone-share .fchip,.phone-share .fall{width:100%;border-color:var(--a12)}
+  .phone-share .fchip__ico{width:32px}
+  .phone-share .fchip__txt{white-space:nowrap}
+  .phone-share .fchip__meta{overflow:hidden;text-overflow:ellipsis}
+  .phone-share .fall{height:55px;padding-bottom:0}
+}
+@media (width < 768px) and (prefers-color-scheme:dark){
+  .phone-share .img{border-color:rgba(255,255,255,.03)}
 }
 </style>
