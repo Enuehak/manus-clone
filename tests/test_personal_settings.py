@@ -192,6 +192,34 @@ def test_unreadable_model_key_does_not_consume_one_time_schedule(personal):
     assert c.patch(f"/api/v1/schedules/{sid}", json={"enabled": True}).status_code == 200
 
 
+def test_chat_created_schedule_inherits_settings_selected_model(personal, monkeypatch):
+    from app import main
+    from app.agent.tools import schedule_task
+
+    _, database = personal
+    model_id = keychat.store_key("fixture-only", "anthropic", model="fixture-model", db=database)["id"]
+    sid = database.create_session()
+    assert database.get_session(sid)["model_id"] is None
+
+    class StubRunner:
+        def __init__(self, sid, model, options, thinking_mode=None):
+            self.sid = sid
+            assert model == "anthropic/fixture-model"
+
+        async def run(self, prompt):
+            schedule_task({"prompt": prompt}, self.sid)
+
+    monkeypatch.setattr(main, "Runner", StubRunner)
+    monkeypatch.setattr(main, "runners", {})
+
+    async def chat():
+        await main._chat_message(sid, "Schedule fixture", model_id, None, None)
+        await main.runners[sid].task
+
+    asyncio.run(chat())
+    assert scheduler.list_schedules()[0]["model_id"] == model_id
+
+
 def test_computer_use_setting_gates_live_control(personal, monkeypatch):
     c, _ = personal
 
