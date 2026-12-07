@@ -26,6 +26,26 @@ def finish(result="evidence confirmed"):
     return call("step_complete", success=True, result=result)
 
 
+def test_schedule_replay_does_not_create_a_second_schedule(monkeypatch):
+    scheduled = []
+    first = call("schedule_task", prompt="Water plants", interval_seconds=60)
+    duplicate = call("schedule_task", prompt="Water plants", interval_seconds="60", delay_seconds=0)
+    r = runner(monkeypatch, first, finish(), duplicate, finish())
+
+    async def tool(_, name, args, ctx):
+        scheduled.append(name)
+        return {"schedule_id": "one"}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+
+    async def run():
+        assert (await r._act(None, {"id": "1"}, "Schedule plants", "", []))[0]
+        assert (await r._act(None, {"id": "2"}, "Confirm schedule", "", []))[0]
+
+    asyncio.run(run())
+    assert scheduled == ["schedule_task"]
+
+
 class Script:
     model = "script"
 

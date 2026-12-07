@@ -236,6 +236,7 @@ class Runner:
         self._overloaded: set[int] = set()
         self.task: asyncio.Task | None = None
         self.cleaning_up = False
+        self._scheduled: set[tuple[str, int, int]] = set()
 
     async def _model_json(self, model, messages):
         alternative = self.llm if model is self.planner else self.planner
@@ -459,6 +460,17 @@ class Runner:
                     return False, f"model could not produce a valid tool call ({type(e).__name__})"
                 continue
             tool, args = normalize_call(d)
+            schedule_key = None
+            if tool == "schedule_task":
+                try:
+                    schedule_key = (str(args.get("prompt", "")), int(args.get("interval_seconds", 0) or 0),
+                                    int(args.get("delay_seconds", 0) or 0))
+                except (TypeError, ValueError):
+                    pass  # the tool reports invalid arguments
+                if schedule_key in self._scheduled:
+                    msgs.append({"role": "user", "content": "That exact schedule was already created during this task. "
+                                                            "Do not create another copy."})
+                    continue
             if not tool:  # valid JSON but no tool chosen: a format retry, not a tool call
                 bad += 1
                 msgs.append({"role": "user", "content": 'Your reply had no "tool". Reply with ONE JSON object: '
@@ -561,6 +573,8 @@ class Runner:
                 failures[call_key] = last_error, attempts + 1
             else:
                 succeeded[call_key] = obs
+                if schedule_key is not None and content.get("schedule_id"):
+                    self._scheduled.add(schedule_key)
                 last_error = ""
                 failures.clear()  # a changed browser or workspace may make the earlier call valid
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
