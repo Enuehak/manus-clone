@@ -237,6 +237,7 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
 .share{display:grid;grid-template-columns:1fr;height:100%;background:var(--bg);overflow:hidden;font-family:var(--font-ui-ref)}
 .share.split{grid-template-columns:1fr 1fr}
 .share.split.max{grid-template-columns:0 1fr}
+.share.split.max .chatcol{overflow:hidden;visibility:hidden}
 .chatcol{position:relative;min-width:0;display:flex;flex-direction:column;height:100%;min-height:0}
 .sbar{position:absolute;top:0;right:4px;width:8px;z-index:5;pointer-events:none}
 .sbar::before{content:"";position:absolute;inset:2px;border-radius:7px;background:#737373;opacity:.5}
