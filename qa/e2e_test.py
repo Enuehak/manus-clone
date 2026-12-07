@@ -620,6 +620,25 @@ def manual_verification_code_pauses_until_submitted(c):
 
 
 @test
+def captcha_takeover_updates_to_framed_verification_code(c):
+    p = c.page
+    p.add_init_script("Object.defineProperty(navigator, 'language', {get: () => 'ko-KR'})")
+    fixture = """<button autofocus data-captcha onclick="this.remove(); frame.hidden = false">Continue</button>
+      <iframe id="frame" hidden srcdoc='<form><input autocomplete="one-time-code"></form>'></iframe>"""
+    sid = start_task(p, script(['browser_navigate', {'url': 'data:text/html,' + quote(fixture)}]))
+    card = p.locator('[data-test=activity-takeover]')
+    expect(card).to_contain_text('CAPTCHA', timeout=30000)
+    card.get_by_role('button', name='직접 조작').click()
+    expect(p.locator('[data-test=live-frame]')).to_be_visible()
+    expect(p.locator('[data-test=live-type]')).to_have_attribute('type', 'password')
+    p.locator('[data-test=live-surface]').press('Enter')
+    expect(p.locator('[data-test=activity-takeover]').last).to_contain_text('인증코드 직접 입력')
+    with p.expect_response(lambda r: r.url.endswith(f'/sandbox/{sid}/resume')) as early:
+        p.get_by_role('button', name='인증 완료', exact=True).click()
+    assert early.value.status == 409
+
+
+@test
 def mobile_task_layout(c):
     """A real (mock-model) task on a phone: nothing wider than the screen at 390 and 393 CSS px, DPR 3."""
     UA = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
@@ -665,7 +684,11 @@ def main():
             c = Ctx(b); t0 = time.time()
             try:
                 t(c)
-                expected_status = {'model_settings': 400, 'manual_verification_code_pauses_until_submitted': 409}.get(t.__name__)
+                expected_status = {
+                    'model_settings': 400,
+                    'manual_verification_code_pauses_until_submitted': 409,
+                    'captcha_takeover_updates_to_framed_verification_code': 409,
+                }.get(t.__name__)
                 errs = [e for e in c.errors if 'WebSocket' not in e and f'status of {expected_status}' not in e]
                 assert not errs, f'console errors: {errs}'
                 res.append((t.__name__, 'PASS', '')); print(f'PASS {t.__name__} ({time.time()-t0:.1f}s)', flush=True)

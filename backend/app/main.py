@@ -321,8 +321,11 @@ async def sandbox_input(sid: str, body: InputBody):
     args = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
         runner = runners.get(sid)
-        return await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None),
-                                takeover=bool(runner and runner.takeover))
+        gate = runner.takeover if runner else None
+        result = await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None), takeover=bool(gate))
+        if gate and (reason := result.get("requires_user")):
+            await runner.update_takeover_reason(gate, reason)
+        return result
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e)[:400])
 

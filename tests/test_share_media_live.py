@@ -436,8 +436,7 @@ def test_input_endpoint_drives_the_live_sandbox_and_repaints():
 
 
 def test_takeover_frame_only_reaches_live_input_caller(monkeypatch):
-    from types import SimpleNamespace
-    from app.agent.loop import runners
+    from app.agent.loop import Runner, runners
 
     sbx = FakeSbx('{"requires_user":"verification_code","screenshot_path":".mc/shots/1.jpg"}')
     sbx.sid = new_session()
@@ -447,9 +446,13 @@ def test_takeover_frame_only_reaches_live_input_caller(monkeypatch):
 
     sbx.read_b64 = read_frame
     monkeypatch.setitem(LIVE_SANDBOXES, sbx.sid, sbx)
-    monkeypatch.setitem(runners, sbx.sid, SimpleNamespace(takeover=True))
+    runner = Runner(sbx.sid, thinking_mode="fast")
+    runner.takeover = asyncio.Event()
+    runner._takeover_activity = {"kind": "takeover", "step_id": "1", "reason": "captcha"}
+    monkeypatch.setitem(runners, sbx.sid, runner)
     response = c.post(f"/api/v1/sandbox/{sbx.sid}/input", json={"action": "screenshot"})
     assert response.json()["screenshot_url"] == "data:image/jpeg;base64,/9g="
+    assert runner._takeover_activity["reason"] == "verification_code"
     token = c.post(f"/api/v1/sessions/{sbx.sid}/share").json()["token"]
     shared = c.get(f"/api/v1/share/{token}")
     assert shared.json()["files"] == []

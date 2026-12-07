@@ -150,6 +150,7 @@ class Runner:
         self.calls: dict[tuple[str, str], tuple[bool, str]] = {}
         self.steering: list[str] = []
         self.takeover: asyncio.Event | None = None
+        self._takeover_activity: dict | None = None
         self._takeover_lock = asyncio.Lock()
         self._call_seq = 0
         self._had_takeover = False
@@ -161,10 +162,19 @@ class Runner:
         if gate is None:
             return False
         status = await browser(sbx, "challenge_status", {})
-        if status.get("requires_user") or self.takeover is not gate:
+        if self.takeover is not gate:
+            return False
+        if reason := status.get("requires_user"):
+            await self.update_takeover_reason(gate, reason)
             return False
         gate.set()
         return True
+
+    async def update_takeover_reason(self, gate, reason):
+        activity = self._takeover_activity
+        if gate is self.takeover and activity and reason and reason != activity["reason"]:
+            self._takeover_activity = {**activity, "reason": reason}
+            await self.s.emit("agent_activity", self._takeover_activity)
 
     async def _take_control(self, st, epoch, reason):
         async with self._takeover_lock:
@@ -172,9 +182,10 @@ class Runner:
                 return
             self.takeover = asyncio.Event()
             self._had_takeover = True
+            self._takeover_activity = {"kind": "takeover", "step_id": st["id"], "reason": reason}
             with self.budget.pause():
                 try:
-                    await self.s.emit("agent_activity", {"kind": "takeover", "step_id": st["id"], "reason": reason})
+                    await self.s.emit("agent_activity", self._takeover_activity)
                     await self.s.emit("status_update", {"agent_status": "waiting"})
                     get_db().update_session(self.sid, status="waiting")
                     await asyncio.wait_for(self.takeover.wait(), timeout=600)
@@ -182,6 +193,7 @@ class Runner:
                     raise BudgetExceeded("human confirmation timed out") from None
                 finally:
                     self.takeover = None
+                    self._takeover_activity = None
             self._browser_epoch += 1
             get_db().update_session(self.sid, status="running")
             await self.s.emit("status_update", {"agent_status": "running"})

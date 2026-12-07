@@ -153,7 +153,7 @@ const filesList = computed(() => {
     <div v-if="controlling && s.takeover" class="takeover-overlay" @keydown.esc="controlling = false">
       <section class="takeover-panel" role="dialog" aria-modal="true" :aria-label="t('Human confirmation required')">
         <div class="takeover-browser">
-          <LiveControl :session-id="s.id" :secret-input="s.takeoverReason === 'verification_code'" @close="controlling = false" />
+          <LiveControl :session-id="s.id" secret-input @close="controlling = false" />
         </div>
         <div class="takeover-footer">
           <button type="button" :disabled="resuming" @click="resumeBrowser">{{ t(s.takeoverReason === 'verification_code' ? 'Verification complete' : 'I finished verification') }}</button>

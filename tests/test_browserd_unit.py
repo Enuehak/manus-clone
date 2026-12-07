@@ -261,6 +261,15 @@ def test_iframe_code_requires_takeover_and_is_masked(daemon):
     assert post({"action": "challenge_status"})["requires_user"] is None
 
 
+def test_human_browser_action_reports_changed_takeover_reason(daemon):
+    post, page = daemon.bd._post, daemon.page
+    page.captcha = True
+    assert post({"action": "inspect"})["requires_user"] == "captcha"
+    page.captcha = False
+    page.code_field = True
+    assert post({"action": "screenshot", "human": True})["requires_user"] == "verification_code"
+
+
 def test_close_answers_and_would_end_the_process(daemon, monkeypatch):
     exited = []
     monkeypatch.setattr(daemon.bd.os, "_exit", lambda code=0: exited.append(code))  # keep pytest alive

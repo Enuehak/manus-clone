@@ -165,7 +165,8 @@ def serve():
         restore_page()
         if kind not in ("inspect", "screenshot", "wait", "extract", "scroll"):
             state["index"] = []
-        state["challenge"] = state["challenge"] or verification_pending(page)
+        if a.get("human") or not state["challenge"]:
+            state["challenge"] = verification_pending(page) or state["challenge"]
         if state["challenge"]:
             out = {"requires_user": state["challenge"]}
         # screenshot goes to a file: stdout from the sandbox is size-capped, the backend reads the file binary-safe
