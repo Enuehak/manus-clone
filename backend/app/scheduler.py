@@ -4,11 +4,13 @@ interval_seconds=0 -> one-shot (disabled after it fires). Loop runs inside the s
 from __future__ import annotations
 import asyncio, os, time, uuid
 from .db import get_db
+from .models.keychat import sanitize
 
 MIN_INTERVAL = 60
 
 
 def add_schedule(prompt: str, interval_seconds: int = 0, delay_seconds: int = 0, origin_session: str = "") -> dict:
+    prompt = sanitize(prompt)
     if not prompt.strip():
         raise ValueError("prompt required")
     if interval_seconds and interval_seconds < MIN_INTERVAL:

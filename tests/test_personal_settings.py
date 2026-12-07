@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import crypto, db, scheduler
 from app.main import app
+from app.models import keychat
 from app.personal import agent_preferences
 from app.sandbox.base import LIVE_SANDBOXES
 
@@ -95,6 +96,17 @@ def test_automation_add_list_toggle_and_scheduler_flag(personal, monkeypatch):
     assert asyncio.run(scheduler.tick(time.time() + 300)) == []
     assert c.patch(url + "/" + sid, json={"enabled": True}).json()["enabled"] == 1
     assert c.patch(url + "/unknown", json={"enabled": True}).status_code == 404
+
+
+def test_automation_sanitizes_prompt_before_saving(personal):
+    c, database = personal
+    fixture = "sk-ant-api03-" + "Z" * 30
+    prompt = f"Do not use {fixture}"
+    expected = keychat.sanitize(prompt)
+    assert expected != prompt
+    response = c.post("/api/v1/schedules", json={"prompt": prompt})
+    assert response.json()["prompt"] == expected
+    assert database.x("SELECT prompt FROM schedules")[0]["prompt"] == expected
 
 
 def test_computer_use_setting_gates_live_control(personal, monkeypatch):
