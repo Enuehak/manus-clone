@@ -43,7 +43,7 @@ CASES = {
              ("code_exec",)),
     "preview": (f"code_exec으로 다음 Python을 실행해 서버를 시작한 뒤 preview_port 도구로 8788 포트를 "
                 f"열어 주세요.\n```python\n{SERVER_CODE}\n```",
-                ("code_exec", "preview_port")),
+                ("preview_port",)),
     "image": ("generate_image 도구로 제목이 QA-IMAGE이고 단계가 시작, 끝인 흐름도를 생성해 주세요.",
               ("generate_image",)),
     "slides": ("create_slides_doc 도구의 kind를 slides로 지정해서 QA-SLIDES 제목의 두 장짜리 "
@@ -53,6 +53,9 @@ CASES = {
     "timeout": ("타임아웃을 검증해 주세요. 먼저 code_exec 도구로 timeout=1, language=python, "
                 "code='import time; time.sleep(5)'를 실행하세요. 실패하면 code_exec에서 "
                 "`print('QA-RECOVERED')`를 실행하고 결과를 알려 주세요.", ("code_exec",)),
+    "timeout-ko": ("code_exec으로 `import time; time.sleep(5)`를 1초 안에 실행해 주세요. "
+                   "실패하면 code_exec으로 `print('QA-RECOVERED')`를 실행하고 결과를 알려 주세요.",
+                   ("code_exec",)),
     "timeout-json": ('아래 code_exec 인자에서 timeout 값을 그대로 넣어서 실제로 1초 타임아웃을 '
                      '확인한 뒤, code_exec으로 print("QA-RECOVERED")를 실행해 주세요. '
                      '{"language":"python","timeout":1,"code":"import time; time.sleep(5)"}', ("code_exec",)),
@@ -113,6 +116,8 @@ async def one(browser, base, key, timeout, shots):
     frames, sent, errors, event_ids = [], [], [], set()
     row = dict(case=key, success=False, first_s=None, total_s=None, raw_json=False, korean_ack=False)
     preview_text = ""
+    chat_text = []
+    search_error = ""
     artifact_ok = False
     intervened = False
     stopped_status = None
@@ -178,6 +183,10 @@ async def one(browser, base, key, timeout, shots):
             await page.wait_for_timeout(70)
         else:
             row["error"] = f"no terminal UI within {timeout}s"
+        chat_text = await page.locator(".row--agent .md").all_inner_texts()
+        row["raw_json"] |= any(RAW.search(text) for text in chat_text)
+        if key == "search":
+            search_error = " ".join(await page.locator('[data-test="web-error"]').all_inner_texts())
         if key in {"image", "slides", "document"}:
             artifact = next((f["data"] for f in frames
                              if f.get("event") in {"image_generated", "artifact"}), {})
@@ -204,9 +213,10 @@ async def one(browser, base, key, timeout, shots):
     row["models"] = [f["data"]["model"] for f in frames if f.get("event") == "model_selected"]
     success_run = "done" in events and bool(steps) and all(s["status"] == "completed" for s in steps.values())
     marker = {
-        "shell": "QA-SHELL", "file": "QA-FILE", "browser": "Example Domain",
+        "shell": "QA-SHELL", "file": "QA-FILE",
         "browser-paragraph": "This domain is for use in documentation examples",
-        "code": "391", "timeout": "QA-RECOVERED", "timeout-json": "QA-RECOVERED", "refresh": "QA-REFRESH",
+        "code": "391", "timeout": "QA-RECOVERED", "timeout-ko": "QA-RECOVERED",
+        "timeout-json": "QA-RECOVERED", "refresh": "QA-REFRESH",
         "steering": "QA-NEW", "retry": "QA-RETRY",
     }.get(key)
     content = [t.get("content", {}) for t in called]
@@ -214,7 +224,22 @@ async def one(browser, base, key, timeout, shots):
     outputs += [line.get("output", "") for c in content for line in c.get("console", [])]
     evidence = not marker or any(marker in str(x) for x in outputs)
     if key == "search":
-        evidence = any(c.get("results") for c in content)
+        results = next((c for c in content if c.get("results")), {})
+        row["search_engine"] = results.get("engine")
+        row["search_results"] = len(results.get("results", []))
+        row["korean_search_error"] = "웹 검색에 실패했어요" in (search_error + "\n".join(chat_text))
+        row["matching_result_link"] = next((r["url"] for r in results.get("results", [])
+                                            if chat_text and r["url"] in chat_text[-1]), None)
+        evidence = bool(row["matching_result_link"])
+    if key == "browser":
+        extracts = [t for t in called if t["function"] == "browser_extract"]
+        row["extracts"] = len(extracts)
+        row["extract_ms"] = extracts[0].get("duration_ms") if extracts else None
+        missing = bool(extracts and extracts[0]["content"].get("missing_selector") == "h1")
+        evidence = bool(missing and len(extracts) == 1 and chat_text
+                        and "페이지에 해당 요소가 없어요" in chat_text[-1]
+                        and "This domain is for use" not in chat_text[-1] and "Example Domain" not in chat_text[-1])
+        success_run = "done" in events and "failed" in row["steps"]
     if key == "preview":
         links = {
             linked_sid
@@ -223,13 +248,23 @@ async def one(browser, base, key, timeout, shots):
             for linked_sid in re.findall(r"/api/v1/preview/([\w-]+)/", f["data"].get("content", ""))
         }
         row["preview_loaded"] = "QA-PREVIEW" in preview_text
+        row["preview_execution_tool"] = next((t for t in row["tools"] if t in {"code_exec", "shell_exec"}), None)
         row["stale_preview_links"] = len(links - {sid})
-        evidence = row["preview_loaded"] and not row["stale_preview_links"]
+        row["preview_placeholder"] = bool(chat_text and "[expired preview]" in chat_text[-1])
+        active_url = next((c.get("url") for c in content if c.get("port") == 8788 and c.get("url")), None)
+        row["current_preview_link"] = bool(active_url and chat_text and active_url in chat_text[-1])
+        row["extra_preview_links"] = (chat_text[-1].replace(active_url, "").count("/api/v1/preview/")
+                                      if chat_text and active_url else None)
+        evidence = (row["preview_loaded"] and not row["stale_preview_links"]
+                    and not row["preview_placeholder"] and row["current_preview_link"] and row["extra_preview_links"] == 0)
     if key in {"image", "slides", "document"}:
         kind = {"image": {"image", "diagram"}, "slides": {"slides"}, "document": {"doc"}}[key]
         evidence = artifact_ok and any(c.get("kind") in kind for c in content)
-    if key in {"timeout", "timeout-json"}:
-        evidence &= any(c.get("timed_out") for c in content)
+    if key in {"timeout", "timeout-ko", "timeout-json"}:
+        timeout_tool = next((t for t in called if t["content"].get("timed_out")), {})
+        row["timeout_seconds"] = timeout_tool.get("args", {}).get("timeout")
+        row["timeout_tool_ms"] = timeout_tool.get("content", {}).get("duration_ms")
+        evidence &= row["timeout_seconds"] == 1
     if key in {"refresh", "steering", "stop"}:
         evidence &= intervened
     if key == "steering":

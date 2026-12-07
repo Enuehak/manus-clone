@@ -14,7 +14,7 @@
 | 코드 실행 | 수정 전 | 성공 — Python stdout `391` | 8.834 | 0.113 | 없음 | 표시 |
 | 미리보기 포트 | 수정 전 | 성공 — 실제 iframe에 `QA-PREVIEW` 표시 | 35.580 | 0.185 | 없음 | 표시 |
 | 같은 미리보기 재요청 | 수정 전 | 실패 — iframe은 표시됐으나 채팅에 다른 세션의 만료된 주소 1개가 포함됨 | 42.017 | 0.092 | 없음 | 표시 |
-| 같은 미리보기 재요청 | 수정 후 | 성공 — iframe 표시, 다른 세션 주소 0개 | 28.916 | 0.142 | 없음 | 표시 |
+| 같은 미리보기 재요청 | 1차 수정 후 | 부분 성공 — iframe 표시 및 다른 세션 주소 0개, 최종 답변에 `[expired preview]` 표시 | 28.916 | 0.142 | 없음 | 표시 |
 | 이미지 | 수정 전 | 성공 — 로컬 SVG 흐름도 생성 및 다운로드 | 9.902 | 0.119 | 없음 | 표시 |
 | 슬라이드 | 수정 전 | 성공 — `slides` 산출물 생성 및 다운로드 | 34.800 | 0.121 | 없음 | 표시 |
 | 문서 | 수정 전 | 성공 — `doc` 산출물 생성 및 다운로드 | 15.397 | 0.164 | 없음 | 표시 |
@@ -27,6 +27,26 @@
 | 중지 버튼 | 수정 후 | 성공 — 소켓 중지 후 세션 목록의 저장 상태가 `completed` | 19.309 | 0.144 | 없음 | 표시 |
 
 초기 계측기의 미리보기 버튼 선택자 및 Markdown 메시지 일치 오류는 계측기에서 수정했습니다. 표는 iframe/복원 재확인 수치를 사용합니다. 만료 주소 재현 행은 수정 전 화면과 저장 이벤트로 확인했습니다.
+
+## PR #13 후속 수정 — 동일 요청 재측정
+
+모두 Vue 화면에서 제출하고 실제 Ollama `lfm3:1.7b`로 실행했습니다. 타임아웃의 한국어 표현은 별도 입력이며, 공급원 전체 실패는 검색 응답만 HTTP 503으로 주입했습니다. 로그인·챌린지 우회 및 유료 API 호출은 없었습니다.
+
+| 요청 | 전체 전 → 후 (초) | 첫 응답 전 → 후 (초) | raw JSON / 한국어 즉시 안내 | 수정 후 검증 |
+|---|---:|---:|---|---|
+| Python 공식 문서 검색 | 38.070 → 31.487 | 0.146 → 0.124 | 없음 / 표시 | Bing 검색 결과 8개. 검색 결과 `https://docs.python.org/`와 답변 링크 `https://docs.python.org/3/`는 모두 `https://docs.python.org/3/`에서 HTTP 200 확인 |
+| 모든 검색 공급원 실패 (HTTP 503 주입) | 미측정 → 20.685 | 미측정 → 0.191 | 없음 / 표시 | 예상한 검색 실패. 앱 최종 답변에 공급원별 한국어 원인 표시 |
+| 자연어 타임아웃 (기존 `timeout=1` 문장) | 51.355 → 39.966 | 0.161 → 0.124 | 없음 / 표시 | 1.030초에 도구 타임아웃, 이어서 `QA-RECOVERED` 출력 |
+| 자연어 타임아웃 (`1초 안에`) | 미측정 → 33.418 | 미측정 → 0.162 | 없음 / 표시 | 1.022초에 도구 타임아웃, 이어서 `QA-RECOVERED` 출력 |
+| 브라우저 `h1` 추출 | 73.737 → 12.579 | 0.173 → 0.119 | 없음 / 표시 | 없는 `h1`을 1회 호출에서 91ms 만에 보고, 본문을 제목으로 대체하지 않음 |
+| 같은 미리보기 재요청 | 28.916 → 31.884 | 0.142 → 0.130 | 없음 / 표시 | iframe에 `QA-PREVIEW`, 최종 답변에 이번 주소만 표시, 이전/축약 주소 0개, `[expired preview]` 없음 |
+
+- 검색: DuckDuckGo가 챌린지를 반환하면 같은 공급원을 재시도하지 않고 Bing → Wikipedia를 시도합니다. HTML에 결과가 없거나 서비스가 일시적으로 응답하지 않을 때는 기존 Lite 경로도 유지했습니다. 공급원별 최대 3초로 제한하고, 모두 실패하면 최종 답변에서 이유를 표시합니다. 회귀 테스트: `test_web_search_challenge_switches_to_bing_without_retrying_duckduckgo`, `test_web_search_times_out_and_uses_wikipedia`, `test_ws_all_search_providers_failed_reports_korean_reason_in_final_chat`.
+- 실행 시간 제한: 셸 기본 60초, 코드 기본 30초를 유지하며, 사용자 입력의 명시적 시간 제한은 모델이 도구 인자를 생략해도 적용됩니다. 회귀 테스트: `test_execution_tools_have_distinct_defaults_and_shell_respects_explicit_timeout`, `test_user_timeout_is_enforced_when_model_omits_argument`.
+- 없는 요소: 브라우저가 명시된 선택자를 즉시 검사하고, 찾을 수 없으면 해당 단계에서 모델을 다시 호출하지 않고 그대로 보고합니다. 회귀 테스트: `test_ws_missing_browser_selector_is_terminal_without_waiting_or_substituting_body`.
+- 미리보기: 이전 주소·축약 주소·표시용 문구를 제거하고 최종 답변의 주소는 이번 실행의 `preview_port` 도구 결과에서 가져옵니다. 회귀 테스트: `test_final_preview_report_shows_only_current_tool_url`.
+
+재측정에서 모델은 같은 미리보기 요청의 서버 실행에 `code_exec` 대신 `shell_exec`를 골랐고, `preview_port`로 동일한 iframe을 열었습니다. 위 표의 성공은 서버를 시작한 도구가 아니라 이번 미리보기와 응답 주소를 확인한 결과입니다. 스크린샷: [검색 성공](real-qa-follow-up-search.png) · [검색 실패 안내](real-qa-follow-up-search-error.png) · [없는 h1](real-qa-follow-up-browser.png) · [새 미리보기 주소](real-qa-follow-up-preview.png).
 
 ## 버그 및 회귀 테스트
 
@@ -41,18 +61,19 @@
 
 | 명령 | 출력 |
 |---|---|
-| `python -m pytest tests -q` | `397 passed, 3 skipped, 4 warnings in 34.76s` |
-| `cd frontend && npx vite build` | `✓ 60 modules transformed.` / `✓ built in 866ms` |
+| `python -m pytest tests -q` | `409 passed, 1 skipped, 4 warnings in 49.79s` |
+| `cd frontend && npx vite build` | `✓ 60 modules transformed.` / `✓ built in 927ms` |
 | `NO_PROXY='*' bash -o pipefail qa/run_all.sh` | `SUMMARY: 20 passed, 0 failed of 20` (mock 모델·검색 fixture를 사용하는 별도 E2E) |
 
 ## 재현
 
 ```sh
-# Ollama에서 lfm3:1.7b를 내려받고 Vite를 :5173에 실행한 뒤, 백엔드는 backend/에서 실행합니다.
+# Ollama에서 lfm3:1.7b를 내려받고 Vite를 :5173에 실행한 뒤, 가상환경을 활성화한 셸에서 백엔드를 시작합니다.
 NO_PROXY='*' DATA_DIR=/path/to/isolated-data DEFAULT_MODEL=ollama_chat/lfm3:1.7b \
   OLLAMA_BASE_URL=http://127.0.0.1:11434 SANDBOX_MODE=local python -m uvicorn app.main:app --port 8000
 # 저장소 루트에서 실행합니다.
 NO_PROXY='*' python qa/real_frontend_requests.py --out /path/to/measurements.jsonl --shots /path/to/shots
+# 후속 수정만 확인하려면 --cases search timeout timeout-ko browser preview 를 지정합니다.
 # 오류 주입용 프록시를 별도 프로세스로 띄우고, 백엔드 OLLAMA_BASE_URL을 :11435로 변경합니다.
 python qa/real_frontend_requests.py --ollama-proxy
 NO_PROXY='*' python qa/real_frontend_requests.py --cases retry --out /path/to/retry.jsonl
