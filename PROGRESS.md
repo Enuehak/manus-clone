@@ -202,3 +202,13 @@ Files: `frontend/src/{stores/session.js,stores/ws.js,views/TaskView.vue,lib/mode
 - 측정(aarch64): vite build 4.65s 성공 / e2e `sh qa/run_all.sh` **56 passed, 0 failed of 56** (460s) / `pytest -q tests` **610 passed, 10 skipped, 0 failed** (339s). 건너뛴 10개 중 9개는 Chromium 라이브러리 미설치 때문 — 라이브러리 넣고 test_tools.py+test_generic_work.py 재실행 **104 passed, 1 skipped** (262s).
 - GitHub: hark/fix-ui-search-1208, hark/features-1208, hark/integration-1208 origin에 push. main·devin/* 무변경, PR 병합 없음, worker-fanout.yml 미실행.
 - 배포: **안 함.** Hark 샌드박스의 토큰 주입 게이트웨이가 `api.rm2.thpm.p1.openshiftapps.com:6443`에 연결 못 함 (`502 upstream unreachable`, 2회). 토큰 거부(401/403)는 아님. 라이브는 이전 버전 그대로: `/api/health` 200, model `ollama_chat/lfm3:1.7b`.
+
+## 2026-12-08 07:54– KST — 실수 방지 가드레일·메타인지·5단계 사고·20개 패턴 배선 (배포 막힘)
+브랜치 `feat/thinking-live-1208`, 커밋 `041ca9a` (origin push 완료).
+- **신규 모듈**: `agent/guard.py`(위험 게이트·효과 검증·오류 분류 재시도·코드 문법 검사·도구 예산·호출 식별), `agent/metacog.py`(확인/추정/미확인 원장, META·GOAL_CHECK·리포트 프롬프트, 전략 결정), `agent/context.py`(요청·제약·스티어링·확인 사실 핀 고정 + 트리밍), `agent/patterns.py`(20개 저장소→훅 레지스트리), `agent/playbooks.py`(체험단 규칙).
+- **loop.py**: 단계 시작 전 메타인지 문장, 실패 시 원인·성공가능성 평가(`_judge`)·필요시 `_escalate`(한 단계 상향)·`_need_user`(결제/삭제/비밀번호/인증 → `needs_user_action`+`wait`), 도구 결과 후 효과·문법 검증, 일시 오류만 1회 재시도, 완료 직전 `_goal_repair`(deep/max, 보완 1회), 최종 답변에 “확인한 것/확인하지 못한 것” 분리.
+- **5단계 사고**: `instant/fast/balanced/deep/max`(level 1–5, 기본 balanced 유지, 기존 3개 이름 호환, `instant→fast`·`max→deep` 모델 배치 공유), `GET /api/v1/thinking`.
+- **UI**: 하단 겹침은 tail(144px) < 실제 하단 스택(≈179px) 때문 — `TaskView`가 `.bottom` 높이를 ResizeObserver로 재서 tail 전달 + 스크림 그라디언트. 5단계 피커(레벨 미터·체크·모델), 메타인지 사고선, `needs_user_action` 카드, 컴포저·스텝 배지 마감.
+- **실측**: pytest 26개 파일 분할 실행 **643 passed / 11 skipped / 0 failed**(신규 `tests/test_guardrails_metacog.py` 35개 포함) · `vite build` OK · UI 실측 스크린샷 `qa/screens/{bottom-layout-fixed,thinking-popover,thinking-max-task,needs-user-action}.png` (결제 클릭 유도 태스크가 `needs_user_action kind=payment` + `wait`로 멈추고 카드 렌더 확인).
+- **배포: 안 됨(접근 차단).** 이 워크스페이스에서 `:6443` 차단, `oc`·kubeconfig 없음, GCP `free-bot-vm`(35.224.146.50)은 22번 열림·키 인증 실패, Vultr 점프호스트(64.176.237.211) 22번 타임아웃, `oc-bridge` 라우트 503(엔드포인트 없음), OpenShift 콘솔은 이 원격 브라우저에서 `ERR_TUNNEL_CONNECTION_FAILED`. `salt-ci` SA 토큰(`~/.oc_token`)은 2027-11-28까지 유효하므로 `:6443`이 열린 곳이면 바로 배포 가능.
+
