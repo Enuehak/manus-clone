@@ -830,3 +830,12 @@ def test_final_report_is_plain_and_in_the_users_language():
     bad = final_report(steps + [{"description": "Deploy", "status": "failed", "result": "turn limit reached"}], "do it")
     assert "did not finish" in bad and "- Deploy: turn limit reached" in bad and "- notes.md written" in bad
     assert "{" not in final_report([{"description": "x", "status": "completed", "result": '{"tool": "a", "args": {}}'}], "x")
+
+
+def test_relevant_memory_drops_unrelated_task_results():
+    rows = [{"kind": "task_result", "content": "Mock task: hello.txt contains 'hello', notes.md contains 'done'; files verified"},
+            {"kind": "preference", "content": "Answer in Korean"},
+            {"kind": "task_result", "content": "Quarterly sales report: revenue chart saved as sales.png"}]
+    assert loopmod.relevant_memory("List the files in the working folder.", rows) == [rows[1]]
+    assert loopmod.relevant_memory("Update the quarterly sales report chart", rows) == [rows[1], rows[2]]
+    assert loopmod.relevant_memory("anything", None) == []

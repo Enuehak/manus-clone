@@ -77,6 +77,27 @@ def plan_text(description: object) -> str:
     return _CLAIMED.sub("", str(description or "")).strip()[:300]
 
 
+MEMORY_NOTE = ("Relevant memory (notes from earlier, separate tasks; their files are NOT in this workspace -- "
+               "do not plan steps about them unless the request names them):")
+_STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "file", "files", "folder", "working",
+         "write", "read", "make", "create", "list", "show", "tell", "print", "run", "use", "text", "line", "back",
+         "containing", "named", "inside", "output", "command", "shell", "current", "today", "please"}
+
+
+def _words(text: object) -> set[str]:
+    raw = "".join(c.lower() if c.isalnum() else " " for c in str(text or "")).split()
+    return {w for w in raw if len(w) > 2 and w not in _STOP}
+
+
+def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
+    """Memory rows worth showing the planner: notes and preferences always, an old task result only when it shares
+    at least two meaningful words with the request (one common word like "files" pulled in unrelated tasks,
+    and a small model then planned steps about files that live in another task's workspace)."""
+    want = _words(message)
+    return [m for m in rows or []
+            if m.get("kind") != "task_result" or len(want & _words(m.get("content"))) >= 2]
+
+
 def normalize_call(d: dict) -> tuple[str, dict]:
     """(tool, args) from a model reply: alias names, args given at top level, a bare result."""
     tool = str(d.get("tool") or d.get("name") or d.get("function") or "").strip()
@@ -130,8 +151,8 @@ class Runner:
         sbx = make_sandbox(self.sid)
         try:
             await s.emit("sandbox", await sbx.start())
-            mem = "\n".join(m["content"] for m in db.search_memory(message))
-            ctx = message + (f"\n\nRelevant memory:\n{mem}" if mem else "")
+            mem = "\n".join(m["content"] for m in relevant_memory(message, db.search_memory(message)))
+            ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
             mode = self.thinking
             cap = thinking.step_cap(mode, settings.max_steps)
             if settings.intent_expansion and mode.intent:
