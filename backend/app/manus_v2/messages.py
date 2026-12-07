@@ -31,11 +31,12 @@ async def remote_file(url, path):
             async with client.stream("GET", target, headers=headers, extensions=extensions) as result:
                 result.raise_for_status()
                 size = 0
-                with path.open("xb") as output:
+                with path.open("xb", buffering=0) as output:
                     async for chunk in result.aiter_bytes():
                         size += len(chunk)
                         if size > MAX_EMBEDDED_FILE:
                             invalid("Attachment exceeds the file size limit")
+                        files.check_storage(len(chunk), purge_expired=True)
                         output.write(chunk)
     except (httpx.HTTPError, TimeoutError):
         invalid("Could not download attachment")
@@ -83,7 +84,11 @@ async def parse(data):
                 name = files.filename(string(part, "filename", upload["filename"]))
                 path = files.filepath(store.new_id("attachment"))
                 temporary.append(path)
-                await asyncio.to_thread(shutil.copyfile, files.filepath(upload["id"]), path)
+                with files.filepath(upload["id"]).open("rb") as input_file:
+                    files.check_storage(upload["bytes"], purge_expired=True)
+                    with path.open("xb") as output:
+                        output.truncate(upload["bytes"])
+                        await asyncio.to_thread(shutil.copyfileobj, input_file, output)
             else:
                 if source == "file_url":
                     outbound.checked_url(value, https_only=False)
@@ -106,6 +111,7 @@ async def parse(data):
                         invalid("Invalid base64 attachment")
                     if len(binary) > MAX_EMBEDDED_FILE:
                         invalid("Attachment exceeds the file size limit")
+                    files.check_storage(len(binary), purge_expired=True)
                     path.write_bytes(binary)
             mime = string(part, "mime_type", guessed_mime or mimetypes.guess_type(name)[0] or "application/octet-stream")
             attachments.append((name, path, mime))

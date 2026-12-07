@@ -271,6 +271,23 @@ def test_task_send_message_follow_up_and_agent_main(local):
     assert main["task_id"] == agent["task_id"]
 
 
+def test_retained_inputs_share_the_upload_quota(local, monkeypatch):
+    monkeypatch.setattr(files, "MAX_STORAGE", 10)
+    fid = upload(local, "source.txt", b"1234")
+    message = {"content": [
+        {"type": "text", "text": 'MOCK_SCRIPT: [["message_ask_user",{"text":"Continue?"}]]'},
+        {"type": "file", "file_id": fid},
+    ]}
+    sid = success(post(local, "task.create", agent_profile="lite", message=message))["task_id"]
+    settled(local, sid, "waiting")
+    success(post(local, "task.stop", task_id=sid))
+    failure(post(local, "task.create", message=message), 429, "resource_exhausted")
+    pending_upload = success(post(local, "file.upload", filename="other.txt"))
+    failure(local.put(pending_upload["upload_url"], content=b"123"), 429, "resource_exhausted")
+    success(post(local, "task.delete", task_id=sid))
+    assert local.put(pending_upload["upload_url"], content=b"123").status_code == 200
+
+
 def test_task_stop_and_delete(local, monkeypatch):
     from app.agent.loop import Runner
 

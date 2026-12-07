@@ -40,6 +40,26 @@ def uploaded(fid):
     return record
 
 
+def check_storage(additional_bytes, *, purge_expired=False):
+    now = store.now()
+    active = 0
+    for record in store.entries("upload"):
+        if record["status"] != "uploaded":
+            continue
+        if purge_expired and record["expires"] <= now:
+            filepath(record["id"]).unlink(missing_ok=True)
+            store.take("upload", record["id"])
+        else:
+            active += record["bytes"]
+    for path in filepath("").glob("attachment_*"):
+        try:
+            active += path.stat().st_size
+        except FileNotFoundError:
+            continue
+    if active + additional_bytes > MAX_STORAGE:
+        raise Error("resource_exhausted", "Account upload quota exceeded")
+
+
 def public_file(record):
     return {k: record[k] for k in ("id", "filename", "status", "created_at")}
 
@@ -78,15 +98,7 @@ async def put_content(fid: str, token: str, request: Request):
                     invalid("File exceeds the upload size limit")
                 output.write(chunk)
         now = store.now()
-        active = 0
-        for r in store.entries("upload"):
-            if r["expires"] <= now and r["status"] == "uploaded":
-                filepath(r["id"]).unlink(missing_ok=True)
-                store.take("upload", r["id"])
-            elif r["status"] == "uploaded":
-                active += r["bytes"]
-        if active + total > MAX_STORAGE:
-            raise Error("resource_exhausted", "Account upload quota exceeded")
+        check_storage(total, purge_expired=True)
         record.update(status="uploaded", bytes=total, expires=now + 48 * 3600)
         del record["token_hash"]
         store.put("upload", fid, record)
