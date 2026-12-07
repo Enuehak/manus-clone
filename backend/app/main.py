@@ -10,7 +10,7 @@ from .agent.loop import Runner, ToolCtx, runners
 from .models.providers import detect, verify, BadKey
 from .models import keychat
 from . import crypto, scheduler, alexa, share as sharemod
-from .sandbox.base import PREVIEWS, LIVE_SANDBOXES
+from .sandbox.base import PREVIEWS, LIVE_SANDBOXES, stop_retained_previews
 from .agent.tools import live_input
 from .workers import distributed as dw
 from .workers import store as worker_store
@@ -53,6 +53,11 @@ async def _start_scheduler():
         pass
     if scheduler.enabled():
         app.state.sched = asyncio.create_task(scheduler.loop())
+
+
+@app.on_event("shutdown")
+async def _close_retained_previews():
+    await stop_retained_previews()
 
 
 @app.get("/api/v1/files/{fid}")

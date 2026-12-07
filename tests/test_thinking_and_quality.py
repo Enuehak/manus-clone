@@ -1,6 +1,6 @@
 """Thinking modes (fast/balanced/deep) and the agent-quality work: prompt, tool routing, JSON repair,
 evidence-grounded self-verify, model-switch continuity and the seeded project memory."""
-import asyncio, json, os, sys, tempfile
+import asyncio, json, os, socket, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), DEFAULT_MODEL="mock", SANDBOX_MODE="local", SCHEDULER_ENABLED="0")
 import pytest
@@ -13,6 +13,7 @@ from app.db import get_db
 from app.llm import LLM, MockLLM, clean_messages, normalize, parse_json, strip_think
 from app import memory_seed, crypto
 from app.models import keychat
+from app.sandbox import base as sandbox_base
 from app.sandbox.base import preview_route_manifest
 
 
@@ -68,7 +69,7 @@ class ScriptLLM:
         return {}
 
 
-def run_ws(monkeypatch, message="do it", thinking_mode=None, llm=None, sid=None, model_id=None):
+def run_ws(monkeypatch, message="do it", thinking_mode=None, llm=None, sid=None, model_id=None, client=None):
     llm = llm or ScriptLLM()
     monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: llm)
     sid = sid or "t" + os.urandom(4).hex()
@@ -78,7 +79,7 @@ def run_ws(monkeypatch, message="do it", thinking_mode=None, llm=None, sid=None,
     if model_id is not None:
         frame["model_id"] = model_id
     frames = []
-    with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
+    with (client or TestClient(app)).websocket_connect("/api/v1/ws/chat") as ws:
         ws.send_json(frame)
         for _ in range(400):
             f = ws.receive_json()
@@ -381,6 +382,77 @@ def test_final_preview_report_shows_only_current_tool_url(monkeypatch):
     assert stale not in report and "[expired preview]" not in report
     assert "/api/v1/preview/.../" not in report and "(URL:" not in report
     assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
+
+
+def test_preview_recovers_from_empty_shell_and_is_served_after_completion(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    code = ("import subprocess, sys\n"
+            "open('index.html', 'w').write('preview-is-ready')\n"
+            f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)")
+    llm = ScriptLLM(first_tool=("shell_exec", {}))
+    with TestClient(app) as client:
+        sid, frames, _ = run_ws(
+            monkeypatch, message=f"code_exec으로 실행한 다음 preview_port 도구로 {port} 포트를 열어 주세요.\n```python\n{code}\n```",
+            thinking_mode="fast", llm=llm, client=client)
+        calls = [e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called"]
+        assert [c["function"] for c in calls] == ["shell_exec", "code_exec", "preview_port"]
+        assert "needs a non-empty args.command" in calls[0]["content"]["error"]
+        assert any("needs a non-empty args.command" in prompt for prompt in llm.users)
+        url = calls[-1]["content"]["url"]
+        assert url in events(frames, "message")[-1]["data"]["content"]
+        assert client.get(url).text == "preview-is-ready"
+    assert sid not in sandbox_base.PREVIEWS
+
+
+def test_preview_does_not_report_an_unserved_port(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        _, frames, _ = run_ws(monkeypatch, message=f"Open preview_port {port}.", thinking_mode="fast",
+                              llm=ScriptLLM(first_tool=("preview_port", {"port": port})))
+    assert not events(frames, "preview")
+    report = events(frames, "message")[-1]["data"]["content"]
+    assert "No working preview URL was verified" in report
+    assert "/api/v1/preview/" not in report
+
+
+def test_search_report_prefers_grounded_documentation_over_model_homepage(monkeypatch):
+    homepage, docs = "https://project.example/", "https://docs.project.example/"
+
+    async def search(query, limit):
+        return {"results": [{"url": homepage}, {"url": docs}]}
+
+    class WrongCitation(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = f"Read the docs at [homepage]({homepage}) or https://invented.example/."
+            return reply
+
+    monkeypatch.setattr(toolmod.web, "web_search", search)
+    _, frames, _ = run_ws(monkeypatch, message="Find the official Project documentation.",
+                          thinking_mode="fast", llm=WrongCitation(first_tool=("web_search", {"query": "Project docs"})))
+    report = events(frames, "message")[-1]["data"]["content"]
+    assert docs in report
+    assert homepage not in report and "invented.example" not in report
+
+
+def test_explicit_web_search_recovers_when_model_chooses_preview(monkeypatch):
+    message = "Use web_search to find the official Project documentation."
+    docs = "https://docs.project.example/"
+
+    async def search(query, limit):
+        assert query == message
+        return {"results": [{"url": docs}]}
+
+    monkeypatch.setattr(toolmod.web, "web_search", search)
+    _, frames, _ = run_ws(monkeypatch, message=message, thinking_mode="fast",
+                         llm=ScriptLLM(first_tool=("preview_port", {"port": 8788})))
+    assert not events(frames, "preview")
+    assert docs in events(frames, "message")[-1]["data"]["content"]
 
 
 def test_model_switch_keeps_the_session_context(monkeypatch):

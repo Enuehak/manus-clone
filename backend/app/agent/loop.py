@@ -6,11 +6,12 @@ How much of that runs is set by the thinking mode (fast | balanced | deep, see t
 from __future__ import annotations
 import asyncio, json, re, time
 from contextlib import nullcontext
+from urllib.parse import urlsplit
 from ..config import settings
 from ..db import get_db
 from ..events import streams
 from ..llm import get_llm
-from ..sandbox.base import make_sandbox
+from ..sandbox.base import PREVIEW_GRACE_SECONDS, make_sandbox, retain_preview, stop_retained_preview
 from ..workers import distributed as dw
 from . import thinking
 from .reply import ACK_KO, ack_for, final_report, sanitize
@@ -70,6 +71,8 @@ TOOL_ALIASES = {"read_file": "file_read", "write_file": "file_write", "shell": "
                 "run_shell": "shell_exec", "exec": "shell_exec", "search": "web_search", "fetch": "web_fetch",
                 "complete": "step_complete", "finish": "step_complete", "done": "step_complete",
                 "complete_step": "step_complete", "notify": "message_notify", "ask_user": "message_ask_user"}
+_EXEC_ARGS = {"shell_exec": ("command", "timeout"), "code_exec": ("code", "language", "timeout"),
+              "preview_port": ("port",)}
 _CLAIMED = re.compile(r"\s*(?:Tool result|Expected result|Result)\s*:.*$", re.I | re.S)
 
 
@@ -90,6 +93,16 @@ _PREVIEW_LINK = re.compile(
     r"|https://sbx-[a-z0-9-]{1,12}-[0-9a-f]{4}-p[0-9]+(?:-[a-z0-9-]+)?"
     r"(?:\.[a-z0-9-]+)+(?:/[^\s<>\"'\x60)\]]*)?(?![a-z0-9.-])"
 )
+_PREVIEW_REQUEST = re.compile(
+    r"""(?<![A-Za-z0-9_"'])preview_port(?![A-Za-z0-9_"'])|\b(?:open|expose|show)\b[^.\n]*\bpreview\b|미리보기""",
+    re.I,
+)
+_PREVIEW_PORT = re.compile(r"(?:preview_port[^\d\n]{0,24}|\bport\s*)(\d{1,5})\b|(\d{1,5})\s*포트", re.I)
+_RUN_CODE = re.compile(r"(?<![A-Za-z0-9_])code_exec(?![A-Za-z0-9_])", re.I)
+_FENCED_CODE = re.compile(r"```(python|py|javascript|js|node)\s*\n(.*?)```", re.I | re.S)
+_DOCS = re.compile(r"\b(?:docs|documentation)\b|문서", re.I)
+_WEB_SEARCH_REQUEST = re.compile(r"(?<!\w)web_search(?!\w)", re.I)
+_SEARCH_LINK = re.compile(r"\[([^\]]*)\]\(\s*https?://[^\s)]+\s*\)|https?://[^\s<>\[\]`)\"']+")
 _STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "file", "files", "folder", "working",
          "write", "read", "make", "create", "list", "show", "tell", "print", "run", "use", "text", "line", "back",
          "containing", "named", "inside", "output", "command", "shell", "current", "today", "please"}
@@ -103,6 +116,26 @@ def _words(text: object) -> set[str]:
 def _without_preview_links(text: str) -> str:
     text = _PREVIEW_LINK.sub("", text).replace("[expired preview]", "")
     return re.sub(r"\s*\(URL:\s*\)", "", text)
+
+
+def _search_report(result: str, sources: list[dict], message: str) -> str:
+    korean = ack_for(message) == ACK_KO
+    label = "검색 출처" if korean else "Search sources"
+    urls = list(dict.fromkeys(r["url"] for r in sources))
+    if _DOCS.search(message):
+        def docs_rank(url):
+            try:
+                parts = urlsplit(url)
+            except ValueError:
+                return False, False, False
+            host = parts.hostname or ""
+            docs_host = bool(_DOCS.search(host))
+            docs_path = bool(_DOCS.search(parts.path))
+            return (docs_host or docs_path, bool(_words(host) & _words(message)), docs_host)
+
+        return f"{label}: {max(urls, key=docs_rank)}"
+    text = _SEARCH_LINK.sub(lambda m: m[1] or "", result).strip()
+    return (f"{text}\n" if text else "") + f"{label}: " + " · ".join(urls[:3])
 
 
 def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
@@ -133,6 +166,8 @@ def normalize_call(d: dict) -> tuple[str, dict]:
     tool = str(d.get("tool") or d.get("name") or d.get("function") or "").strip()
     tool = TOOL_ALIASES.get(tool, tool)
     args = d.get("args") if isinstance(d.get("args"), dict) else d.get("arguments") if isinstance(d.get("arguments"), dict) else {}
+    if keys := _EXEC_ARGS.get(tool):
+        args = {**{k: d[k] for k in keys if k in d}, **args}
     if not tool and ("result" in d or "success" in d):
         tool = "step_complete"
     if tool == "step_complete" and not args:
@@ -165,6 +200,13 @@ class Runner:
         self.request_timeout: int | None = None
         self.distinct_request_timeouts = False
         self.preview_urls: dict[int, str] = {}
+        self.preview_requested = False
+        self.requested_port: int | None = None
+        self.preview_code: dict | None = None
+        self.preview_code_ran = False
+        self.search_sources: dict[str, list[dict]] = {}
+        self.search_request = ""
+        self.search_attempted = False
 
     def _plan_ev(self, steps: list[dict]) -> dict:
         return {"steps": steps, "thinking_mode": self.thinking.name}
@@ -180,12 +222,25 @@ class Runner:
         limits = {max(1, int(next(g for g in match.groups() if g))) for match in _REQUEST_TIMEOUT.finditer(message)}
         self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
         self.distinct_request_timeouts = len(limits) > 1
+        self.preview_requested = bool(_PREVIEW_REQUEST.search(message))
+        if _WEB_SEARCH_REQUEST.search(message):
+            self.search_request = message
+        if self.preview_requested:
+            if port_match := _PREVIEW_PORT.search(message):
+                port = int(next(g for g in port_match.groups() if g))
+                if 1024 <= port <= 65535:
+                    self.requested_port = port
+            code = _FENCED_CODE.findall(message)
+            if _RUN_CODE.search(message) and len(code) == 1 and code[0][1].strip():
+                self.preview_code = {"language": code[0][0].lower(), "code": code[0][1]}
         await s.emit("status_update", {"agent_status": "running"})
         await s.emit("message", {"role": "user", "content": message})
         await s.emit("message", {"role": "assistant", "content": ack_for(message)})  # instant ack, no LLM
         await s.emit("model_selected", {"model": self.llm.model})
         db.update_session(self.sid, status="running")
+        await stop_retained_preview(self.sid)
         sbx = make_sandbox(self.sid)
+        keep_preview = False
         try:
             await s.emit("sandbox", await sbx.start())
             mem = "\n".join(m["content"] for m in relevant_memory(message, db.search_memory(message)))
@@ -229,35 +284,53 @@ class Runner:
                     await s.emit("message", {"role": "assistant", "content": msg})
             await s.emit("plan", self._plan_ev(steps))
             history: list[str] = []
-            for st in steps:
+            for index, st in enumerate(steps):
                 st["status"] = "running"
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
-                res = await self._step(sbx, st, ctx, history)
+                res = await self._step(sbx, st, ctx, history, last=index == len(steps) - 1)
                 if res is None:
                     return  # waiting for user
-                st.update(status="completed" if res[0] else "failed", result=res[1])
+                result = res[1]
+                if sources := self.search_sources.get(st["id"]):
+                    result = _search_report(result, sources, message)
+                st.update(status="completed" if res[0] else "failed", result=result)
                 history.append(f"Step {st['id']} ({st['description']}): {res[1]}")
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
-            summary = _without_preview_links(final_report(steps, message)).rstrip()
+            report_steps = steps
+            if self.search_sources and _DOCS.search(message):
+                report_steps = [
+                    st if st["id"] in self.search_sources else
+                    {**st, "result": _SEARCH_LINK.sub(lambda m: m[1] or "", st["result"]).strip()}
+                    for st in steps
+                ]
+            summary = _without_preview_links(final_report(report_steps, message)).rstrip()
+            memory_summary = summary
             if self.preview_urls:
                 korean = ack_for(message) == ACK_KO
                 label = "미리보기" if korean else "Preview"
                 lifetime = ("미리보기 주소는 샌드박스가 실행 중일 때만 열려요. 작업이 끝나면 닫혀요."
                             if korean else "Preview links work only while the sandbox is running and close when the task ends.")
+                if self.preview_requested:
+                    lifetime = (f"작업이 끝나도 {PREVIEW_GRACE_SECONDS}초 동안 미리보기를 열 수 있어요." if korean
+                                else f"Preview links stay open for {PREVIEW_GRACE_SECONDS} seconds after the task ends.")
                 summary += f"\n\n{lifetime}\n\n" + "\n".join(
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
-            db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
+            db.add_memory("task_result", f"{title}: {memory_summary[:500]}", self.sid)
             await s.emit("done", {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")
+            keep_preview = self.preview_requested and bool(self.preview_urls)
         except Exception as e:  # keep failures in the log
             await s.emit("error", {"error": f"{type(e).__name__}: {e}"})
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
         finally:
             self.cleaning_up = True
-            await sbx.stop()
+            if keep_preview:
+                retain_preview(sbx)
+            else:
+                await sbx.stop()
 
     async def _review_plan(self, plan: dict, ctx: str, cap: int) -> dict:
         """deep: one review pass over the plan. A malformed or failing review keeps the original plan."""
@@ -279,8 +352,77 @@ class Runner:
         out["steps"] = good
         return out
 
-    async def _step(self, sbx, st, ctx, history):
-        return await self._act(sbx, st, st["description"], ctx, history)
+    async def _step(self, sbx, st, ctx, history, last=False):
+        recover_script = last and self.requested_port is not None and self.preview_code is not None
+        result = await self._act(sbx, st, st["description"], ctx, history, recover_script=recover_script)
+        if result is not None and last and self.search_request and not self.search_attempted:
+            content, _ = await self._call_tool(sbx, st, "web_search", {"query": self.search_request}, "search_recovery")
+            result = (bool(content.get("results")), content.get("error", ""))
+        if result is None or not last or not self.preview_requested:
+            return result
+        self.preview_urls = {port: url for port, url in self.preview_urls.items() if await sbx.preview_ready(port)}
+        korean = ack_for(ctx) == ACK_KO
+        opened = "미리보기가 열렸어요." if korean else "The preview is open."
+        if self.preview_urls:
+            return (True, opened) if recover_script else result
+
+        if self.requested_port is None:
+            return False, "작동하는 미리보기 주소를 확인하지 못했어요." if korean else "No working preview URL was verified."
+        port = self.requested_port
+        if self.preview_code and not self.preview_code_ran:
+            args = dict(self.preview_code)
+            if self.request_timeout is not None:
+                args["timeout"] = self.request_timeout
+            await self._call_tool(sbx, st, "code_exec", args, "preview_launch")
+        content, _ = await self._call_tool(sbx, st, "preview_port", {"port": port}, "preview_check")
+        if content.get("url"):
+            return True, opened
+        return False, (f"{port} 포트에서 작동하는 미리보기 주소를 확인하지 못했어요." if korean
+                       else f"No working preview URL was verified on port {port}.")
+
+    async def _call_tool(self, sbx, st, tool, args, turn, brief="", subagent_id=None, ctx=""):
+        s = self.s
+        cid = f"call_{st['id']}_{turn}" + (f"_{subagent_id}" if subagent_id is not None else "")
+        tag = {"subagent_id": subagent_id} if subagent_id is not None else {}
+        base = {"tool_call_id": cid, "name": TOOLKIT.get(tool, tool), "function": tool, "args": args,
+                "brief": brief, "step_id": st["id"], **tag}
+        await s.emit("tool", {**base, "status": "calling"})
+        t0 = time.time()
+        try:
+            if subagent_id is not None and tool not in SUBAGENT_TOOLS:
+                raise ValueError(f"tool {tool} not available to sub-agents")
+            if tool == "preview_port" and self.search_request and not self.preview_requested:
+                raise ValueError("The user asked for web_search, not preview_port.")
+            if tool == "preview_port" and self.preview_requested:
+                port = int(args.get("port", 0))
+                if not 1024 <= port <= 65535:
+                    raise ValueError("preview_port needs args.port between 1024 and 65535.")
+                if self.requested_port is not None and port != self.requested_port:
+                    raise ValueError(f"Use the requested preview port {self.requested_port}.")
+                if self.preview_code and not self.preview_code_ran:
+                    raise ValueError("Run the user's full code block with code_exec before calling preview_port.")
+                if not await sbx.preview_ready(port):
+                    raise ValueError(f"No working HTTP server on port {port}. Start it before calling preview_port.")
+            if tool == "spawn_subagents":
+                content = await self._subagents(sbx, st, args.get("tasks") or [], ctx, cid)
+            else:
+                if tool == "web_search" and isinstance(args.get("query"), str) and args["query"].strip():
+                    self.search_attempted = True
+                content = await run_tool(sbx, tool, args, ToolCtx(s, self.sid, cid, st["id"], subagent_id))
+            if (tool == "code_exec" and self.preview_code and content.get("exit_code") == 0
+                    and args["code"].strip() == self.preview_code["code"].strip()):
+                self.preview_code_ran = True
+            if tool == "preview_port" and content.get("url"):
+                self.preview_urls[content["port"]] = content["url"]
+            if tool == "web_search" and content.get("results"):
+                self.search_sources.setdefault(st["id"], []).extend(content["results"])
+            obs = observation(content)
+        except SearchBlocked as e:
+            content, obs = {"error": str(e), "search_exhausted": True}, f"ERROR: {e}"
+        except Exception as e:
+            content, obs = {"error": str(e)}, f"ERROR: {e}"
+        await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
+        return content, obs
 
     async def _think(self, st, task, ctx) -> str:
         """deep: one reasoning pass before the step acts. Returns a short approach note (or '')."""
@@ -309,7 +451,7 @@ class Runner:
         except Exception:  # a broken verifier must not fail the task
             return {"ok": True}
 
-    async def _act(self, sbx, st, task, ctx, history, subagent_id=None):
+    async def _act(self, sbx, st, task, ctx, history, subagent_id=None, recover_script=False):
         """One worker loop. Main step: subagent_id=None. Sub-agent: no steering, no ask_user, no nesting."""
         s, sub = self.s, subagent_id is not None
         mode = self.thinking
@@ -332,6 +474,7 @@ class Runner:
         bad = 0          # unusable replies (not JSON, unknown tool)
         evidence: list[str] = []
         succeeded: dict[tuple[str, str], str] = {}
+        bad_launch = False
         for turn in range(settings.max_turns_per_step):
             for m in ([] if sub else self._drain()):  # mid-task steering
                 await s.emit("message", {"role": "user", "content": m})
@@ -409,29 +552,19 @@ class Runner:
                 await s.emit("wait", {}); await s.emit("status_update", {"agent_status": "waiting"})
                 get_db().update_session(self.sid, status="waiting")
                 return None
-            cid = f"call_{st['id']}_{turn}" + (f"_{subagent_id}" if sub else "")
-            base = {"tool_call_id": cid, "name": TOOLKIT.get(tool, tool), "function": tool, "args": args,
-                    "brief": d.get("thought", ""), "step_id": st["id"], **tag}
-            await s.emit("tool", {**base, "status": "calling"})
-            t0 = time.time()
-            try:
-                if sub and tool not in SUBAGENT_TOOLS:
-                    raise ValueError(f"tool {tool} not available to sub-agents")
-                if tool == "spawn_subagents":
-                    content = await self._subagents(sbx, st, args.get("tasks") or [], ctx, cid)
-                else:
-                    content = await run_tool(sbx, tool, args, ToolCtx(s, self.sid, cid, st["id"], subagent_id))
-                if tool == "preview_port" and content.get("url"):
-                    self.preview_urls[content["port"]] = content["url"]
-                obs = observation(content)
-            except SearchBlocked as e:
-                content, obs = {"error": str(e), "search_exhausted": True}, f"ERROR: {e}"
-            except Exception as e:
-                content, obs = {"error": str(e)}, f"ERROR: {e}"
-                if tool not in TOOLS:  # hallucinated name: name the real ones so the next turn can correct
-                    bad += 1
-                    obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
-            await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
+            content, obs = await self._call_tool(sbx, st, tool, args, turn, d.get("thought", ""), subagent_id, ctx)
+            if recover_script and tool == "preview_port":
+                if content.get("url"):
+                    return True, ""
+                if not self.preview_code_ran:
+                    return False, content["error"]
+            if recover_script and tool in ("code_exec", "shell_exec") and "needs a non-empty args." in content.get("error", ""):
+                if bad_launch:
+                    return False, content["error"]
+                bad_launch = True
+            if tool not in TOOLS:  # hallucinated name: name the real ones so the next turn can correct
+                bad += 1
+                obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
             if content.get("search_exhausted") or (tool == "browser_extract" and content.get("missing_selector")):
                 return False, content["error"]
             evidence = (evidence + [obs])[-3:]

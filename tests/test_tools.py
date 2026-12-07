@@ -829,6 +829,8 @@ def test_ws_repeated_failing_call_is_not_treated_as_done(monkeypatch):
 def test_normalize_call_aliases_and_bare_result():
     assert loopmod.normalize_call({"tool": "read_file", "args": {"path": "a"}}) == ("file_read", {"path": "a"})
     assert loopmod.normalize_call({"name": "shell", "arguments": {"command": "ls"}}) == ("shell_exec", {"command": "ls"})
+    assert loopmod.normalize_call({"name": "shell", "command": "pwd", "args": {"timeout": 3}}) == (
+        "shell_exec", {"command": "pwd", "timeout": 3})
     assert loopmod.normalize_call({"thought": "x", "result": "ok", "success": True}) == (
         "step_complete", {"success": True, "result": "ok"})
     assert loopmod.normalize_call({"tool": "step_complete", "result": "r"}) == ("step_complete", {"result": "r"})

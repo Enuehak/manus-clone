@@ -61,6 +61,33 @@
 | 미리보기 첫 요청 | 실패 | 22.165 | 0.128 | 없음 / 표시 | 모델이 인자 없는 `shell_exec`를 호출해 서버를 시작하지 않았습니다. 이번 주소와 수명 안내는 표시됐지만 iframe 요청은 HTTP 502, 작업 종료 후 같은 주소는 HTTP 404였습니다. |
 | 같은 미리보기 재요청 | 실패 | 19.227 | 0.114 | 없음 / 표시 | 모델이 인자 없는 `shell_exec`만 호출하고 `preview_port`를 생략했습니다. 이전 주소와 `[expired preview]`는 없었지만 새 주소와 iframe도 없었습니다. |
 
+### 미리보기 완료 및 검색 인용 재검증
+
+- **미리보기 원인:** 저장된 요청 본문은 `bcbcb66`의 성공 실행과 `4083f01`의 실패 실행이 같았습니다. 성공 실행은 `shell_exec`에 `command`를 넣고 `preview_port`를 호출했습니다. 실패 두 건은 정규화된 `shell_exec` 인자가 빈 객체였고, 백엔드는 빈 명령을 실행해 종료 코드 0을 반환했습니다. `4c6a139`의 종료 안내는 도구 실행 이후에 생성되므로 첫 실패의 도구 선택에 도달할 수 없었고, 첫 실행 전에 DB에도 이전 종료 안내가 없었습니다. 두 번째 실행에는 직전 안내가 메모리에 남아 있었지만, 그 안내가 두 번째 모델 응답을 바꿨는지는 확인하지 못했습니다. 첫 실패의 원시 모델 응답은 저장되지 않았으므로 모델이 인자를 생략한 것인지 잘못 구성한 것인지는 단정할 수 없습니다.
+- **수정:** `shell_exec`와 `code_exec`는 내용이 없으면 필요한 인자를 알려 주고 재시도할 수 있게 합니다. 요청에 실행할 코드 블록과 노출할 포트가 명시된 경우, 모델이 건너뛰면 에이전트가 사용자가 제공한 코드를 실행하고 HTTP 응답을 확인한 뒤 `preview_port`를 호출합니다. 검증된 명시적 미리보기는 완료 후 30초 동안 열리며, 수명 안내와 주소는 다음 작업 메모리에 저장하지 않습니다.
+- **검색:** 모델이 직접 쓴 URL 대신 실제 도구 결과 URL을 사용합니다. 문서 요청이면 결과 중 문서 호스트나 경로를 우선합니다. Bing에 문서 URL이 있어도 홈페이지나 임의 URL을 인용하던 사례를 회귀 테스트로 재현했습니다.
+
+중간 검증에서는 잘못된 검색어로 얻은 첫 결과 묶음만 검사해 나중에 찾은 공식 문서 인용을 놓친 경우와, 모델이 실제 검색 대신 이전 작업의 포트를 열려고 한 경우를 관찰했습니다. 이제 검증은 모든 검색 결과를 확인하고, 사용자가 `web_search`를 명시했는데 모델이 검색을 건너뛰면 에이전트가 요청 본문으로 검색합니다.
+
+동일 입력을 Vue/Playwright와 실제 Ollama `lfm3:1.7b`로 최종 재실행했습니다. 미리보기는 완료 후 HTTP 응답과 iframe 내용(`QA-PREVIEW`)을 모두 검증했고, 검색은 Bing의 실제 결과 `https://docs.python.org/` 인용을 검증했습니다.
+
+| 요청 / 회차 | 결과 | 전체 (초) | 첫 응답 (초) | raw JSON | 한국어 즉시 안내 |
+|---|---|---:|---:|---|---|
+| 미리보기 1 | 성공 | 16.081 | 0.126 | 없음 | 표시 |
+| 검색 1 | 성공 | 16.409 | 0.114 | 없음 | 표시 |
+| 미리보기 2 | 성공 | 14.675 | 0.127 | 없음 | 표시 |
+| 검색 2 | 성공 | 10.648 | 0.102 | 없음 | 표시 |
+| 미리보기 3 | 성공 | 13.712 | 0.128 | 없음 | 표시 |
+| 검색 3 | 성공 | 18.148 | 0.120 | 없음 | 표시 |
+
+회귀 테스트: `test_preview_recovers_from_empty_shell_and_is_served_after_completion`, `test_preview_does_not_report_an_unserved_port`, `test_search_report_prefers_grounded_documentation_over_model_homepage`, `test_explicit_web_search_recovers_when_model_chooses_preview`.
+
+| 최종 검증 명령 | 출력 |
+|---|---|
+| 가상환경 활성화 후 `python -m pytest tests -q` | `416 passed, 2 skipped, 6 warnings in 49.23s` |
+| `cd frontend && npx vite build` | `✓ 60 modules transformed.` / `✓ built in 862ms` |
+| `NO_PROXY='*' bash -o pipefail qa/run_all.sh --shots <별도 경로>` | `SUMMARY: 20 passed, 0 failed of 20` (mock 모델·검색 fixture) |
+
 ## 버그 및 회귀 테스트
 
 1. **중지했는데 목록에서는 실행 중** — WS `stop_session`은 태스크를 취소하고 완료 이벤트를 냈지만 `GET /api/v1/sessions`가 읽는 DB 상태는 변경하지 않았습니다. 기존 완료 상태를 저장하고 이미 끝난 태스크에는 종료 이벤트를 다시 내지 않습니다. `tests/test_hardening_coverage.py::test_ws_stop_session_cancels_the_runner_and_leaves`, `::test_ws_stop_session_keeps_the_status_of_an_already_finished_runner`.

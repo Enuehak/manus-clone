@@ -92,6 +92,13 @@ def _exec_timeout(args: dict, default: int) -> int:
     return max(1, min(int(args.get("timeout", default) or default), 120))
 
 
+def _required_text(args: dict, key: str, tool: str) -> str:
+    value = args.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{tool} needs a non-empty args.{key} string. Retry with the actual {key} in args.")
+    return value
+
+
 async def code_exec(sbx, args: dict) -> dict:
     lang = str(args.get("language", "python")).lower()
     if lang not in LANGS:
@@ -99,7 +106,7 @@ async def code_exec(sbx, args: dict) -> dict:
     ext, interp = LANGS[lang]
     t = _exec_timeout(args, 30)
     path = f".mc/code_{uuid.uuid4().hex[:8]}.{ext}"
-    await sbx.write(path, str(args.get("code", "")))
+    await sbx.write(path, _required_text(args, "code", "code_exec"))
     t0 = time.time()
     r = await sbx.shell(f"timeout -k 2 {t} {interp} {path}", timeout=t + 10)
     timed_out = r["exit_code"] in (124, 137, -1)
@@ -295,9 +302,10 @@ def schedule_task(args: dict, sid: str = "") -> dict:
 
 async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
     if name == "shell_exec":
-        r = await sbx.shell(str(args.get("command", "")), timeout=_exec_timeout(args, 60))
+        command = _required_text(args, "command", name)
+        r = await sbx.shell(command, timeout=_exec_timeout(args, 60))
         return {"timed_out": r["exit_code"] in (-1, 124),
-                "console": [{"command": args.get("command"), "output": r["output"], "exit_code": r["exit_code"]}]}
+                "console": [{"command": command, "output": r["output"], "exit_code": r["exit_code"]}]}
     if name == "file_read":
         return await sbx.read(str(args.get("path", "")))
     if name == "file_write":

@@ -14,6 +14,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright, expect
 
@@ -116,6 +117,7 @@ async def one(browser, base, key, timeout, shots):
     frames, sent, errors, event_ids = [], [], [], set()
     row = dict(case=key, success=False, first_s=None, total_s=None, raw_json=False, korean_ack=False)
     preview_text = ""
+    preview_after_done = False
     chat_text = []
     search_error = ""
     artifact_ok = False
@@ -166,17 +168,6 @@ async def one(browser, base, key, timeout, shots):
                 elif key == "stop":
                     await page.locator("button.stop").click()
                     intervened = True
-            if key == "preview" and not preview_text:
-                btn = page.locator('[data-test="open-preview"]').last
-                if await btn.is_visible():
-                    await btn.click(timeout=2500)
-                    body = page.frame_locator('[data-test="pc-iframe"]').locator("body")
-                    try:
-                        await expect(body).to_contain_text("QA-PREVIEW", timeout=2500)
-                        preview_text = await body.inner_text()
-                    except AssertionError:
-                        if await body.count():
-                            preview_text = await body.inner_text()
             if await page.locator(".notice--done, .notice--err").count():
                 row["total_s"] = round(time.monotonic() - t0, 3)
                 break
@@ -185,6 +176,21 @@ async def one(browser, base, key, timeout, shots):
             row["error"] = f"no terminal UI within {timeout}s"
         chat_text = await page.locator(".row--agent .md").all_inner_texts()
         row["raw_json"] |= any(RAW.search(text) for text in chat_text)
+        if key == "preview" and row["total_s"] is not None:
+            preview = next((f["data"] for f in reversed(frames) if f.get("event") == "preview"), {})
+            active_url = preview.get("url")
+            if active_url:
+                response = await ctx.request.get(urljoin(base, active_url), timeout=4000)
+                preview_after_done = response.ok and "QA-PREVIEW" in await response.text()
+                button = page.locator('[data-test="open-preview"]').last
+                if not await button.is_visible():
+                    step_id = preview["step_id"]
+                    step = page.locator(f'button[data-step="{step_id}"][aria-expanded="false"]').last
+                    await step.click(timeout=4000)
+                await button.click(timeout=4000)
+                body = page.frame_locator('[data-test="pc-iframe"]').locator("body")
+                await expect(body).to_contain_text("QA-PREVIEW", timeout=4000)
+                preview_text = await body.inner_text()
         if key == "search":
             search_error = " ".join(await page.locator('[data-test="web-error"]').all_inner_texts())
         if key in {"image", "slides", "document"}:
@@ -224,12 +230,15 @@ async def one(browser, base, key, timeout, shots):
     outputs += [line.get("output", "") for c in content for line in c.get("console", [])]
     evidence = not marker or any(marker in str(x) for x in outputs)
     if key == "search":
-        results = next((c for c in content if c.get("results")), {})
+        searches = [c for c in content if c.get("results")]
+        cited = next(([c, r["url"]] for c in searches for r in c["results"]
+                      if urlsplit(r["url"]).hostname == "docs.python.org"
+                      and chat_text and r["url"] in chat_text[-1]), None)
+        results = cited[0] if cited else next(iter(searches), {})
         row["search_engine"] = results.get("engine")
         row["search_results"] = len(results.get("results", []))
         row["korean_search_error"] = "웹 검색에 실패했어요" in (search_error + "\n".join(chat_text))
-        row["matching_result_link"] = next((r["url"] for r in results.get("results", [])
-                                            if chat_text and r["url"] in chat_text[-1]), None)
+        row["matching_result_link"] = cited[1] if cited else None
         evidence = bool(row["matching_result_link"])
     if key == "browser":
         extracts = [t for t in called if t["function"] == "browser_extract"]
@@ -248,6 +257,7 @@ async def one(browser, base, key, timeout, shots):
             for linked_sid in re.findall(r"/api/v1/preview/([\w-]+)/", f["data"].get("content", ""))
         }
         row["preview_loaded"] = "QA-PREVIEW" in preview_text
+        row["preview_after_done"] = preview_after_done
         row["preview_execution_tool"] = next((t for t in row["tools"] if t in {"code_exec", "shell_exec"}), None)
         row["stale_preview_links"] = len(links - {sid})
         row["preview_placeholder"] = bool(chat_text and "[expired preview]" in chat_text[-1])
@@ -255,7 +265,7 @@ async def one(browser, base, key, timeout, shots):
         row["current_preview_link"] = bool(active_url and chat_text and active_url in chat_text[-1])
         row["extra_preview_links"] = (chat_text[-1].replace(active_url, "").count("/api/v1/preview/")
                                       if chat_text and active_url else None)
-        evidence = (row["preview_loaded"] and not row["stale_preview_links"]
+        evidence = (row["preview_loaded"] and row["preview_after_done"] and not row["stale_preview_links"]
                     and not row["preview_placeholder"] and row["current_preview_link"] and row["extra_preview_links"] == 0)
     if key in {"image", "slides", "document"}:
         kind = {"image": {"image", "diagram"}, "slides": {"slides"}, "document": {"doc"}}[key]
