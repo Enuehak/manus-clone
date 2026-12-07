@@ -110,7 +110,7 @@ const navFill = p => { drawer.value = false; fill(p) }
       </button>
       <button class="model" data-test="model-pill" :class="{ on: menu }" :aria-expanded="menu" @click="menu = !menu">
         <span>{{ depthLabel }}</span>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
+        <svg width="16" height="16" style="position:relative;top:-1.5px;margin:0 0 0 -2px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
       </button>
       <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Upgrade') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
