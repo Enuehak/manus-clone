@@ -733,7 +733,7 @@ def live_view_take_control_drives_the_page(c):
     """Take control on the live browser: local mode has no desktop, so clicks and typing are posted to
     /api/v1/sandbox/{sid}/input and each answer repaints the frame."""
     p = c.page
-    start_task(p, script(['browser_navigate', {'url': 'https://example.com'}],
+    sid = start_task(p, script(['browser_navigate', {'url': 'https://example.com'}],
                          ['message_notify', {'text': 'Reading the page'}],
                          ['message_notify', {'text': 'Still reading'}],
                          ['message_notify', {'text': 'Almost done'}]))
@@ -746,23 +746,28 @@ def live_view_take_control_drives_the_page(c):
     expect(p.locator('[data-test=live-mode]')).to_have_text('Live view')
     frame = p.locator('[data-test=live-frame]')
     expect(frame).to_be_visible()
+    busy = p.locator('[data-test=live-control] .lc__busy')
+    expect(busy).to_be_hidden()
     before = frame.get_attribute('src')
     box = frame.bounding_box()
-    p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
-    changed = False
-    for _ in range(40):
-        if p.locator('[data-test=live-frame]').get_attribute('src') != before:
-            changed = True; break
-        p.wait_for_timeout(250)
-    assert changed, 'a take-control click did not come back with a new frame'
+    def input_action(action):
+        return lambda r: (r.url == f'{BASE}/api/v1/sandbox/{sid}/input'
+                          and r.request.method == 'POST' and r.request.post_data_json['action'] == action)
+
+    with p.expect_response(input_action('click')) as click:
+        p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
+    assert click.value.ok
+    screenshot = click.value.json()['screenshot_url']
+    assert screenshot != before, 'a take-control click did not come back with a new frame'
+    expect(frame).to_have_attribute('src', screenshot)
     inputs = [u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]
     assert inputs, 'no input request reached the backend'
+    expect(busy).to_be_hidden()
     p.fill('[data-test=live-type]', 'hello')
-    p.keyboard.press('Enter')
-    for _ in range(40):
-        if len([u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]) >= 3:
-            break
-        p.wait_for_timeout(250)
+    with p.expect_response(input_action('key')) as key, p.expect_response(input_action('type')) as typing:
+        p.keyboard.press('Enter')
+    assert typing.value.ok and typing.value.request.post_data_json['text'] == 'hello'
+    assert key.value.ok and key.value.request.post_data_json['key'] == 'Enter'
     assert len([u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]) >= 3, c.requests[-5:]
     p.screenshot(path=f'{A.shots}/task-live-view.png')
     p.locator('[data-test=live-stop]').click()
@@ -1397,6 +1402,21 @@ def public_landing_for_unconfigured_user(c):
         p.goto(BASE + '/')
         expect(p.locator('[data-test=public-landing] h1')).to_have_text('무엇을 도와드릴까요?')
         assert p.evaluate('document.documentElement.scrollWidth') == 393
+        trailer = p.get_by_role('button', name='Manus 2.0 소개', exact=True)
+        trailer.press('Enter')
+        dialog = p.get_by_role('dialog', name='Manus 2.0 소개')
+        close = dialog.get_by_role('button', name='닫기')
+        link = dialog.get_by_role('link')
+        expect(close).to_be_focused()
+        p.keyboard.press('Shift+Tab')
+        expect(link).to_be_focused()
+        p.keyboard.press('Tab')
+        expect(close).to_be_focused()
+        p.keyboard.press('Tab')
+        expect(link).to_be_focused()
+        p.keyboard.press('Escape')
+        expect(dialog).to_be_hidden()
+        expect(trailer).to_be_focused()
         p.get_by_role('button', name='메뉴', exact=True).click()
         p.get_by_role('navigation', name='메뉴').get_by_role('link', name='가격').click()
         expect(p).to_have_url(BASE + '/pricing')
@@ -1412,8 +1432,19 @@ def public_pricing_has_no_checkout(c):
         expect(p.locator('.public-plan--pro strong')).to_have_text('$17')
         for button in p.locator('.public-plan__action').all():
             button.click()
-            expect(p.get_by_role('alertdialog')).to_have_text(re.compile('개인용 버전에서는 결제가 없습니다'))
+            notice = p.get_by_role('alertdialog')
+            expect(notice).to_have_text(re.compile('개인용 버전에서는 결제가 없습니다'))
+            close = notice.get_by_role('button', name='닫기', exact=True)
+            expect(close).to_be_focused()
+            for key in ('Tab', 'Shift+Tab'):
+                p.keyboard.press(key)
+                expect(close).to_be_focused()
+            p.keyboard.press('Escape')
+            expect(notice).to_be_hidden()
+            expect(button).to_be_focused()
+            button.click()
             p.get_by_role('button', name='닫기', exact=True).click()
+            expect(button).to_be_focused()
         expect(p).to_have_url(BASE + '/pricing')
 
 
