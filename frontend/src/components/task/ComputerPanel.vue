@@ -306,7 +306,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .pc__term{margin:0;padding:14px 16px;font:13px/20px var(--font-mono);white-space:pre-wrap;word-break:break-word;min-height:100%;color:var(--code-fg)}
 .pc__browser{position:relative;display:flex;align-items:flex-start;justify-content:center;min-height:100%}
 .pc__shot{width:100%;height:auto;display:block}
-.pc__take{position:absolute;top:10px;right:10px;z-index:5;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--a12);border-radius:999px;background:rgba(255,255,255,.94);color:var(--text);font-size:12px;line-height:16px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.pc__take{position:absolute;top:10px;right:10px;z-index:5;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--a12);border-radius:999px;background:var(--chip);color:var(--text);font-size:12px;line-height:16px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .pc__take:hover{background:var(--surface);border-color:var(--a20)}
 .pc__takedot{width:7px;height:7px;border-radius:50%;background:#3ddc84}
 .pc__img{display:flex;align-items:flex-start;justify-content:center;min-height:100%;padding:12px;background:var(--surface)}
