@@ -38,4 +38,10 @@ if [ "$b" != 200 ] || [ "$d" != 200 ] || [ "$p" != 200 ] || [ "$f" != 200 ]; the
   tail -30 "$RUN_DIR"/*.log
   exit 1
 fi
-python3 qa/e2e_test.py --base http://127.0.0.1:5173 --preview http://127.0.0.1:4180 --shots "$RUN_DIR/screens" "$@"
+rc=0
+python3 qa/e2e_test.py --base http://127.0.0.1:5173 --preview http://127.0.0.1:4180 --shots "$RUN_DIR/screens" "$@" || rc=$?
+# agent chat (docs/CHAT_PARITY.md): Korean run, reload mid-run, cards, sources, completion card; skipped with -k
+if [ $# -eq 0 ]; then
+  python3 qa/chat_polish_check.py --base http://127.0.0.1:5173 --shots "$RUN_DIR/screens/chat" || rc=$?
+fi
+exit $rc

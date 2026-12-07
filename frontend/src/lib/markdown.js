@@ -1,6 +1,7 @@
 // Tiny, safe markdown renderer (escape first, then format). No raw HTML passes through.
 // Supported: ATX headings, hr, pipe tables, ordered/unordered lists, fenced + inline code,
 // **bold**, *italic*, [links](url), bare urls, and single newlines inside a paragraph (<br>).
+import { t } from './i18n.js'
 const NS = '\u0000'
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -19,7 +20,10 @@ export function md(src) {
   const text = String(src ?? '').replace(/\r\n?/g, '\n')
   const fences = []
   let s = esc(text).replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    fences.push(`<pre class="code"><code>${code.replace(/\n$/, '')}</code></pre>`)
+    // header: language label + copy button (the chat handles the click by delegation: `data-copy-code`)
+    const head = `<div class="codeblk__head"><span class="codeblk__lang">${lang || 'text'}</span>`
+      + `<button type="button" class="codeblk__copy" data-copy-code aria-label="${esc(t('Copy code'))}">${esc(t('Copy'))}</button></div>`
+    fences.push(`<div class="codeblk" data-lang="${lang}">${head}<pre class="code"><code>${code.replace(/\n$/, '')}</code></pre></div>`)
     return `${NS}${fences.length - 1}${NS}`
   })
   const lines = s.split('\n')

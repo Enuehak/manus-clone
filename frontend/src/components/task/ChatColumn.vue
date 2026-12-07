@@ -1,11 +1,16 @@
 <script setup>
-import { computed, ref, watch, nextTick } from 'vue'
-import ToolChip from '../thinking/ToolChip.vue'
+import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import ToolCard from '../chat/ToolCard.vue'
+import ThoughtBlock from '../chat/ThoughtBlock.vue'
+import StreamText from '../chat/StreamText.vue'
+import SourcesList from '../chat/SourcesList.vue'
+import CompletionCard from '../chat/CompletionCard.vue'
+import { statusText, fmtDuration, host, searchQuery } from '../../lib/humanize.js'
+import { now } from '../../lib/clock.js'
 import WebCard from './WebCard.vue'
 import SubagentGroup from './SubagentGroup.vue'
 import ModelChoiceCard from '../models/ModelChoiceCard.vue'
 import ManusBrand from '../ManusBrand.vue'
-import { toolChip } from '../../lib/toolLabel.js'
 import { md } from '../../lib/markdown.js'
 import { isKo, t } from '../../lib/i18n.js'
 import '../thinking/animations.css'
@@ -30,8 +35,12 @@ const props = defineProps({
   readonly: { type: Boolean, default: false },  // shared replay: no retry / share actions
   phoneShare: { type: Boolean, default: false },
   takeover: { type: Boolean, default: false },
+  running: { type: Boolean, default: false },   // the agent is working: live status row / skeleton at the tail
+  liveText: { type: String, default: '' },      // what it is doing right now (lib/humanize.js liveStatus)
+  stepTimes: { type: Object, default: () => ({}) },   // step_id -> {start, end} ms
+  ko: { type: Boolean, default: false },        // Korean wording for server texts (Korean UI or Korean request)
 })
-const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'pick-models', 'take-control'])
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'pick-models', 'take-control', 'resend', 'regenerate'])
 // model_id -> the placement stored for it (latest `model_tiers`), so a key's card shows as saved after a reload
 const savedTiers = computed(() => { const o = {}; for (const e of props.events) if (e.event === 'model_tiers') o[e.data.model_id] = e.data.tiers || {}; return o })
 const scroller = ref(null)
@@ -42,40 +51,61 @@ const view = computed(() => {
   let cur = []            // running plan snapshot (objects are replaced on each `plan` event)
   let agent = null
   let firstUserTs = null
+  // one turn = a user message and everything the agent did for it: timing, tool calls, files (completion card, sources)
+  let turn = { start: null, end: null, toolIds: [], atts: [], plan: [] }
+  let pre = []            // thoughts without a step (understanding, plan review, model switch) waiting for a message
+  let lastUser = null, lastAgent = null
+  const mk = (key, text = '', attachments = [], fresh = false) => {
+    agent = { kind: 'agent', key, text, attachments, plan: null, pre, turn, fresh }
+    pre = []; lastAgent = agent; turn.atts.push(...attachments)
+    out.push(agent)
+    return agent
+  }
   props.events.forEach((e, i) => {
     const d = e.data || {}
     const key = d.event_id || `l-${i}`
     if (e.event === 'message' && d.role === 'user') {
       if (firstUserTs == null) firstUserTs = e.ts || d.ts_ms || null
-      agent = null
-      out.push({ kind: 'user', key, text: d.content ?? d.text ?? '', local: !!e.local, attachments: d.attachments || [] })
+      agent = null; pre = []
+      turn = { start: e.ts || null, end: null, toolIds: [], atts: [], plan: [] }
+      lastUser = { kind: 'user', key, text: d.content ?? d.text ?? '', local: !!e.local, attachments: d.attachments || [] }
+      out.push(lastUser)
     } else if (e.event === 'message') {
-      agent = { kind: 'agent', key, text: d.content ?? d.text ?? '', attachments: d.attachments || [], plan: null }
-      out.push(agent)
+      mk(key, d.content ?? d.text ?? '', d.attachments || [], !!e.fresh)
+    } else if (e.event === 'thinking') {
+      if (!d.text || d.subagent_id || d.step_id != null) return
+      ;(agent ? agent.pre : pre).push({ id: key, text: d.text, ts: e.ts, retry: !!d.retry })
+    } else if (e.event === 'tool') {
+      if (!d.subagent_id && d.tool_call_id) turn.toolIds.push(d.tool_call_id)
     } else if (e.event === 'plan') {
       cur = (d.steps || []).map(s => ({ ...s }))
+      turn.plan = cur
       if (agent) agent.plan = cur
     } else if (e.event === 'image_generated') {
       // generate_image: {url, width, height, kind, title, mime} -> an image card under the message
-      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      if (!agent) mk(key)
       ;(agent.images ||= []).push({ key, ...d })
     } else if (e.event === 'artifact') {
       // create_slides_doc: {kind: slides|doc, title, url, slides, preview:{title,bullets}} -> deck card
-      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      if (!agent) mk(key)
       ;(agent.artifacts ||= []).push({ key, ...d })
     } else if (e.event === 'model_choices') {
       // a key was registered: its picker card sits under the message that reports it
-      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      if (!agent) mk(key)
       ;(agent.choices ||= []).push({ key, ...d })
     } else if (e.event === 'step') {
       const s = cur.find(x => x.id === d.id)
       if (s) Object.assign(s, d); else cur.push({ ...d })
       if (agent) agent.plan = cur.slice()
     } else if (e.event === 'agent_activity') {
-      out.push({ kind: 'activity', key, activity: d.kind, count: d.count, reason: d.reason })
+      // the same note several times in a row (retry, retry, retry) is one row with a counter
+      const last = out[out.length - 1]
+      if (last?.kind === 'activity' && last.activity === d.kind && d.kind === 'retry') last.times++
+      else out.push({ kind: 'activity', key, activity: d.kind, count: d.count, reason: d.reason, times: 1 })
     } else if (e.event === 'wait') {
       if (agent) agent.wait = true
     } else if (e.event === 'done') {
+      turn.end = e.ts || null
       if (agent) agent.done = true
       else out.push({ kind: 'done', key })
     } else if (e.event === 'error') {
@@ -83,8 +113,83 @@ const view = computed(() => {
     }
   })
   firstUserTs = firstUserTs || props.dateTs
-  return { items: out, dateTs: firstUserTs }
+  // `waiting`: the request is in but no answer block exists yet -> the skeleton row carries these thoughts
+  return { items: out, dateTs: firstUserTs, lastUser: lastUser?.key, lastAgent: lastAgent?.key, waiting: !agent, pre, turn }
 })
+const lastUserKey = computed(() => view.value.lastUser)
+const lastAgentKey = computed(() => view.value.lastAgent)
+const thoughtsOf = list => (list || []).filter(x => !x.retry)
+const notesOf = list => (list || []).filter(x => x.retry)
+
+// ---- one step's timeline: its thought block first, then tool cards and recovery notes in order ----------
+const stepThoughts = id => (props.stepItems[id] || []).filter(x => x.type === 'text' && !x.retry)
+const stepRest = id => {
+  const out = []
+  let prev = null
+  for (const x of props.stepItems[id] || []) {
+    if (x.type === 'text') { if (x.retry) out.push(x); continue }
+    const tool = props.tools[x.id]
+    // the same tool again right after it failed is a retry
+    const retry = !!(prev && tool && prev.function === tool.function && prev.content?.error)
+    out.push({ ...x, retry })
+    prev = tool || prev
+  }
+  return out
+}
+const stepTime = st => {
+  const tm = props.stepTimes[st.id]
+  if (!tm?.start) return ''
+  const ms = (st.status === 'running' ? now.value : (tm.end ?? tm.start)) - tm.start
+  return ms >= 1000 || st.status !== 'running' ? fmtDuration(Math.max(0, ms), props.ko) : ''
+}
+const turnElapsed = computed(() => { const a = view.value.turn.start; return a ? fmtDuration(Math.max(0, now.value - a), props.ko) : '' })
+
+// ---- sources: pages the turn actually opened first, then search hits ------------------------------------
+const sourcesOf = b => {
+  if (!b.done) return []
+  const opened = [], hits = [], seen = new Set()
+  const add = (to, url, title) => {
+    const h = host(url)
+    const k = String(url).replace(/[#?].*$/, '').replace(/\/$/, '')
+    if (!h || searchQuery(url) || seen.has(k)) return
+    seen.add(k); to.push({ url, title: String(title || '').trim(), host: h })
+  }
+  for (const id of b.turn.toolIds) {
+    const tl = props.tools[id]
+    if (!tl || tl.status !== 'called' || tl.content?.error) continue
+    const f = fn(tl)
+    if (/search/.test(f)) for (const r of tl.content?.results || []) add(hits, r.url, r.title)
+    else if (/fetch|browser_navigate/.test(f) || tl.name === 'browser') add(opened, tl.content?.url || tl.args?.url, tl.content?.title)
+  }
+  return [...opened, ...hits.filter(h => !opened.some(o => o.url === h.url))].slice(0, 12)
+}
+// ---- completion card ------------------------------------------------------------------------------------
+const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || ''
+const doneOf = b => {
+  const tn = b.turn, files = [], names = new Set()
+  const add = (name, attachment) => { if (name && !names.has(name)) { names.add(name); files.push({ name, attachment }) } }
+  for (const a of tn.atts) add(a.filename, a)
+  for (const id of tn.toolIds) {
+    const tl = props.tools[id]
+    if (tl?.function === 'file_write' && !tl.content?.error) add(base(tl.args?.path || tl.args?.file), null)
+  }
+  const total = tn.plan.length, done = tn.plan.filter(s => s.status === 'completed').length
+  const elapsed = tn.start && tn.end ? fmtDuration(Math.max(0, tn.end - tn.start), props.ko) : ''
+  const failed = tn.plan.some(s => s.status === 'failed')
+  const summary = failed && elapsed ? t('Stopped after {time}: {n} of {m} steps could not be finished.').replace('{n}', total - done).replace('{m}', total).replace('{time}', elapsed)
+    : total && elapsed ? t('Finished {n} steps in {time}.').replace('{n}', done).replace('{time}', elapsed)
+    : elapsed ? t('Finished in {time}.').replace('{time}', elapsed) : ''
+  const next = []
+  if (sourcesOf(b).length) next.push(t('Cross-check this with more sources'))
+  if (files.length) next.push(t('Summarise the files you made'))
+  next.push(t('Put the result in a table'), t('Explain in more detail'))
+  return { summary, elapsed, steps: { done, total }, tools: tn.toolIds.length, files, suggestions: next.slice(0, 3) }
+}
+
+// ---- edit and resend the last request -------------------------------------------------------------------
+const editing = ref(null), editText = ref('')
+const startEdit = b => { editing.value = b.key; editText.value = b.text }
+const saveEdit = () => { const v = editText.value.trim(); editing.value = null; if (v) emit('resend', v) }
 const blocks = computed(() => view.value.items)
 const activityLabels = {
   retry: 'Retrying with a different approach',
@@ -177,25 +282,46 @@ async function copyText(text, key) {
 }
 const copyLink = () => copyText(location.href, null)
 
+// one-line server phrases ("Plan ready.") read in Korean for a Korean request; real answers pass through
+const shortMsg = text => (props.ko && text.length < 40 && !/[가-힣]/.test(text) && statusText(text, true)) || text
 const atBottom = ref(true)
-const onScroll = () => { const el = scroller.value; if (el) atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }
-watch(() => props.events.length, async () => {
-  await nextTick()
-  const el = scroller.value
-  if (el && atBottom.value) el.scrollTop = el.scrollHeight
-})
+// Only an upward scroll leaves the tail: a scroll event that arrives after the content has already grown must not.
+let lastTop = 0
+const onScroll = () => {
+  const el = scroller.value; if (!el) return
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) atBottom.value = true
+  else if (el.scrollTop < lastTop - 4) atBottom.value = false
+  lastTop = el.scrollTop
+}
+// follow the tail only while the reader is at the bottom; scrolling up stops it until they come back
+const follow = () => { const el = scroller.value; if (el && atBottom.value) el.scrollTop = el.scrollHeight }
+watch(() => props.events.length, async () => { await nextTick(); follow() })
+const toBottom = () => { const el = scroller.value; if (!el) return; atBottom.value = true; el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) }
+// content also grows without new events (streamed text, thoughts opening, cards expanding)
+let ro = null
+const col = ref(null)
+onMounted(() => { if (typeof ResizeObserver === 'function' && col.value) { ro = new ResizeObserver(follow); ro.observe(col.value) } })
+onBeforeUnmount(() => ro?.disconnect())
 defineExpose({ scroller })
 </script>
 
 <template>
   <div class="chatcolscroll" :class="{ 'phone-share': phoneShare }">
     <div ref="scroller" class="chat__scroll" data-test="chat-scroll" @scroll="onScroll">
-      <div class="col" :class="{ split }" :style="{ paddingBottom: tail + 'px' }">
+      <div ref="col" class="col" :class="{ split }" :style="{ paddingBottom: tail + 'px' }">
         <div v-if="dateTs" class="date" data-test="date-stamp">{{ fmtDate(dateTs) }}</div>
 
         <template v-for="b in blocks" :key="b.key">
           <div v-if="b.kind === 'user'" class="row row--user">
-            <div class="bubble bubble--user" :class="{ pending: b.local }">
+            <div v-if="editing === b.key" class="bubble bubble--user bubble--edit" data-test="user-edit">
+              <textarea v-model="editText" class="edit__box" rows="3" :aria-label="t('Edit message')"
+                @keydown.enter.exact.prevent="saveEdit" @keydown.esc="editing = null" />
+              <div class="edit__row">
+                <button type="button" class="edit__btn" @click="editing = null">{{ t('Cancel') }}</button>
+                <button type="button" class="edit__btn edit__btn--go" data-test="user-edit-send" :disabled="!editText.trim()" @click="saveEdit">{{ t('Send') }}</button>
+              </div>
+            </div>
+            <div v-else class="bubble bubble--user" :class="{ pending: b.local }">
               <div class="md" v-html="html(b.text)" />
               <div v-if="b.attachments.length" class="atts">
                 <button v-for="(a, i) in b.attachments" :key="i" class="att" @click="emit('open-file', a)">
@@ -204,11 +330,24 @@ defineExpose({ scroller })
                 </button>
               </div>
             </div>
+            <div v-if="!readonly && editing !== b.key" class="uacts" data-test="user-actions">
+              <button type="button" class="mib" :aria-label="t('Copy message')" :title="t('Copy message')" data-test="user-copy" @click="copyText(b.text, b.key)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path v-if="copied === b.key" d="m5 12 4 4L19 6"/><template v-else><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></template></svg></button>
+              <button v-if="b.key === lastUserKey && !running && !b.local" type="button" class="mib" :aria-label="t('Edit message')" :title="t('Edit message')" data-test="user-edit-open" @click="startEdit(b)">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.2.6.6-3.2z M9.4 4l2.6 2.6"/></svg></button>
+            </div>
           </div>
 
           <div v-else-if="b.kind === 'agent'" class="row row--agent msg">
             <div class="agent__name"><ManusBrand /><ManusBrand word /><span class="badge" data-test="model-badge">{{ modelShort }}</span></div>
-            <div class="md" v-html="html(b.text)" />
+            <template v-if="b.pre.length">
+              <ThoughtBlock v-if="thoughtsOf(b.pre).length" class="prethought" :lines="thoughtsOf(b.pre)" :ko="ko"
+                :running="running && b.key === lastAgentKey && !rowsOf(b).length" />
+              <p v-for="n in notesOf(b.pre)" :key="n.id" class="tnote" data-test="timeline-note">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg>
+                <span>{{ statusText(n.text, ko) }}</span></p>
+            </template>
+            <StreamText :id="b.key" :text="shortMsg(b.text)" :stream="b.fresh && !readonly" />
             <ModelChoiceCard v-for="c in b.choices || []" :key="c.key" :choice="c" :saved="savedTiers[c.model_id] || c.tiers || null"
               :readonly="readonly" @pick="emit('pick-models', c)" />
 
@@ -223,16 +362,22 @@ defineExpose({ scroller })
                     <span v-else-if="st.status === 'failed'" class="fail">!</span>
                     <span v-else class="todo" />
                   </span>
-                  <span class="step__title">{{ st.title }}</span>
+                  <span class="step__title">{{ statusText(st.title, ko) }}</span>
+                  <span v-if="stepTime(st)" class="step__time" data-test="step-time">{{ stepTime(st) }}</span>
                   <svg class="th-chevron" :class="{ 'is-open': isOpen(b.key, st.id, st.status) }" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 6l4 4 4-4" /></svg>
                 </button>
                 <TransitionGroup v-if="isOpen(b.key, st.id, st.status)" name="th-item" tag="ul" class="step__items" appear>
-                  <li v-for="(x, i) in (stepItems[st.id] || [])" :key="x.id" class="step__item" :style="{ transitionDelay: Math.min(i, 6) * 40 + 'ms' }">
-                    <p v-if="x.type === 'text'" class="narration">{{ x.text }}</p>
+                  <li v-if="stepThoughts(st.id).length" key="thought" class="step__item">
+                    <ThoughtBlock :lines="stepThoughts(st.id)" :running="st.status === 'running'" :ko="ko"
+                      :start="stepTimes[st.id]?.start ?? null" :end="stepTimes[st.id]?.end ?? null" />
+                  </li>
+                  <li v-for="(x, i) in stepRest(st.id)" :key="x.id" class="step__item" :style="{ transitionDelay: Math.min(i, 6) * 40 + 'ms' }">
+                    <p v-if="x.type === 'text'" class="tnote" data-test="timeline-note">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg>
+                      <span>{{ statusText(x.text, ko) }}</span></p>
                     <template v-else>
-                      <ToolChip v-bind="toolChip(tools[x.id])" :tool-id="x.id" :step-id="st.id"
-                        :selected="selectedToolId === x.id" :running="tools[x.id]?.status === 'calling'"
-                        @select="emit('select-tool', $event.toolId)" />
+                      <ToolCard :tool="tools[x.id]" :tool-id="x.id" :step-id="st.id" :ko="ko" :retry="x.retry"
+                        :selected="selectedToolId === x.id" @select="emit('select-tool', $event.toolId)" />
                       <WebCard v-if="toolKind(tools[x.id]) === 'web' && tools[x.id]?.status === 'called'" :tool="tools[x.id]" />
                       <button v-if="toolKind(tools[x.id]) === 'preview' && previewUrl(x.id)" type="button" class="openprev"
                         data-test="open-preview" @click="emit('select-tool', x.id)">
@@ -313,10 +458,12 @@ defineExpose({ scroller })
               </div>
             </div>
 
-            <div v-if="b.done" class="notice notice--done" data-test="task-done">
+            <SourcesList v-if="b.done && !phoneShare && sourcesOf(b).length" :sources="sourcesOf(b)" :icons="!readonly" />
+
+            <div v-if="b.done" class="notice notice--done" :class="{ 'notice--partial': b.turn.plan.some(x => x.status === 'failed') }" data-test="task-done">
               <span class="notice__main">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                <span>{{ t('Task completed') }}</span>
+                <span>{{ t(b.turn.plan.some(x => x.status === 'failed') ? 'Task ended with unfinished steps' : 'Task completed') }}</span>
               </span>
               <span class="mfdiv" />
               <button class="mib" :aria-label="readonly ? t('Copy message') : 'Copy task link'" data-test="done-copy"
@@ -325,17 +472,20 @@ defineExpose({ scroller })
               </button>
               <button v-if="readonly" class="mib mib--branch" aria-label="Start a new task" aria-disabled="true" data-test="done-branch"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg><span class="mib__tip" role="tooltip">{{ t('Only the task owner can branch from here') }}</span></button>
               <button v-if="!readonly" class="mib" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
+              <button v-if="!readonly && b.key === lastAgentKey && !running" class="mib" :aria-label="t('Regenerate')" :title="t('Regenerate')" data-test="regenerate" @click="emit('regenerate')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
             </div>
             <div v-else-if="b.wait" class="notice">{{ t('Waiting for your reply…') }}</div>
             <div v-else class="mfoot">
               <button class="mib" :aria-label="t('Copy message')" @click="copyText(b.text, b.key)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path v-if="copied === b.key" d="m5 12 4 4L19 6"/><template v-else><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></template></svg></button>
               <button v-if="readonly" class="mib mib--branch" aria-label="Start a new task" aria-disabled="true" data-test="msg-branch"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg><span class="mib__tip" role="tooltip">{{ t('Only the task owner can branch from here') }}</span></button>
-              <button v-if="!readonly" class="mib" aria-label="Retry"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
+              <button v-if="!readonly && b.key === lastAgentKey && !running" class="mib" :aria-label="t('Regenerate')" :title="t('Regenerate')" data-test="regenerate" @click="emit('regenerate')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
             </div>
+            <CompletionCard v-if="b.done && !readonly" v-bind="doneOf(b)" :suggestions="b.key === lastAgentKey && !running ? doneOf(b).suggestions : []"
+              @suggest="emit('resend', $event)" @open-file="emit('open-file', $event)" />
           </div>
 
           <div v-else-if="b.kind === 'activity' && activityLabels[b.activity]" class="activity" role="status" :data-test="'activity-' + b.activity">
-            <strong>{{ t(b.activity === 'takeover' && b.reason === 'verification_code' ? 'Enter the verification code yourself' : activityLabels[b.activity]) }}<template v-if="b.count"> · {{ b.count }}</template></strong>
+            <strong>{{ t(b.activity === 'takeover' && b.reason === 'verification_code' ? 'Enter the verification code yourself' : activityLabels[b.activity]) }}<template v-if="b.count"> · {{ b.count }}</template><template v-if="b.times > 1"> ×{{ b.times }}</template></strong>
             <span v-if="b.activity === 'takeover'">{{ t(b.reason === 'verification_code'
               ? 'Open the browser, select the masked field, then enter and submit the code on the site.'
               : 'Complete the CAPTCHA in the browser to continue.') }}</span>
@@ -344,8 +494,30 @@ defineExpose({ scroller })
           <div v-else-if="b.kind === 'done'" class="notice notice--done"><span class="notice__main"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg><span>{{ t('Task completed') }}</span></span></div>
           <div v-else-if="b.kind === 'error'" class="notice notice--err">{{ b.text }}</div>
         </template>
+
+        <!-- the agent is working: never an empty gap. Before the first answer a skeleton, afterwards a live status row. -->
+        <div v-if="running && !readonly && view.waiting" class="row row--agent msg skel" aria-busy="true">
+          <div class="agent__name"><ManusBrand /><ManusBrand word /><span class="badge">{{ modelShort }}</span></div>
+          <ThoughtBlock v-if="thoughtsOf(view.pre).length" class="prethought" :lines="thoughtsOf(view.pre)" :ko="ko" running />
+          <div class="livestat" role="status" data-test="live-status"><span class="livestat__dot" /><span class="livestat__txt th-shimmer" :key="liveText">{{ liveText }}</span><span v-if="turnElapsed" class="livestat__time">{{ turnElapsed }}</span></div>
+          <div class="skel__bars" data-test="skeleton" aria-hidden="true"><span style="width:92%" /><span style="width:78%" /><span style="width:54%" /></div>
+        </div>
+        <!-- acknowledged but no plan yet; once steps exist the composer's status line (TaskView) carries the live status -->
+        <div v-else-if="running && !readonly && !view.turn.plan.length" class="tailstat" aria-busy="true">
+          <div class="livestat livestat--tail" role="status" data-test="live-status">
+            <span class="livestat__dot" /><span class="livestat__txt th-shimmer" :key="liveText">{{ liveText }}</span><span v-if="turnElapsed" class="livestat__time">{{ turnElapsed }}</span>
+          </div>
+          <!-- acknowledged but no plan yet: keep the answer area from looking empty -->
+          <div class="skel__bars" data-test="skeleton" aria-hidden="true"><span style="width:92%" /><span style="width:78%" /><span style="width:54%" /></div>
+        </div>
       </div>
     </div>
+    <Transition name="th-item">
+      <button v-if="!atBottom" type="button" class="tobottom" :style="{ bottom: tail - 28 + 'px' }" :aria-label="t('Scroll to bottom')"
+        :title="t('Scroll to bottom')" data-test="scroll-bottom" @click="toBottom">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3.5 8.5L8 13l4.5-4.5"/></svg>
+      </button>
+    </Transition>
   </div>
 </template>
 
@@ -378,6 +550,41 @@ defineExpose({ scroller })
 .md :deep(strong){font-weight:600}
 .md :deep(a){color:var(--accent);text-decoration:none}
 .md :deep(code){background:var(--code-bg);border-radius:4px;padding:1px 4px;font-size:14px;font-family:var(--font-mono)}
+/* streamed answer: a caret after the last revealed character */
+.md.is-streaming > :deep(:last-child)::after{content:'';display:inline-block;width:7px;height:1.05em;margin-left:2px;vertical-align:-.16em;border-radius:1.5px;background:var(--text);animation:mc-caret 900ms steps(2,jump-none) infinite}
+@keyframes mc-caret{from{opacity:1}to{opacity:.15}}
+/* thought process + timeline notes */
+.prethought{margin:0 0 6px}
+.tnote{display:inline-flex;align-items:flex-start;gap:6px;margin:2px 0;padding:3px 10px 3px 8px;border-radius:8px;background:var(--warn-tsp,rgba(230,150,20,.1));color:var(--text-2);font-size:13px;line-height:19px;max-width:100%}
+.tnote svg{flex:none;margin-top:3px;color:var(--warn,#c2831d)}
+.tnote span{min-width:0;word-break:break-word}
+.step__time{flex:none;margin-left:6px;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.notice--done.notice--partial .notice__main{color:var(--text-3)}
+/* live status row / skeleton while the agent works */
+.livestat{display:flex;align-items:center;gap:8px;min-height:24px;margin:6px 0;font-size:14px;line-height:20px;color:var(--text-3);min-width:0}
+.livestat--tail{margin:10px 0 0}
+.livestat__dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--th-accent);animation:mc-pulse 1400ms ease-in-out infinite}
+.livestat__txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.livestat__time{flex:none;font-size:12px;font-variant-numeric:tabular-nums}
+@keyframes mc-pulse{0%,100%{transform:scale(.7);opacity:.55}50%{transform:scale(1);opacity:1}}
+.skel__bars{display:grid;gap:10px;margin:10px 0 0;max-width:520px}
+.skel__bars span{display:block;height:12px;border-radius:6px;background:linear-gradient(100deg,var(--fill-tsp) 30%,var(--a04,rgba(127,127,127,.06)) 50%,var(--fill-tsp) 70%);background-size:220% 100%;animation:th-shimmer 1800ms linear infinite}
+/* user message actions + edit */
+.row--user{position:relative}
+.uacts{position:absolute;right:2px;bottom:-26px;display:flex;gap:12px;height:20px;align-items:center;color:var(--icon-tertiary,var(--text-3));opacity:0;transition:opacity 150ms}
+.row--user:hover .uacts,.uacts:focus-within{opacity:1}
+@media (hover:none){.uacts{opacity:1}}
+.bubble--edit{width:min(560px,90%);display:grid;gap:8px}
+.edit__box{width:100%;min-height:72px;resize:vertical;border:1px solid var(--a14);border-radius:8px;padding:8px 10px;background:var(--surface);color:var(--text);font:inherit;font-size:16px;line-height:24px;outline:none}
+.edit__box:focus{border-color:var(--th-accent)}
+.edit__row{display:flex;justify-content:flex-end;gap:8px}
+.edit__btn{padding:5px 12px;border:1px solid var(--a14);border-radius:8px;background:none;color:var(--text);font:inherit;font-size:13px;line-height:18px;cursor:pointer}
+.edit__btn--go{background:var(--btn-black);border-color:transparent;color:var(--on-black)}
+.edit__btn:disabled{opacity:.4;cursor:default}
+/* scroll to bottom */
+.tobottom{position:absolute;left:50%;z-index:6;width:34px;height:34px;margin-left:-17px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--a14);border-radius:50%;background:var(--surface);color:var(--text-2);box-shadow:0 4px 14px rgba(0,0,0,.12);cursor:pointer}
+.tobottom:hover{color:var(--text);border-color:var(--a20)}
+@media (prefers-reduced-motion:reduce){.livestat__dot,.skel__bars span,.md.is-streaming > :deep(:last-child)::after{animation:none}}
 .md :deep(pre.code){background:var(--code-bg);border-radius:8px;padding:12px;overflow-x:auto;font-size:14px;line-height:20px}
 .md :deep(pre.code code){background:none;padding:0}
 .md :deep(ul),.md :deep(ol){margin:2px 0;padding-left:24px}

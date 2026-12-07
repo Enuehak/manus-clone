@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from playwright.sync_api import sync_playwright, expect
+ACK = re.compile(r'Got it|On it|Sure, working')   # reply.ack_for picks one of these openers per request
 
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localhost:5173'); ap.add_argument('--preview', default='http://localhost:4180')
 ap.add_argument('-k', default=''); ap.add_argument('--shots', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screens')); A = ap.parse_args()
@@ -79,7 +80,7 @@ def task_creation_sends_v2_frames_in_order(c):
 @test
 def streaming_messages_title_thinking(c):
     p = c.page; start_task(p, 'Write hello')
-    expect(p.locator('.row--agent .md').first).to_contain_text('Got it', timeout=5000)  # bug (1)
+    expect(p.locator('.row--agent .md').first).to_contain_text(ACK, timeout=5000)  # bug (1)
     expect(p.locator('[data-test=task-title]')).to_have_text('Mock task', timeout=10000)
     expect(p.locator('.row--agent .md', has_text='Plan ready.')).to_be_visible()
     tl = p.locator('.thinking-line .th-shimmer'); expect(tl).to_be_visible()
@@ -90,7 +91,7 @@ def streaming_messages_title_thinking(c):
     p.wait_for_timeout(300)
     p.screenshot(path=f'{A.shots}/task-midrun.png')
     wait_done(p)
-    assert p.locator('.row--agent .md', has_text='Got it').count() == 1, 'duplicate ack'
+    assert p.locator('.row--agent .md', has_text=ACK).count() == 1, 'duplicate ack'
     assert p.locator('.bubble--user').count() == 1, 'user message duplicated'
     assert p.locator('.bubble--user.pending').count() == 0, 'optimistic echo never reconciled'
     p.screenshot(path=f'{A.shots}/task-done.png')
@@ -197,7 +198,7 @@ def resume_after_reload(c):
     expect(p.locator('[data-test=task-title]')).to_have_text('Mock task')
     expect(p.locator('.tool-chip').first).to_be_visible()
     wait_done(p)
-    assert p.locator('.row--agent .md', has_text='Got it').count() == 1
+    assert p.locator('.row--agent .md', has_text=ACK).count() == 1
     assert p.locator('.tool-chip').count() == 0, 'completed step groups should fold'
     p.locator('.stepgrp .step').first.click()   # unfold step 1: exactly its 2 tools, no duplicates from replay+live
     expect(p.locator('.tool-chip')).to_have_count(2)
@@ -260,7 +261,7 @@ def demo_mode_dist_build(c):
     p.fill('textarea', 'demo prompt'); p.keyboard.press('Enter')
     expect(p.locator('.bubble--user')).to_contain_text('analyze the social sentiment', timeout=6000)  # (1) the recording's prompt
     expect(p.locator('.bubble--user')).to_have_count(1)
-    expect(p.locator('.row--agent .md').first).to_contain_text('Got it', timeout=6000)
+    expect(p.locator('.row--agent .md').first).to_contain_text(ACK, timeout=6000)
     expect(p.locator('[data-test=task-title]')).to_contain_text('Analyze Social Sentiment', timeout=8000)
     expect(p.locator('[data-test=date-stamp]')).to_contain_text('Mar')                 # fixture recording date
     expect(p.locator('.tool-chip').first).to_be_visible(timeout=15000)

@@ -5,7 +5,8 @@
 //   content column 752px centred (672px with the panel open) with the 190px tail above the bottom stack,
 //   bottom stack = planner card 776x62 (radius 22 22 0 0, tucked 20px under the bar) + 56px bar.
 import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue'
-import { store, sendMessage, stopTask, apply } from '../stores/session.js'
+import { store, sendMessage, stopTask, apply, regenerate, lastUserText } from '../stores/session.js'
+import { liveStatus, statusText, wantsKo } from '../lib/humanize.js'
 import { tierState, shortModel, offerPicker, openPickerFor } from '../stores/tiers.js'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { prefs, thinkingLabel } from '../stores/prefs.js'
@@ -118,6 +119,10 @@ async function share() {
   }
 }
 const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
+// Korean wording for server-emitted status text when the UI or the request itself is Korean
+const ko = computed(() => wantsKo(lastUserText()))
+const live = computed(() => liveStatus(s.value, ko.value))
+const resend = text => { if (!running.value) sendMessage(text) }
 const submit = () => { const t = draft.value.trim(); if (!t) return; draft.value = ''; sendMessage(t) }
 watch(() => s.value?.id, () => { selectedTool.value = null; openFile.value = null; pickedFiles.value = false })
 const filesList = computed(() => {
@@ -152,18 +157,19 @@ const filesList = computed(() => {
           :subagents="s.subagents" :model-short="modelShort"
           :tail="showComputer ? 144 : 190" :split="showComputer"
           :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
-          :takeover="s.takeover" @take-control="openTakeover" @share="share" @pick-models="pickModels" />
+          :takeover="s.takeover" :running="running" :live-text="live" :step-times="s.stepTimes" :ko="ko"
+          @resend="resend" @regenerate="regenerate" @take-control="openTakeover" @share="share" @pick-models="pickModels" />
         <div class="bottom">
           <div class="bbar">
-            <ThinkingLine v-if="running" class="thinking" :text="t(s.thinking || 'Thinking')" />
+            <ThinkingLine v-if="running" class="thinking" :text="live" data-test="thinking-status" />
             <PlanSteps v-if="planSteps.length" class="planner" :steps="planSteps" :default-open="false"
-              title="Task progress" :current="currentStep?.description || ''"
+              title="Task progress" :current="statusText(currentStep?.description || '', ko)"
               :elapsed="elapsed" :running="running" />
             <p v-if="s.conn === 'missing'" class="inp" role="alert">{{ t('This task has been deleted.') }}</p>
             <form v-else class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
               <ThinkingPicker :tiers="tiers" />
-              <input v-model="draft" :placeholder="t(running ? 'Send a message to steer the task' : 'Send message')" aria-label="Message" />
-              <button v-if="running || s.takeover" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
+              <input v-model="draft" :placeholder="t(running ? 'Send a message to steer the task' : 'Send message')" :aria-label="t('Message')" />
+              <button v-if="running || s.takeover" type="button" class="stop" @click="stopTask" :aria-label="t('Stop')" :title="t('Stop')">
                 <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>
               <button v-else type="submit" class="send" :class="{ on: draft.trim() }" :disabled="!draft.trim()" aria-label="Send">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
