@@ -44,7 +44,8 @@ const elapsed = computed(() => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`
 })
 const selectTool = id => { selectedTool.value = id; openFile.value = null; pickedFiles.value = false; showComputer.value = true }
-const openInPanel = a => { openFile.value = a; selectedTool.value = null; showComputer.value = true }
+const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so clicking the same file again reopens it
+   selectedTool.value = null; showComputer.value = true }
 const showAllFiles = () => { pickedFiles.value = true; showComputer.value = true }
 const closePanel = () => { showComputer.value = false; maximized.value = false }
 // Share: POST /api/v1/sessions/{sid}/share returns a stable, revocable read-only token; the link opens

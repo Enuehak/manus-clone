@@ -89,7 +89,8 @@ function onTrack(e) {
 }
 function setSpeed(v) { speed.value = v; if (playing.value) { stop(); play() } }
 const selectTool = id => { chosenTool.value = id; openFile.value = null; showComputer.value = true }
-const openInPanel = a => { openFile.value = a; chosenTool.value = null; filesShown.value = null; showComputer.value = true }
+const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so clicking the same file again reopens it
+   chosenTool.value = null; filesShown.value = null; showComputer.value = true }
 const filesShown = ref(null)   // attachments listed by "View all files in this task" (a page-wide dialog, as on the live share page)
 const fdEl = ref(null)
 let fdBack = null
