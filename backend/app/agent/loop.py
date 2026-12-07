@@ -79,6 +79,11 @@ def plan_text(description: object) -> str:
 
 MEMORY_NOTE = ("Relevant memory (notes from earlier, separate tasks; their files are NOT in this workspace -- "
                "do not plan steps about them unless the request names them):")
+_PREVIEW_LINK = re.compile(
+    r"(?:https?://[^/\s<>]+)?/api/v1/preview/[A-Za-z0-9_-]+/[0-9]+/?"
+    r"|https://sbx-[a-z0-9-]{1,12}-[0-9a-f]{4}-p[0-9]+(?:-[a-z0-9-]+)?"
+    r"(?:\.[a-z0-9-]+)+/[^\s<>\"'\x60)\]]*"
+)
 _STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "file", "files", "folder", "working",
          "write", "read", "make", "create", "list", "show", "tell", "print", "run", "use", "text", "line", "back",
          "containing", "named", "inside", "output", "command", "shell", "current", "today", "please"}
@@ -102,7 +107,14 @@ def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
         # saved as "<title>: <summary>": naming the task itself is enough
         return bool(want & _words(text.split(":", 1)[0])) or len(want & _words(text)) >= 2
 
-    return [m for m in rows or [] if keep(m)]
+    out = []
+    for m in rows or []:
+        if not keep(m):
+            continue
+        if m.get("kind") == "task_result":
+            m = {**m, "content": _PREVIEW_LINK.sub("[expired preview]", m["content"])}
+        out.append(m)
+    return out
 
 
 def normalize_call(d: dict) -> tuple[str, dict]:
@@ -138,6 +150,7 @@ class Runner:
         self.thinking = thinking.resolve(thinking_mode)
         self.criteria = ""      # what "finished" looks like, from intent expansion (used by the verifier)
         self.task: asyncio.Task | None = None
+        self.cleaning_up = False
 
     def _plan_ev(self, steps: list[dict]) -> dict:
         return {"steps": steps, "thinking_mode": self.thinking.name}
@@ -219,6 +232,7 @@ class Runner:
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
         finally:
+            self.cleaning_up = True
             await sbx.stop()
 
     async def _review_plan(self, plan: dict, ctx: str, cap: int) -> dict:
