@@ -1032,3 +1032,20 @@ def test_web_search_blocked_browser_falls_back_to_http_then_github(mock_http, mo
     r = run(run_tool(object(), "web_search", {"query": "openshift router"}))
     assert r["engine"] == "github-repositories"
     assert r["results"][0]["url"] == "https://github.com/openshift/router"
+
+
+def test_browser_search_leaves_captcha_page_and_tries_bing(monkeypatch):
+    import app.agent.tools as toolsmod
+    calls = []
+
+    async def fake_browser(sbx, action, args, ctx=None):
+        calls.append((action, args.get("url")))
+        if action == "navigate" and "google.com" in args["url"]:
+            return {"requires_user": "captcha", "url": "https://www.google.com/sorry/index"}
+        if action == "serp":
+            return {"results": [{"title": "Python docs", "url": "https://docs.python.org/", "snippet": "Python"}]}
+        return {}
+    monkeypatch.setattr(toolsmod, "browser", fake_browser)
+    r = run(run_tool(object(), "web_search", {"query": "python docs", "source": "google-news"}))
+    assert r["engine"] == "bing (browser)"
+    assert ("navigate", "about:blank") in calls and calls.index(("navigate", "about:blank")) < len(calls) - 2

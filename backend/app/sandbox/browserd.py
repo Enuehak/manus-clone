@@ -93,6 +93,8 @@ def serve():
         if kind == "challenge_status":
             state["challenge"] = verification_pending(page)
             return {"requires_user": state["challenge"]}
+        if a.get("probe"):  # background search: a blocked engine must not leave the page locked for the agent
+            state["challenge"] = None
         state["challenge"] = state["challenge"] or verification_pending(page)
         if state["challenge"] and not a.get("human"):
             kind = "screenshot"

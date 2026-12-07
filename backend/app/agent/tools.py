@@ -328,11 +328,15 @@ async def browser_search(sbx, query: str, limit: int, ctx=None) -> dict | None:
     hl = "ko" if web._HANGUL.search(query) else "en"
     for engine, url in _BROWSER_ENGINES:
         try:
-            await browser(sbx, "navigate", {"url": url.format(hl=hl, q=_quote(query))}, ctx)
-            page = await browser(sbx, "serp", {"limit": limit * 3}, ctx)
+            nav = await browser(sbx, "navigate", {"url": url.format(hl=hl, q=_quote(query)), "probe": True}, ctx)
+            page = nav if nav.get("requires_user") else await browser(sbx, "serp", {"limit": limit * 3}, ctx)
         except Exception:
             continue
         if page.get("blocked") or page.get("requires_user"):
+            try:  # leave the captcha page so the agent's next browser call is not treated as a pending verification
+                await browser(sbx, "navigate", {"url": "about:blank", "probe": True}, ctx)
+            except Exception:
+                pass
             continue
         if results := web.relevant(query, page.get("results") or []):
             return {"query": query, "results": results[:limit], "engine": f"{engine} (browser)"}
