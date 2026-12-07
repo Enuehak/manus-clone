@@ -11,7 +11,9 @@ from qa.patterns.checks import (
 from qa.patterns.measure import measure
 
 
-def test_offline_agent_patterns():
+def test_offline_agent_patterns(monkeypatch):
+    recorded_lessons = []
+    monkeypatch.setattr(loop.lessons, "record", lambda *lesson: recorded_lessons.append(lesson))
     assert asyncio.run(measure()) == {
         "search_completed": 1,
         "identical_search_executions": 1,
@@ -24,6 +26,7 @@ def test_offline_agent_patterns():
         "code_paused_and_premature_resume_blocked": 1,
         "code_completed_after_resume": 1,
     }
+    assert recorded_lessons.count(("general", "web_search", "tool_error", "recovered_by_replan")) == 1
 
 
 def test_empty_search_changes_source():

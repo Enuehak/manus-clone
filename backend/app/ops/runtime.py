@@ -62,6 +62,8 @@ async def recover_stale(now: float, *, startup: bool = False) -> None:
         changed = db.x("UPDATE sessions SET status='error', updated=? WHERE id=? AND status='running' "
                        "AND updated=? RETURNING id", (now, sid, row["updated"]))
         if changed:
+            from .bugs import record
+            record("task", "interrupted", impact=True)
             stream = streams.get(sid)
             await stream.emit("error", {"error": "Task lost its heartbeat and was stopped; submit it again to retry."})
             await stream.emit("status_update", {"agent_status": "error"})

@@ -11,6 +11,7 @@ from ..config import settings
 from ..db import get_db
 from ..events import streams
 from ..llm import ModelRequestError, get_llm, managed_agent_models, repair_json
+from ..ops import bugs, lessons
 from ..personal import agent_preferences
 from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
@@ -20,6 +21,8 @@ from .reply import ack_for, final_report, is_korean, keep_user_script, sanitize
 from .recovery import Budget, BudgetExceeded
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, browser, tools_for_task, run_tool, observation
 from .web import SearchBlocked
+
+USER_CANCELLATION = object()
 
 INTENT_SYS = ("INTENT. Expand the user's request into what they actually need: goals, constraints, edge_cases, "
               "assumptions, the implied_goal behind a short or partial instruction, and success_criteria (how a tool "
@@ -350,6 +353,7 @@ class Runner:
     async def run(self, message: str, *, context="", prepare=None, extract=None, explicit_title=None,
                   attachments=None, interactive=True):
         s, db = self.s, get_db()
+        kind = lessons.task_kind(message)
         limits = {max(1, int(next(g for g in match.groups() if g))) for match in _REQUEST_TIMEOUT.finditer(message)}
         self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
         self.distinct_request_timeouts = len(limits) > 1
@@ -373,6 +377,8 @@ class Runner:
             if rows:
                 await s.emit("agent_activity", {"kind": "memory", "count": len(rows)})
             ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
+            prior = lessons.planning_note(kind)
+            planning_context = f"\n\nLessons from comparable tasks (apply only when relevant):\n{prior}" if prior else ""
             if is_korean(message):
                 ctx += ("\n\nLanguage: the user writes Korean. Write every message, step description, thought and "
                         "answer in Korean. Keep names and search queries in the user's own spelling; never translate "
@@ -404,7 +410,7 @@ class Runner:
             plan_sys = PLAN_FAST_SYS if mode.plan_steps else PLAN_SYS
             try:
                 plan = await self._model_json(self.planner, [{"role": "system", "content": plan_sys.format(n=cap) + PLAN_GUIDE},
-                                                             {"role": "user", "content": ctx}])
+                                                             {"role": "user", "content": ctx + planning_context}])
                 if not _descriptions(plan, cap):
                     raise ValueError("plan without steps")
             except BudgetExceeded:
@@ -426,6 +432,8 @@ class Runner:
             await s.emit("plan", self._plan_ev(steps))
             history: list[str] = []
             replanned = False
+            failed_steps = []
+            recovery_source = None
             remaining = cap
             idx = 0
             while idx < len(steps):
@@ -437,6 +445,15 @@ class Runner:
                     return  # waiting for user
                 remaining -= 1 + st.get("replans", 0)
                 st.update(status="completed" if res[0] else "failed", result=res[1])
+                if res[0] and st.get("lesson_recovery"):
+                    tool, error, strategy = st["lesson_recovery"]
+                    lessons.record(kind, tool, error, strategy)
+                if not res[0]:
+                    failed_steps.append(st)
+                    tool, cause = st.get("lesson_cause", ("none", "step_failed"))
+                    is_tool_failure = cause in bugs.TOOL_ERRORS
+                    bugs.record("tool" if is_tool_failure else "task", cause, tool if tool in TOOLS else "none",
+                                impact=True, increment=not is_tool_failure)
                 history.append(f"Step {st['id']} ({st['description']}) {st['status']}: {res[1][:1200]}"
                                + (f"; last tool failure: {st['failure_evidence']}" if st.get("failure_evidence") else ""))
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
@@ -448,8 +465,19 @@ class Runner:
                                        for i, desc in enumerate(recovered)]
                         steps[idx + 1:] = replacement
                         st["replanned"] = True
+                        recovery_source = st
                         await s.emit("plan", self._plan_ev(steps))
                 idx += 1
+            for st in failed_steps:
+                tool, error = st.get("lesson_cause", ("none", "step_failed"))
+                strategy = "failed"
+                if st is recovery_source:
+                    strategy = ("recovered_by_replan" if all(
+                        step["status"] == "completed" for step in steps[steps.index(st) + 1:]
+                    ) else "replan_failed")
+                elif st.get("replans") or (st is failed_steps[0] and replanned):
+                    strategy = "replan_failed"
+                lessons.record(kind, tool, error, strategy)
             summary = _without_preview_links(final_report(steps, message)).rstrip()
             if self.preview_urls:
                 korean = is_korean(message)
@@ -480,7 +508,13 @@ class Runner:
             await s.emit("done", {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")
+        except asyncio.CancelledError as exc:
+            if not exc.args or exc.args[0] is not USER_CANCELLATION:
+                bugs.record("task", "cancelled", impact=True)
+            raise
         except Exception as e:  # keep failures in the log
+            bugs.exception("agent", e)
+            lessons.record(kind, "none", "runtime_exception", "failed")
             await s.emit("error", {"error": f"{type(e).__name__}: {e}"})
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
@@ -559,6 +593,9 @@ class Runner:
                 for field in ("obstacle", "evidence"):
                     if field in attempt:
                         st[field] = attempt[field]
+            if result is not None and result[0]:
+                tool, error = st.get("lesson_cause", ("none", "step_failed"))
+                st["lesson_recovery"] = (tool, error, "recovered_by_replan")
         return result
 
     async def _think(self, st, task, ctx) -> str:
@@ -657,6 +694,7 @@ class Runner:
                                                         'JSON object only: {"thought": str, "tool": name, "args": {...}}. '
                                                         f"Tools: {', '.join(names)}"})
                 if bad >= 3:
+                    st["lesson_cause"] = ("none", "model_format")
                     return incomplete(f"model could not produce a valid tool call ({type(e).__name__})")
                 continue
             tool, args = normalize_call(d)
@@ -670,6 +708,7 @@ class Runner:
                                                         '{"thought": str, "tool": name, "args": {...}}. '
                                                         f"Tools: {', '.join(names)}"})
                 if bad >= 3:
+                    st["lesson_cause"] = ("none", "model_format")
                     return incomplete("model could not produce a valid tool call (no tool)")
                 continue
             named = any(d.get(k) for k in ("tool", "name", "function"))
@@ -680,6 +719,7 @@ class Runner:
                                                         'JSON object: {"thought": str, "tool": name, "args": {...}}. '
                                                         f"Tools: {', '.join(names)}"})
                 if bad >= 3:
+                    st["lesson_cause"] = ("none", "model_format")
                     return incomplete("model could not produce a valid tool call (no tool)")
                 continue
             key_args = args
@@ -736,6 +776,7 @@ class Runner:
                         ok = None  # go back to the turn loop
                         await s.emit("agent_activity", {"kind": "retry", "step_id": st["id"], **tag})
                     else:
+                        st["lesson_cause"] = ("none", "verification")
                         return incomplete(f"unverified: {issue}")
                     break
                 if ok is None:
@@ -805,10 +846,21 @@ class Runner:
                 search = True
                 failed = failed or not content.get("results")
             if failed:
+                error = ("search_exhausted" if content.get("search_exhausted")
+                         else "missing_selector" if content.get("missing_selector")
+                         else "unknown_tool" if tool not in TOOLS else "tool_error"
+                         if content.get("error") or tool == "web_search" else "exit_nonzero")
+                tool_name = tool if tool in TOOLS else "none"
+                st["lesson_cause"] = (tool_name, error)
+                bugs.record("tool", error, tool_name)
                 last_error = obs[:500]
                 failures.append(obs)
                 await s.emit("agent_activity", {"kind": "retry", "step_id": st["id"], **tag})
             else:
+                if last_error and st.get("lesson_cause"):
+                    failed_tool, error = st["lesson_cause"]
+                    strategy = "recovered_same_tool" if failed_tool == tool else "recovered_alternate_tool"
+                    st["lesson_recovery"] = (failed_tool, error, strategy)
                 last_error = ""
                 facts = (facts + [obs])[-3:]
                 if tool == "file_write":
@@ -824,6 +876,8 @@ class Runner:
                 if failed else "\nIf the current step is now done, call step_complete; otherwise call the next tool.")})
             if tool not in TOOLS and bad >= 3:
                 return incomplete(f"model kept choosing unknown tools (last: {tool!r})")
+        if not last_error:
+            st["lesson_cause"] = ("none", "turn_limit")
         return incomplete("turn limit reached")
 
     async def _subagents(self, sbx, st, tasks, ctx, parent_cid):

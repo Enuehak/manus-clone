@@ -360,7 +360,8 @@ def test_ws_stop_session_cancels_the_runner_and_leaves():
         def __init__(self):
             self.cancelled = False
 
-        def cancel(self):
+        def cancel(self, reason):
+            assert reason is loop.USER_CANCELLATION
             self.cancelled = True
 
         def done(self):
@@ -394,6 +395,37 @@ def test_ws_stop_session_cancels_the_runner_and_leaves():
             assert {"type": "left", "session_id": "ws-stop"} in left
     finally:
         runners.pop("ws-stop", None)
+
+
+@pytest.mark.parametrize("user_requested", [True, False])
+def test_runner_records_only_unexpected_cancellations(monkeypatch, user_requested):
+    recorded = []
+    monkeypatch.setattr(loop.bugs, "record", lambda *args, **kwargs: recorded.append((args, kwargs)))
+
+    async def run():
+        entered = asyncio.Event()
+
+        class Sandbox:
+            async def start(self):
+                entered.set()
+                await asyncio.Event().wait()
+
+            async def stop(self):
+                pass
+
+        monkeypatch.setattr(loop, "make_sandbox", lambda sid: Sandbox())
+        runner = loop.Runner(get_db().create_session(), "mock")
+        task = asyncio.create_task(runner.run("Run a task"))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        if user_requested:
+            task.cancel(loop.USER_CANCELLATION)
+        else:
+            task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    assert recorded == ([] if user_requested else [(("task", "cancelled"), {"impact": True})])
 
 
 def test_ws_stop_session_without_a_runner_still_answers():

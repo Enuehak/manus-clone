@@ -58,3 +58,11 @@ journalctl --user -u manus-backend.service -u manus-frontend.service
 - **Dependabot**은 매주 수요일 pip, npm, GitHub Actions, Docker 갱신 PR을 엽니다. 자동 머지는 활성화하지 않습니다. **Secret scan**은 PR, `main` 푸시, 매주 화요일 순회 때 Git 이력을 스캔하며 발견 값을 로그에서 가립니다. 탐지된 실제 자격 증명은 우선 폐기·교체하세요.
 - **Post-deployment smoke**는 배포 시스템이 GitHub에 성공 `deployment_status`를 게시하고 저장소 변수 `LIVE_URL`이 설정된 경우에만 실행합니다. 배포 환경은 `LIVE_ENVIRONMENT`(기본 `production`)와 일치해야 합니다. 기존 이미지 워크플로는 빌드만 하므로 배포 이벤트를 대신 게시하지 않습니다. `setup.sh`로 OpenShift를 배포할 때는 셸 환경에 `LIVE_URL`을 설정하면 롤아웃 직후 동일한 스모크 테스트를 실행합니다. `LIVE_URL`에는 프런트엔드와 `/api`를 제공하는 공개 HTTPS URL을 넣습니다. 실패는 Actions 또는 배포 스크립트 출력에서 확인합니다.
 - 로컬에서 `.venv`와 Node 22 이상을 활성화한 뒤 `python -m pytest tests -q`, `(cd frontend && npx vite build)`, `sh qa/run_all.sh`, `actionlint`를 실행합니다. 브라우저가 없으면 먼저 `python -m playwright install chromium`을 실행합니다. e2e 로그와 스크린샷 경로는 스크립트가 출력합니다.
+
+## 자가 개선 및 사이트 품질
+
+- 설정 → Self-improvement에서 교훈을 끄거나 삭제하고, 버그 상태와 개선 시도 기록을 볼 수 있습니다. 교훈과 버그 기록에는 프롬프트, 명령 인자, 예외 메시지, 브라우저 URL을 저장하지 않습니다.
+- Nightly의 mock 평가 점수는 `autonomy-eval`에 저장합니다. Site quality는 매일 05:13 UTC 또는 수동 실행 시 `qa/live/`의 기준 이미지와 mock 앱을 비교합니다. JSON·Markdown·차이 이미지는 `site-quality`에서 확인합니다. SSIM 0.98 미달은 동일 이슈에 갱신하고, 이전 측정 대비 0.002 이상 하락은 실행을 실패 처리합니다.
+- 내장 코드 개선은 기본 꺼짐입니다. Docker 데몬에 접근 가능한 전용 운영 환경에서 `docker build -f sandbox/self-improve.Dockerfile -t manus-self-improve-local .`로 검사 이미지를 만드세요. 그 후 `SELF_IMPROVE_ENABLED=1`, `SELF_IMPROVE_SANDBOX_IMAGE=manus-self-improve-local`, `SELF_IMPROVE_REPOSITORY=owner/repo`, `SELF_IMPROVE_BASE=<base-branch>`를 설정합니다. 앱은 읽기 가능한 공개 저장소를 대상으로 별도 Git 사본과 오프라인 검사 컨테이너를 사용하며, 실행 중인 앱 디렉터리는 수정하지 않습니다.
+- GitHub 자격 증명은 인증을 켠 앱의 `PUT /api/v1/settings/self-improve/github-key`에 `{"token":"…"}`으로 등록합니다. 비워서 폐기할 수 있습니다. 키가 없으면 검증된 변경을 `DATA_DIR/improvement-patches`에만 저장합니다. `SELF_IMPROVE_AUTOMERGE=1`인 경우에도 필수 상태 검사를 확인한 브랜치에서만 GitHub auto-merge를 요청합니다. GitHub 쪽에서 브랜치 보호와 필수 CI를 계속 유지하세요.
+- 최대 하루 2회(UTC), 1시간 간격으로 시도하며 연속 3회 실패 후 중단합니다. 중단 시 감사 기록과 설정을 점검하기 전까지 기능을 끄세요. 운영자가 원인을 해결하고 다시 시도하려면 백업 후 감사 기록을 보존한 채 최근 실패 상태를 검토하세요. Docker 접근이 없는 OpenShift 기본 배포에서는 이 기능을 켜지 않습니다.

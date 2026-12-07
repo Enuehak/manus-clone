@@ -30,6 +30,19 @@ CREATE TABLE IF NOT EXISTS api_keys(
   models TEXT, default_model TEXT, is_default INTEGER DEFAULT 0, verified_at REAL, created REAL);
 CREATE TABLE IF NOT EXISTS memories(
   id TEXT PRIMARY KEY, kind TEXT, content TEXT, session_id TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS lessons(
+  id INTEGER PRIMARY KEY, task_kind TEXT, tool TEXT, error_kind TEXT, strategy TEXT, lesson TEXT,
+  occurrences INTEGER NOT NULL DEFAULT 1, updated REAL NOT NULL, expires REAL NOT NULL,
+  UNIQUE(task_kind, tool, error_kind, strategy));
+CREATE TABLE IF NOT EXISTS bug_records(
+  fingerprint TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, location TEXT NOT NULL,
+  impact INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'new',
+  updated REAL NOT NULL, pr_url TEXT, trusted INTEGER NOT NULL DEFAULT 1,
+  pr_checked REAL NOT NULL DEFAULT 0, closed_fix_prs INTEGER NOT NULL DEFAULT 0,
+  reproduction_misses INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS improvement_attempts(
+  id TEXT PRIMARY KEY, started REAL NOT NULL, finished REAL, status TEXT NOT NULL,
+  target TEXT, before_score TEXT, after_score TEXT, proposal TEXT);
 CREATE TABLE IF NOT EXISTS schedules(
   id TEXT PRIMARY KEY, prompt TEXT, interval_seconds INTEGER, next_run REAL, enabled INTEGER DEFAULT 1,
   last_session_id TEXT, created REAL, model_id TEXT);
@@ -83,11 +96,16 @@ class DB:
                     "deleted": "INTEGER NOT NULL DEFAULT 0",
                 },
                 "files": {"kind": "TEXT NOT NULL DEFAULT 'artifact'", "favorite": "INTEGER NOT NULL DEFAULT 0"},
+                "bug_records": {"trusted": "INTEGER NOT NULL DEFAULT 1", "pr_checked": "REAL NOT NULL DEFAULT 0",
+                                "closed_fix_prs": "INTEGER NOT NULL DEFAULT 0",
+                                "reproduction_misses": "INTEGER NOT NULL DEFAULT 0"},
             }.items():
                 existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
                 for name, ddl in columns.items():
                     if name not in existing:
                         self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                        if name == "trusted":
+                            self._conn.execute("UPDATE bug_records SET trusted=0 WHERE source='frontend'")
                         if name == "kind":
                             self._conn.execute(
                                 "UPDATE files SET kind='screenshot' WHERE mime='image/jpeg' AND name GLOB 'shot_??????????.jpg'"
