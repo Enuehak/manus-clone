@@ -389,6 +389,7 @@ async def _pump(ws: WebSocket, sid: str, last: int):
 def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None) -> Runner:
     model, kw = _llm_for(model_id)
     r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
+    r.wait_for_clarification = True
     r.task = asyncio.create_task(r.run(text))
     return r
 

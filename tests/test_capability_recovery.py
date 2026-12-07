@@ -242,6 +242,40 @@ def test_clarification_and_reasonable_default(monkeypatch, tmp_path):
     assert (tmp_path / "note.txt").read_text() == "confirmed"
 
 
+def test_chat_clarification_resumes_original_step_and_sandbox(monkeypatch):
+    from app import main
+
+    r = runner(monkeypatch, call("message_ask_user", text="Which record?"),
+               call("file_write", path="answer.txt", content="Beta"), finish())
+    statuses, writes = [], []
+    monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(
+        update_session=lambda _, status: statuses.append(status)))
+    monkeypatch.setattr(main, "get_db", lambda: None)
+    sbx = object()
+
+    async def tool(box, name, args, ctx):
+        assert box is sbx
+        writes.append(args)
+        return {"content": args["content"]}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+
+    async def run():
+        r.wait_for_clarification = True
+        task = asyncio.create_task(r._act(sbx, {"id": "1"}, "Write answer.txt", "Original request: pick a record", []))
+        await asyncio.sleep(0)
+        assert statuses == ["waiting"]
+        await main._chat_message(r.sid, "Beta", None, "fast", r)
+        assert (await task)[0]
+
+    asyncio.run(run())
+    assert statuses == ["waiting", "running"]
+    assert writes == [{"path": "answer.txt", "content": "Beta"}]
+    resumed = r.llm.prompts[1]
+    assert "Original request: pick a record" in resumed[1]["content"]
+    assert resumed[-1]["content"].endswith(": Beta")
+
+
 def test_korean_routing_and_literal_arguments_are_preserved():
     assert "preview_port" in tools_for_task("이미 킨 서버를 8124번 포트 미리보긔로 노출")
     assert "web_fetch" in tools_for_task("웹 본문 텍스트를 가져오기")

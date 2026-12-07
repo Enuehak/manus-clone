@@ -236,6 +236,7 @@ class Runner:
         self._overloaded: set[int] = set()
         self.task: asyncio.Task | None = None
         self.cleaning_up = False
+        self.wait_for_clarification = False
         self._scheduled: set[tuple[str, int, int]] = set()
 
     async def _model_json(self, model, messages):
@@ -544,7 +545,24 @@ class Runner:
                     args.get("text", ""), limit=1200, fallback="I need your help with one step before I can continue.")})
                 await s.emit("wait", {}); await s.emit("status_update", {"agent_status": "waiting"})
                 get_db().update_session(self.sid, status="waiting")
-                return None
+                if not self.wait_for_clarification:
+                    return None
+                try:
+                    answer = await asyncio.wait_for(self.inbox.get(), timeout=300)
+                except TimeoutError:
+                    note = ("응답을 기다리다 시간이 초과됐습니다. 요청과 답변을 함께 다시 보내 주세요."
+                            if ack_for(ctx) == ACK_KO else
+                            "The clarification timed out. Please resend the original request together with your answer.")
+                    await s.emit("message", {"role": "assistant", "content": note})
+                    get_db().update_session(self.sid, status="error")
+                    await s.emit("status_update", {"agent_status": "error"})
+                    return None
+                self.steering.append(answer)
+                await s.emit("message", {"role": "user", "content": answer})
+                get_db().update_session(self.sid, status="running")
+                await s.emit("status_update", {"agent_status": "running"})
+                msgs.append({"role": "user", "content": f"New instruction from user (clarification): {answer}"})
+                continue
             cid = f"call_{st['id']}_{turn}" + (f"_{subagent_id}" if sub else "")
             base = {"tool_call_id": cid, "name": TOOLKIT.get(tool, tool), "function": tool, "args": args,
                     "brief": d.get("thought", ""), "step_id": st["id"], **tag}
