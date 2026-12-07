@@ -1,8 +1,12 @@
 import base64
 import hmac
 import json
+import logging
+import os
 import secrets
+import shutil
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
@@ -12,6 +16,7 @@ from . import store
 from .common import Error, base_url, invalid, key_digest, method, response, string
 
 router = APIRouter(prefix="/v2")
+log = logging.getLogger(__name__)
 MAX_FILE = 512_000_000
 MAX_STORAGE = 10_000_000_000
 BLOCKED = {".exe", ".sh", ".bat", ".dmg", ".cmd", ".ps1", ".msi", ".com", ".scr",
@@ -31,10 +36,35 @@ def storage_dir():
     return Path(settings.data_dir) / "manus-v2-files"
 
 
+def private_storage_dir(directory):
+    root = storage_dir()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory != root:
+        directory.mkdir(mode=0o700, exist_ok=True)
+    return directory
+
+
 def filepath(identifier):
-    parent = storage_dir()
-    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return parent / identifier
+    return private_storage_dir(storage_dir()) / identifier
+
+
+def attachment_dir():
+    namespace = store.settings_value("attachment_namespace", lambda: store.new_id("db"))
+    return storage_dir() / namespace
+
+
+def attachment_filepath(identifier):
+    return private_storage_dir(attachment_dir()) / identifier
+
+
+def retained_attachment_filepath(identifier, *, directory=None):
+    namespaced = (attachment_dir() if directory is None else directory) / identifier
+    legacy = storage_dir() / identifier
+    return legacy if not namespaced.exists() and legacy.is_file() else namespaced
+
+
+def retained_attachment_ids():
+    return {source for inputs in store.entries("task_inputs") for _, source, _ in inputs}
 
 
 def uploaded(fid):
@@ -44,14 +74,40 @@ def uploaded(fid):
     return record
 
 
-def remove_orphaned_attachments():
-    paths = list(storage_dir().glob("attachment_*"))
-    if not paths:
+def migrate_attachment(legacy, destination):
+    try:
+        os.link(legacy, destination)
         return
-    retained = {source for inputs in store.entries("task_inputs") for _, source, _ in inputs}
-    for path in paths:
+    except OSError:
+        pass
+    with NamedTemporaryFile(dir=destination.parent, prefix="attachment_migration_", delete=False) as output:
+        temporary = Path(output.name)
+    try:
+        shutil.copyfile(legacy, temporary)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def remove_orphaned_attachments():
+    root = storage_dir()
+    if not root.is_dir():
+        return
+    directory = attachment_dir()
+    retained = retained_attachment_ids()
+    for source in retained:
+        legacy = root / source
+        try:
+            if legacy.is_file() and not (directory / source).exists():
+                migrate_attachment(legacy, attachment_filepath(source))
+        except OSError as exc:
+            log.warning("Could not migrate legacy attachment %s (errno %s)", legacy.name, exc.errno)
+    for path in directory.glob("attachment_*"):
         if path.name not in retained:
-            path.unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Could not remove orphaned attachment %s (errno %s)", path.name, exc.errno)
 
 
 def check_storage(additional_bytes, *, purge_expired=False):
@@ -65,7 +121,10 @@ def check_storage(additional_bytes, *, purge_expired=False):
             store.take("upload", record["id"])
         else:
             active += record["bytes"]
-    for path in storage_dir().glob("attachment_*"):
+    directory = attachment_dir()
+    paths = set(directory.glob("attachment_*"))
+    paths.update(retained_attachment_filepath(source, directory=directory) for source in retained_attachment_ids())
+    for path in paths:
         try:
             active += path.stat().st_size
         except FileNotFoundError:

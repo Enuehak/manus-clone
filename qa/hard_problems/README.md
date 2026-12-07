@@ -29,7 +29,8 @@ separate output paths. Wall time includes sandbox lifecycle and grading.
 Model request counts count actual provider attempts made by the benchmark adapter.
 
 The improved deep workflow limits each run to 32 model decisions, 32 underlying
-provider requests (including retries and fallback), and 240 seconds of execution
-before budget cancellation and sandbox cleanup. Deep child agents run in the
+provider requests (including retries and fallback), and 240 seconds of active
+execution before budget cancellation and sandbox cleanup. An explicit browser
+handoff pauses the execution timer and has its own 600-second limit. Deep child agents run in the
 same process to share the budget. Fast and balanced do not use these limits or
 the deep-only reasoning prompts.

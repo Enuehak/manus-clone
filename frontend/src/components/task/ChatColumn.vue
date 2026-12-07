@@ -29,8 +29,9 @@ const props = defineProps({
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
   readonly: { type: Boolean, default: false },  // shared replay: no retry / share actions
   phoneShare: { type: Boolean, default: false },
+  takeover: { type: Boolean, default: false },
 })
-const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'pick-models'])
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'pick-models', 'take-control'])
 // model_id -> the placement stored for it (latest `model_tiers`), so a key's card shows as saved after a reload
 const savedTiers = computed(() => { const o = {}; for (const e of props.events) if (e.event === 'model_tiers') o[e.data.model_id] = e.data.tiers || {}; return o })
 const scroller = ref(null)
@@ -70,6 +71,8 @@ const view = computed(() => {
       const s = cur.find(x => x.id === d.id)
       if (s) Object.assign(s, d); else cur.push({ ...d })
       if (agent) agent.plan = cur.slice()
+    } else if (e.event === 'agent_activity') {
+      out.push({ kind: 'activity', key, activity: d.kind, count: d.count, reason: d.reason })
     } else if (e.event === 'wait') {
       if (agent) agent.wait = true
     } else if (e.event === 'done') {
@@ -83,6 +86,13 @@ const view = computed(() => {
   return { items: out, dateTs: firstUserTs }
 })
 const blocks = computed(() => view.value.items)
+const activityLabels = {
+  retry: 'Retrying with a different approach',
+  replan: 'Changing strategy',
+  memory: 'Using related memories',
+  takeover: 'Human confirmation required'
+}
+const lastTakeover = computed(() => [...blocks.value].reverse().find(b => b.activity === 'takeover')?.key)
 const dateTs = computed(() => view.value.dateTs)
 const fmtDate = ts => {
   if (!ts) return ''
@@ -324,6 +334,13 @@ defineExpose({ scroller })
             </div>
           </div>
 
+          <div v-else-if="b.kind === 'activity' && activityLabels[b.activity]" class="activity" role="status" :data-test="'activity-' + b.activity">
+            <strong>{{ t(b.activity === 'takeover' && b.reason === 'verification_code' ? 'Enter the verification code yourself' : activityLabels[b.activity]) }}<template v-if="b.count"> · {{ b.count }}</template></strong>
+            <span v-if="b.activity === 'takeover'">{{ t(b.reason === 'verification_code'
+              ? 'Open the browser, select the masked field, then enter and submit the code on the site.'
+              : 'Complete the CAPTCHA in the browser to continue.') }}</span>
+            <button v-if="!readonly && takeover && b.key === lastTakeover" type="button" @click="emit('take-control')">{{ t('Take control') }}</button>
+          </div>
           <div v-else-if="b.kind === 'done'" class="notice notice--done"><span class="notice__main"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg><span>{{ t('Task completed') }}</span></span></div>
           <div v-else-if="b.kind === 'error'" class="notice notice--err">{{ b.text }}</div>
         </template>
@@ -333,6 +350,8 @@ defineExpose({ scroller })
 </template>
 
 <style scoped>
+.activity{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text-2);font-size:14px}
+.activity button{justify-self:start;padding:5px 10px;border:1px solid var(--border);border-radius:8px;color:inherit}
 /* Live-measured (share page, 1440x900): column 752 wide centred (672 with the computer panel open),
    wrapper padding 16 24, 190 to the bottom so the tail sits at y=710 above the planner/composer. */
 .chatcolscroll{position:absolute;inset:0;overflow:hidden}

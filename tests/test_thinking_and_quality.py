@@ -1,6 +1,7 @@
 """Thinking modes (fast/balanced/deep) and the agent-quality work: prompt, tool routing, JSON repair,
 evidence-grounded self-verify, model-switch continuity and the seeded project memory."""
 import asyncio, json, os, sys, tempfile
+from types import SimpleNamespace
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), DEFAULT_MODEL="mock", SANDBOX_MODE="local", SCHEDULER_ENABLED="0")
 import pytest
@@ -215,6 +216,47 @@ def test_deep_time_budget_cancels_and_stops_without_claiming_completion(monkeypa
     assert cancelled
     assert events(frames, "error")[-1]["data"]["error"] == "deep reasoning budget exhausted"
     assert not events(frames, "done")
+
+
+def test_deep_active_time_budget_pauses_only_during_browser_handoff(monkeypatch):
+    from app.agent import recovery
+
+    now = 1000
+    monkeypatch.setattr(recovery, "time", SimpleNamespace(monotonic=lambda: now))
+    sid = get_db().create_session()
+    runner = Runner(sid, model="mock", thinking_mode="deep")
+    initial_deadline = now + 240
+
+    async def wait_for_handoff(answer, *, timeout):
+        nonlocal now
+        await answer
+        assert timeout == 600
+        assert get_db().get_session(sid)["status"] == "waiting"
+        assert scope.when() is None
+        now += 300
+
+    async def run_with_handoff(message, **kwargs):
+        nonlocal scope
+        budget = runner._deep_budget
+        scope, = budget._timeouts
+        assert scope.when() is not None
+        assert budget.deadline == initial_deadline
+        await runner._take_control({"id": "1"}, 0, "verification_code")
+        assert scope.when() is not None
+        assert budget.deadline == initial_deadline + 300
+        assert get_db().get_session(sid)["status"] == "running"
+        return "resumed"
+
+    scope = None
+    async def emit(event, data):
+        if event == "status_update" and data["agent_status"] == "waiting":
+            runner.takeover.set()
+
+    monkeypatch.setattr(runner.s, "emit", emit)
+    monkeypatch.setattr(runner, "_run", run_with_handoff)
+    monkeypatch.setattr(loopmod.asyncio, "wait_for", wait_for_handoff)
+    assert asyncio.run(runner.run("Inspect the browser")) == "resumed"
+    assert runner._deep_budget is None
 
 
 def test_failed_self_check_sends_the_step_back(monkeypatch):
