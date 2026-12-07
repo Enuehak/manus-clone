@@ -356,7 +356,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .pc__fhead{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 12px 0 20px;border-bottom:1px solid var(--border)}
 .pc__fname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .pc__photo{position:relative;flex:1;min-height:0;background:#080808;color:#e6e6e6}
-.pc__photocanvas{height:100%;padding:24px 88px 68px 38px;overflow:auto;display:grid;place-items:center}
+.pc__photocanvas{height:100%;padding:24px 88px 68px 38px;overflow:auto;display:grid;place-items:safe center}
 .pc__photocanvas img{display:block;object-fit:contain;border-radius:8px;min-height:0;max-width:none}
 .pc__thumbs{position:absolute;right:16px;top:50%;transform:translateY(-50%);display:grid;gap:8px}
 .pc__thumbs button{border:0;padding:0;width:44px;height:44px;border-radius:8px;opacity:.55;background:#444;overflow:hidden}

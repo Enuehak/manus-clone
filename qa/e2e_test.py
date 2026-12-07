@@ -566,6 +566,30 @@ def share_file_tabs_keep_panel_controls_visible(c):
 
 
 @test
+def share_zoom_keeps_image_edges_reachable(c):
+    p = c.page
+    p.goto(BASE + '/?demo=1#/share/demo')
+    p.locator('[data-test=share-files]').click()
+    p.locator('.fdrow').filter(has_text='sentiment_dashboard.png').click()
+    for _ in range(6):
+        p.get_by_role('button', name='Zoom in').click()
+    expect(p.get_by_role('button', name='250%')).to_be_visible()
+    edges = p.locator('.pc__photocanvas').evaluate("""e => {
+        const view = e.getBoundingClientRect()
+        const img = e.querySelector('img')
+        e.scrollTo(0, 0)
+        const start = img.getBoundingClientRect()
+        e.scrollTo(e.scrollWidth, e.scrollHeight)
+        const end = img.getBoundingClientRect()
+        return {left: start.left - view.left, top: start.top - view.top,
+                right: view.right - end.right, bottom: view.bottom - end.bottom,
+                x: e.scrollLeft, y: e.scrollTop}
+    }""")
+    assert edges['x'] > 0 and edges['y'] > 0, edges
+    assert min(edges['left'], edges['top'], edges['right'], edges['bottom']) >= -1, edges
+
+
+@test
 def image_generation_and_slide_deck_cards(c):
     """generate_image -> `image_generated` -> a real image card (SVG that loads) + the panel's Image tab;
     create_slides_doc -> `artifact` -> a deck preview card with the slide count."""
