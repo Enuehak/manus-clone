@@ -104,6 +104,29 @@ def test_backup_is_valid_and_retains_only_newest(tmp_path, monkeypatch):
             assert conn.execute("SELECT id FROM sessions WHERE id=?", (sid,)).fetchone() == (sid,)
 
 
+@pytest.mark.parametrize("keep", [1, 2])
+def test_backup_reclaims_old_snapshots_but_preserves_latest(tmp_path, monkeypatch, keep):
+    path = str(tmp_path / "app.db")
+    directory = tmp_path / "backup"
+    monkeypatch.setattr(settings, "ops_backup_keep", keep)
+    monkeypatch.setattr(settings, "ops_min_free_bytes", 0)
+    with closing(db.DB(path)._conn):
+        first = sqlite.create_backup(path, directory, 1000)
+        newest = sqlite.create_backup(path, directory, 1001)
+        budget = first.stat().st_size if keep == 2 else 0
+        monkeypatch.setattr(sqlite.shutil, "disk_usage",
+                            lambda _: SimpleNamespace(free=0 if first.exists() else budget))
+
+        if keep == 2:
+            result = sqlite.create_backup(path, directory, 1002)
+            assert sqlite.snapshots(directory) == [result, newest]
+            assert not first.exists()
+        else:
+            with pytest.raises(OSError, match="insufficient free space"):
+                sqlite.create_backup(path, directory, 1002)
+            assert sqlite.snapshots(directory) == [newest]
+
+
 @pytest.mark.parametrize("failure", [None, "db", "disk", "model"])
 def test_ready_reports_individual_failures(tmp_path, monkeypatch, failure):
     local = tmp_path if failure != "db" else tmp_path / "missing"

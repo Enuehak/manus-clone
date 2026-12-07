@@ -47,11 +47,22 @@ def snapshots(directory: Path) -> list[Path]:
 def create_backup(path: str, directory: Path, now: float, *, interval: int = 0) -> Path | None:
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     existing = snapshots(directory)
+    for old in existing[settings.ops_backup_keep:]:
+        old.unlink(missing_ok=True)
+    existing = existing[:settings.ops_backup_keep]
     if interval and existing and now - existing[0].stat().st_mtime < interval:
-        for old in existing[settings.ops_backup_keep:]:
-            old.unlink(missing_ok=True)
         return None
-    if shutil.disk_usage(directory).free < Path(path).stat().st_size + settings.ops_min_free_bytes:
+    required = Path(path).stat().st_size + settings.ops_min_free_bytes
+    free = shutil.disk_usage(directory).free
+    if free < required:
+        evictable = existing[:0:-1]
+        if free + sum(old.stat().st_size for old in evictable) >= required:
+            for old in evictable:
+                old.unlink(missing_ok=True)
+                free = shutil.disk_usage(directory).free
+                if free >= required:
+                    break
+    if free < required:
         raise OSError("insufficient free space for SQLite backup")
     fd, tmp = tempfile.mkstemp(prefix=".manus-backup-", dir=directory)
     os.close(fd)
