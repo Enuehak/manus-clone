@@ -61,6 +61,15 @@ const readingFile = computed(() => props.readonly && !!opened.value)
 const openedIsHtml = computed(() => readingFile.value && !!openedSrc.value &&
   (/^text\/html(?:\s*;|$)/i.test(opened.value.mime || opened.value.content_type || '') || /\.html?$/i.test(opened.value.filename || '')))
 const openedText = ref('')
+const openedHtml = ref('')
+function htmlPreview(text, url) {
+  const doc = new DOMParser().parseFromString(text, 'text/html')
+  const base = doc.createElement('base')
+  base.href = url
+  base.target = '_blank'
+  doc.head.prepend(base)
+  return '<!doctype html>' + doc.documentElement.outerHTML
+}
 const zoom = ref(100)
 const setZoom = n => { zoom.value = Math.min(250, Math.max(50, n)) }
 const srcOf = a => a.asset || a.url || ''
@@ -72,11 +81,18 @@ watch(() => props.selectedToolId, id => {
 watch(() => props.fileToOpen, a => {
   opened.value = a || null
   openedText.value = ''
+  openedHtml.value = ''
   zoom.value = 100
   if (!a) return
   stop(); mode.value = 'auto'
-  if (!openedIsImage.value && !openedIsHtml.value && openedSrc.value) {
-    fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
+  if (!openedIsImage.value && openedSrc.value) {
+    fetch(openedSrc.value).then(async response => {
+      if (!response.ok) return
+      const text = await response.text()
+      if (opened.value !== a) return
+      if (openedIsHtml.value) openedHtml.value = htmlPreview(text, response.url)
+      else openedText.value = text
+    }).catch(() => {})
   }
 }, { immediate: true })
 const view = computed(() => (mode.value !== 'auto' ? mode.value
@@ -250,10 +266,11 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
           <button :aria-label="t('Zoom in')" :disabled="zoom >= 250" @click="setZoom(zoom + 25)">+</button>
         </div>
       </div>
-      <iframe v-else-if="openedIsHtml" class="pc__iframe pc__html" :title="opened.title || opened.filename"
-        :sandbox="opened.kind === 'slides' ? 'allow-scripts' : ''" :src="openedSrc" data-test="pc-file-preview" />
+      <iframe v-else-if="openedIsHtml && openedHtml" class="pc__iframe pc__html" :title="opened.title || opened.filename"
+        :sandbox="'allow-popups allow-popups-to-escape-sandbox' + (opened.kind === 'slides' ? ' allow-scripts' : '')"
+        :srcdoc="openedHtml" data-test="pc-file-preview" />
       <div v-else class="pc__filebody" data-test="pc-file-preview">
-        <div v-if="docText" class="pc__markdown" v-html="md(docText)" />
+        <div v-if="!openedIsHtml && docText" class="pc__markdown" v-html="md(docText)" />
         <p v-else>{{ t('Preview unavailable') }}</p>
       </div>
     </template>

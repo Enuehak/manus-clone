@@ -591,6 +591,31 @@ def share_zoom_keeps_image_edges_reachable(c):
 
 
 @test
+def share_html_preview_opens_citations_in_a_new_tab(c):
+    p = c.page
+    url = '/api/v1/share/test-citations'
+    p.route('**' + url, lambda route: route.fulfill(json={'events': [
+        {'event': 'artifact', 'data': {'title': 'Cited report', 'kind': 'doc', 'url': url + '/files/report',
+                                      'filename': 'report.html', 'mime': 'text/html'}},
+        {'event': 'done', 'data': {}},
+    ]}))
+    p.route('**' + url + '/files/report', lambda route: route.fulfill(content_type='text/html',
+        body='<!doctype html><h1>Report</h1><a href="../refs/article">Reference</a>'))
+    c.ctx.route('**' + url + '/refs/article', lambda route: route.fulfill(content_type='text/html',
+        headers={'X-Frame-Options': 'DENY'}, body='<h1>Reference article</h1>'))
+    p.goto(BASE + '/#/share/test-citations')
+    p.locator('[data-test=share-files]').click()
+    p.locator('.fdrow').filter(has_text='Cited report').click()
+    preview = p.locator('iframe[data-test=pc-file-preview]')
+    expect(preview).to_have_attribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
+    with p.expect_popup() as popup:
+        preview.content_frame.get_by_role('link', name='Reference').click()
+    expect(popup.value.get_by_role('heading', name='Reference article')).to_be_visible()
+    assert popup.value.evaluate('window.opener === null')
+    expect(preview.content_frame.get_by_role('heading', name='Report')).to_be_visible()
+
+
+@test
 def image_generation_and_slide_deck_cards(c):
     """generate_image -> `image_generated` -> a real image card (SVG that loads) + the panel's Image tab;
     create_slides_doc -> `artifact` -> a deck preview card with the slide count."""
@@ -632,7 +657,7 @@ def image_generation_and_slide_deck_cards(c):
     p.locator('[data-test=share-files]').click()
     p.locator('.fdrow').filter(has_text='Q4 Plan').click()
     preview = p.locator('iframe[data-test=pc-file-preview]')
-    expect(preview).to_have_attribute('sandbox', 'allow-scripts')
+    expect(preview).to_have_attribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox allow-scripts')
     deck = preview.content_frame
     expect(deck.get_by_role('heading', name='Where we are')).to_be_visible()
     box = preview.bounding_box()
