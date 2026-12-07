@@ -5,6 +5,8 @@ Preferred: `sh qa/run_all.sh` -- it also starts qa/fixtures/serve.py and exports
 web_search runs the real parser against the local fixture; browser_navigate/web_fetch use https://example.com.
 Prints PASS/FAIL per test and a summary; exit code = number of failures."""
 import json, os, re, sys, time, traceback, argparse
+from urllib.parse import quote
+
 from playwright.sync_api import sync_playwright, expect
 
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localhost:5173'); ap.add_argument('--preview', default='http://localhost:4180')
@@ -581,6 +583,42 @@ def live_view_take_control_drives_the_page(c):
     expect(p.locator('[data-test=take-control]')).to_be_visible()
 
 @test
+def manual_verification_code_pauses_until_submitted(c):
+    p = c.page
+    p.add_init_script("Object.defineProperty(navigator, 'language', {get: () => 'ko-KR'})")
+    fixture = """<form onsubmit="event.preventDefault(); this.replaceWith('Verification complete')">
+      <input autofocus required pattern="[0-9]{6}" autocomplete="one-time-code" aria-label="Verification code">
+      <button>Verify</button></form>"""
+    sid = start_task(p, script(['browser_navigate', {'url': 'data:text/html,' + quote(fixture)}],
+                               ['browser_extract', {}]))
+    card = p.locator('[data-test=activity-takeover]')
+    expect(card).to_contain_text('인증코드 직접 입력', timeout=30000)
+    card.get_by_role('button', name='직접 조작').click()
+    expect(p.locator('[data-test=live-frame]')).to_be_visible()
+    finish = p.get_by_role('button', name='인증 완료', exact=True)
+    resume = lambda r: r.url.endswith(f'/sandbox/{sid}/resume')
+    with p.expect_response(resume) as early:
+        finish.click()
+    assert early.value.status == 409
+    expect(p.get_by_role('alert')).to_contain_text('아직 사용자 인증이 필요')
+
+    field = p.locator('[data-test=live-type]')
+    expect(field).to_have_attribute('type', 'password')
+    field.fill('135790')
+    with p.expect_response(lambda r: r.url.endswith(f'/sandbox/{sid}/input')
+                           and r.request.post_data_json.get('action') == 'key') as submitted:
+        field.press('Enter')
+    assert submitted.value.ok
+    with p.expect_response(resume) as completed:
+        finish.click()
+    assert completed.value.ok
+    expect(p.locator('[data-test=live-control]')).to_have_count(0)
+    wait_done(p)
+    assert any(f.get('event') == 'tool' and
+               f.get('data', {}).get('content', {}).get('text') == 'Verification complete' for f in c.recv)
+
+
+@test
 def mobile_task_layout(c):
     """A real (mock-model) task on a phone: nothing wider than the screen at 390 and 393 CSS px, DPR 3."""
     UA = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
@@ -626,7 +664,8 @@ def main():
             c = Ctx(b); t0 = time.time()
             try:
                 t(c)
-                errs = [e for e in c.errors if 'WebSocket' not in e and not (t.__name__ == 'model_settings' and 'status of 400' in e)]  # the 400 is the expected key rejection
+                expected_status = {'model_settings': 400, 'manual_verification_code_pauses_until_submitted': 409}.get(t.__name__)
+                errs = [e for e in c.errors if 'WebSocket' not in e and f'status of {expected_status}' not in e]
                 assert not errs, f'console errors: {errs}'
                 res.append((t.__name__, 'PASS', '')); print(f'PASS {t.__name__} ({time.time()-t0:.1f}s)', flush=True)
             except Exception as e:

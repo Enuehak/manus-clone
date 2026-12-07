@@ -23,7 +23,7 @@ class Model:
         if system.startswith("PLANNER"):
             self.saw_memory = "Found spruce marker in registry" in initial
             task = {"search": "Search spruce registry", "replan": "Find registry proof", "captcha": "Open signup page",
-                    "memory": "Read marker"}.get(self.case, "Read marker")
+                    "verification_code": "Open signup page", "memory": "Read marker"}.get(self.case, "Read marker")
             return {"title": "Lookup", "steps": [{"id": "1", "description": task}]}
         if system.startswith("REPLAN"):
             assert "Last failure:" in last
@@ -33,12 +33,12 @@ class Model:
         if system.startswith("VERIFIER"):
             return {"ok": "registry" in last or "signup ready" in last}
         self.turn += 1
-        if self.case == "captcha":
+        if self.case in ("captcha", "verification_code"):
             if self.turn == 1:
                 return {"tool": "browser_navigate", "args": {"url": "https://example.invalid/signup"}}
             if self.turn == 2:
                 return {"tool": "browser_extract", "args": {}}
-            return {"tool": "step_complete", "args": {"result": "signup ready"}}
+            return {"tool": "step_complete", "args": {"success": "signup ready" in last, "result": "signup ready"}}
         if self.case == "replan" and "Alternative:" not in system:
             return {"tool": "web_search", "args": {"query": "unknown"}} if self.turn == 1 else {
                 "tool": "step_complete", "args": {"success": False, "result": "No direct hits"}}
@@ -72,6 +72,7 @@ async def measure():
 
     async def run(case, prompt):
         model, sbx = Model(case), Sandbox()
+        reason = case if case in ("captcha", "verification_code") else None
         sid = get_db().create_session()
         holder = {}
 
@@ -79,14 +80,14 @@ async def measure():
             if name == "web_search":
                 return {"query": args["query"], "results": [], **({"error": "source unavailable"} if case == "search" else {})}
             if name == "browser_navigate":
-                return {"requires_user": "captcha"}
+                return {"requires_user": reason}
             if name == "browser_extract":
                 holder["browser_actions"] = holder.get("browser_actions", 0) + 1
-                return {"text": "signup ready" if holder.get("cleared") else "captcha unresolved"}
+                return {"text": "signup ready" if holder.get("cleared") else "verification unresolved"}
             return {"text": "Found spruce marker in registry"}
 
         async def browser(*args):
-            return {"requires_user": None if holder.get("cleared") else "captcha"}
+            return {"requires_user": None if holder.get("cleared") else reason}
 
         with patch.object(loop, "get_llm", return_value=model), patch.object(loop, "make_sandbox", return_value=sbx), \
                 patch.object(loop, "run_tool", tool), patch.object(loop, "browser", browser, create=True):
@@ -113,6 +114,7 @@ async def measure():
                 await run("memory", "Please use the blue spruce marker for new routine")
                 memory_events, model, _ = await run("memory", "Find my blue spruce marker")
                 captcha, _, paused = await run("captcha", "Open signup page")
+                manual_code, _, code_paused = await run("verification_code", "Open signup page")
             return {
                 "search_completed": int(complete(search, "Found spruce marker in registry")),
                 "identical_search_executions": executed(search, "web_search"),
@@ -122,6 +124,10 @@ async def measure():
                 "memory_events": sum(e["event"] == "agent_activity" and e["data"].get("kind") == "memory" for e in memory_events),
                 "captcha_paused_and_premature_resume_blocked": int(paused),
                 "captcha_completed_after_resume": int(paused and complete(captcha, "signup ready")),
+                "code_paused_and_premature_resume_blocked": int(code_paused and any(
+                    e["event"] == "agent_activity" and e["data"].get("reason") == "verification_code" for e in manual_code
+                )),
+                "code_completed_after_resume": int(code_paused and complete(manual_code, "signup ready")),
             }
         finally:
             set_db(before)

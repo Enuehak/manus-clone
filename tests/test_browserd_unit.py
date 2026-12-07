@@ -26,12 +26,19 @@ class FakePage:
         self.calls = []
         self.timeout = None
         self.captcha = False
+        self.code_field = False
+        self.code_typed = False
         self.elements = []
         self.mouse = SimpleNamespace(
             click=lambda x, y: self.calls.append(("mouse.click", x, y)),
             move=lambda x, y: self.calls.append(("mouse.move", x, y)),
             wheel=lambda dx, dy: self.calls.append(("mouse.wheel", dx, dy)),
         )
+        self.keyboard = SimpleNamespace(type=lambda _: setattr(self, "code_typed", True), press=self.submit_code)
+
+    def submit_code(self, key):
+        if key == "Enter" and self.code_typed:
+            self.code_field = False
 
     def evaluate(self, js, selector):
         return self.captcha
@@ -44,7 +51,8 @@ class FakePage:
             self.calls.append(("wait_for", selector, state))
             if selector == "#missing":
                 raise TimeoutError("selector #missing not found")
-        return SimpleNamespace(element_handles=lambda: self.elements,
+        fields = [SimpleNamespace(is_visible=lambda: self.code_field)] if "one-time-code" in selector else []
+        return SimpleNamespace(selector=selector, all=lambda: fields, element_handles=lambda: self.elements,
                                first=SimpleNamespace(wait_for=wait_for, click=lambda: self.click(selector),
                                fill=lambda text: self.fill(selector, text), press=lambda key: self.press(selector, key)))
 
@@ -81,7 +89,8 @@ class FakePage:
     def title(self):
         return "Fake title"
 
-    def screenshot(self, path=None, type=None, quality=None):
+    def screenshot(self, path=None, type=None, quality=None, mask=None):
+        self.masked = [loc.selector for loc in mask or []]
         self.calls.append(("screenshot", type, quality))
         with open(path, "wb") as f:
             f.write(b"\xff\xd8fake-jpeg")
@@ -201,6 +210,23 @@ def test_browser_controls(daemon):
     popup = FakePage()
     popup.url = "https://example.invalid/popup"
     browser_controls(daemon.bd._post, daemon.page, popup)
+
+
+def test_code_field_requires_manual_submission(daemon):
+    post, page = daemon.bd._post, daemon.page
+    page.code_field = True
+    fill = {"action": "type", "selector": "#otp", "text": "fixture"}
+    assert post(fill)["requires_user"] == "verification_code"
+    assert ("fill", "#otp", "fixture") not in page.calls
+    assert page.masked == [daemon.bd.CODE_FIELD]
+    status = {"action": "challenge_status"}
+    assert post(status)["requires_user"] == "verification_code"
+    post({"action": "type_text", "text": "fixture", "human": True})
+    assert page.code_typed and post(status)["requires_user"] == "verification_code"
+    post({"action": "key", "key": "Enter", "human": True})
+    assert post({"action": "extract"})["requires_user"] == "verification_code"
+    assert post(status)["requires_user"] is None
+    assert "text" in post({"action": "extract"})
 
 
 def test_close_answers_and_would_end_the_process(daemon, monkeypatch):

@@ -20,6 +20,11 @@ CHALLENGE = ('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="ch
              '[data-sitekey], #challenge-running, [data-captcha], input[name="captcha"]')
 
 
+CODE_FIELD = ('input[autocomplete~="one-time-code" i], input[name="otp" i], input[id="otp" i], '
+              'input[name="verification_code" i], input[id="verification-code" i], '
+              'input[name="verificationCode" i], input[id="verificationCode" i]')
+
+
 def captcha_present(page):
     return page.evaluate("""selector => {
         const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
@@ -32,6 +37,14 @@ def captcha_present(page):
     }""", CHALLENGE)
 
 
+def verification_pending(page):
+    if captcha_present(page):
+        return "captcha"
+    if any(field.is_visible() for field in page.locator(CODE_FIELD).all()):
+        return "verification_code"
+    return None
+
+
 def serve():
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from playwright.sync_api import sync_playwright
@@ -41,7 +54,7 @@ def serve():
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     context.set_default_timeout(timeout)
     page = context.new_page()
-    state = {"n": 0, "challenge": False, "index": []}
+    state = {"n": 0, "challenge": None, "index": []}
 
     def target(a):
         if a.get("index") is not None:
@@ -63,11 +76,10 @@ def serve():
         out = {}
         if kind == "close":
             return {"closed": True}
-        state["challenge"] = state["challenge"] or captcha_present(page)
         if kind == "challenge_status":
-            if not captcha_present(page):
-                state["challenge"] = False
-            return {"requires_user": "captcha" if state["challenge"] else None}
+            state["challenge"] = verification_pending(page)
+            return {"requires_user": state["challenge"]}
+        state["challenge"] = state["challenge"] or verification_pending(page)
         if state["challenge"] and not a.get("human"):
             kind = "screenshot"
         tabs = list(context.pages)
@@ -137,14 +149,14 @@ def serve():
             out["popup"] = True
         if kind not in ("inspect", "screenshot", "wait", "extract", "scroll"):
             state["index"] = []
-        state["challenge"] = state["challenge"] or captcha_present(page)
+        state["challenge"] = state["challenge"] or verification_pending(page)
         if state["challenge"]:
-            out = {"requires_user": "captcha"}
+            out = {"requires_user": state["challenge"]}
         # screenshot goes to a file: stdout from the sandbox is size-capped, the backend reads the file binary-safe
         shots = os.path.join(os.getcwd(), ".mc", "shots"); os.makedirs(shots, exist_ok=True)
         state["n"] += 1
         path = os.path.join(shots, f"{state['n'] % 20}.jpg")  # ring of 20 files
-        page.screenshot(path=path, type="jpeg", quality=60)
+        page.screenshot(path=path, type="jpeg", quality=60, mask=[page.locator(CODE_FIELD)])
         out.update(url=page.url, title=page.title(), screenshot_path=os.path.relpath(path, os.getcwd()))
         return out
 
@@ -156,11 +168,14 @@ def serve():
             try:
                 res, code = act(body), 200
             except Exception as e:
-                if body.get("action") != "challenge_status" and not page.is_closed() and captcha_present(page):
-                    state["challenge"] = True
+                pending = (verification_pending(page)
+                           if body.get("action") != "challenge_status" and not page.is_closed() else None)
+                if pending:
+                    state["challenge"] = pending
                     res, code = act({"action": "screenshot"}), 200
                 else:
-                    res, code = {"error": f"{type(e).__name__}: {e}"[:600], "url": page.url}, 200
+                    detail = "Browser input failed" if body.get("human") else f"{type(e).__name__}: {e}"[:600]
+                    res, code = {"error": detail, "url": page.url}, 200
             data = json.dumps(res).encode()
             self.send_response(code); self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)

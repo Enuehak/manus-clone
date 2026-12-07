@@ -164,14 +164,14 @@ class Runner:
         gate.set()
         return True
 
-    async def _take_control(self, st, epoch):
+    async def _take_control(self, st, epoch, reason):
         async with self._takeover_lock:
             if epoch != self._browser_epoch:
                 return
             self.takeover = asyncio.Event()
             self._had_takeover = True
             started = time.monotonic()
-            await self.s.emit("agent_activity", {"kind": "takeover", "step_id": st["id"]})
+            await self.s.emit("agent_activity", {"kind": "takeover", "step_id": st["id"], "reason": reason})
             await self.s.emit("status_update", {"agent_status": "waiting"})
             get_db().update_session(self.sid, status="waiting")
             try:
@@ -545,10 +545,11 @@ class Runner:
                     bad += 1
                     obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
             await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
-            if content.get("requires_user") == "captcha":
-                await self._take_control(st, epoch)
-                self.calls[call_key] = (False, "human CAPTCHA intervention; refresh the page state with inspect")
-                msgs.append({"role": "user", "content": "The user handled the CAPTCHA. Inspect the current browser page "
+            reason = content.get("requires_user")
+            if reason in ("captcha", "verification_code"):
+                await self._take_control(st, epoch, reason)
+                self.calls[call_key] = (False, "human verification intervention; refresh the page state with inspect")
+                msgs.append({"role": "user", "content": "The user handled browser verification. Inspect the current page "
                                                         "before taking any other action. Do not replay the previous call."})
                 continue
             if tool in ("browser_navigate", "browser_click", "browser_type", "browser_scroll") and not content.get("error"):

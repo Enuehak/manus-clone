@@ -18,6 +18,8 @@ def test_offline_agent_patterns():
         "memory_events": 1,
         "captcha_paused_and_premature_resume_blocked": 1,
         "captcha_completed_after_resume": 1,
+        "code_paused_and_premature_resume_blocked": 1,
+        "code_completed_after_resume": 1,
     }
 
 

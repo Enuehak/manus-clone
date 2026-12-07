@@ -64,7 +64,7 @@ const view = computed(() => {
       if (s) Object.assign(s, d); else cur.push({ ...d })
       if (agent) agent.plan = cur.slice()
     } else if (e.event === 'agent_activity') {
-      out.push({ kind: 'activity', key, activity: d.kind, count: d.count })
+      out.push({ kind: 'activity', key, activity: d.kind, count: d.count, reason: d.reason })
     } else if (e.event === 'wait') {
       if (agent) agent.wait = true
     } else if (e.event === 'done') {
@@ -315,8 +315,10 @@ defineExpose({ scroller })
           </div>
 
           <div v-else-if="b.kind === 'activity' && activityLabels[b.activity]" class="activity" role="status" :data-test="'activity-' + b.activity">
-            <strong>{{ t(activityLabels[b.activity]) }}<template v-if="b.count"> · {{ b.count }}</template></strong>
-            <span v-if="b.activity === 'takeover'">{{ t('Complete the CAPTCHA in the browser to continue.') }}</span>
+            <strong>{{ t(b.activity === 'takeover' && b.reason === 'verification_code' ? 'Enter the verification code yourself' : activityLabels[b.activity]) }}<template v-if="b.count"> · {{ b.count }}</template></strong>
+            <span v-if="b.activity === 'takeover'">{{ t(b.reason === 'verification_code'
+              ? 'Open the browser, select the masked field, then enter and submit the code on the site.'
+              : 'Complete the CAPTCHA in the browser to continue.') }}</span>
             <button v-if="!readonly && takeover && b.key === lastTakeover" type="button" @click="emit('take-control')">{{ t('Take control') }}</button>
           </div>
           <div v-else-if="b.kind === 'done'" class="notice notice--done"><span class="notice__main"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg><span>{{ t('Task completed') }}</span></span></div>
