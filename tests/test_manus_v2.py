@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import errno
 import hashlib
 import io
 import json
@@ -439,6 +440,7 @@ def test_both_databases_can_migrate_the_same_legacy_attachment(local, tmp_path):
         with TestClient(app):
             first_copy = files.attachment_dir() / source
             assert first_copy.read_bytes() == b"shared input"
+            assert first_copy.samefile(legacy)
 
         set_db(other_db)
         with TestClient(app) as restarted:
@@ -451,6 +453,49 @@ def test_both_databases_can_migrate_the_same_legacy_attachment(local, tmp_path):
             assert first_copy.read_bytes() == legacy.read_bytes() == b"shared input"
     finally:
         set_db(original_db)
+
+
+def test_legacy_attachment_survives_startup_when_copy_runs_out_of_space(local, monkeypatch, caplog):
+    source = store.new_id("attachment")
+    legacy = files.filepath(source)
+    legacy.write_bytes(b"original attachment")
+    sid = get_db().create_session()
+    store.put("task_inputs", sid, [["input.txt", source, "text/plain"]])
+    copyfile = files.shutil.copyfile
+    link = os.link
+    attempted = []
+    staged = []
+    stage = messages.stage
+
+    def unavailable_link(src, dst, *args, **kwargs):
+        if Path(src) == legacy:
+            attempted.append("link")
+            raise OSError(errno.EXDEV, "hardlink unavailable")
+        return link(src, dst, *args, **kwargs)
+
+    def disk_full(src, dst, *args, **kwargs):
+        if Path(src) == legacy:
+            attempted.append("copy")
+            Path(dst).write_bytes(b"partial copy")
+            raise OSError(errno.ENOSPC, "no space left")
+        return copyfile(src, dst, *args, **kwargs)
+
+    async def record_stage(sandbox, attachments):
+        await stage(sandbox, attachments)
+        staged.append((Path(sandbox.workdir) / "attachments/0/input.txt").read_bytes())
+
+    monkeypatch.setattr(os, "link", unavailable_link)
+    monkeypatch.setattr(files.shutil, "copyfile", disk_full)
+    monkeypatch.setattr(messages, "stage", record_stage)
+    with TestClient(app) as restarted:
+        assert attempted[:2] == ["link", "copy"]
+        assert any(entry.levelname == "WARNING" and source in entry.getMessage() for entry in caplog.records)
+        assert not list(files.attachment_dir().glob("attachment_*"))
+        restarted.headers.update(local.headers)
+        success(post(restarted, "task.sendMessage", task_id=sid, message={"content": "Read the input"}))
+        settled(restarted, sid)
+    assert staged == [b"original attachment"]
+    assert legacy.read_bytes() == b"original attachment"
 
 
 def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch):

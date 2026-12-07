@@ -1,6 +1,8 @@
 import base64
 import hmac
 import json
+import logging
+import os
 import secrets
 import shutil
 from pathlib import Path
@@ -14,6 +16,7 @@ from . import store
 from .common import Error, base_url, invalid, key_digest, method, response, string
 
 router = APIRouter(prefix="/v2")
+log = logging.getLogger(__name__)
 MAX_FILE = 512_000_000
 MAX_STORAGE = 10_000_000_000
 BLOCKED = {".exe", ".sh", ".bat", ".dmg", ".cmd", ".ps1", ".msi", ".com", ".scr",
@@ -54,11 +57,32 @@ def attachment_filepath(identifier):
     return private_storage_dir(attachment_dir()) / identifier
 
 
+def retained_attachment_filepath(identifier):
+    namespaced = attachment_dir() / identifier
+    legacy = storage_dir() / identifier
+    return legacy if not namespaced.exists() and legacy.is_file() else namespaced
+
+
 def uploaded(fid):
     record = store.get("upload", fid)
     if not record or record["status"] != "uploaded" or record["expires"] <= store.now():
         invalid("file_id must reference an uploaded, unexpired file")
     return record
+
+
+def migrate_attachment(legacy, destination):
+    try:
+        os.link(legacy, destination)
+        return
+    except OSError:
+        pass
+    with NamedTemporaryFile(dir=destination.parent, prefix="attachment_migration_", delete=False) as output:
+        temporary = Path(output.name)
+    try:
+        shutil.copyfile(legacy, temporary)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def remove_orphaned_attachments():
@@ -69,18 +93,17 @@ def remove_orphaned_attachments():
     retained = {source for inputs in store.entries("task_inputs") for _, source, _ in inputs}
     for source in retained:
         legacy = root / source
-        if legacy.is_file() and not (directory / source).exists():
-            destination = attachment_filepath(source)
-            with NamedTemporaryFile(dir=directory, prefix="attachment_migration_", delete=False) as output:
-                temporary = Path(output.name)
-            try:
-                shutil.copyfile(legacy, temporary)
-                temporary.replace(destination)
-            finally:
-                temporary.unlink(missing_ok=True)
+        try:
+            if legacy.is_file() and not (directory / source).exists():
+                migrate_attachment(legacy, attachment_filepath(source))
+        except OSError as exc:
+            log.warning("Could not migrate legacy attachment %s (errno %s)", legacy.name, exc.errno)
     for path in directory.glob("attachment_*"):
         if path.name not in retained:
-            path.unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Could not remove orphaned attachment %s (errno %s)", path.name, exc.errno)
 
 
 def check_storage(additional_bytes, *, purge_expired=False):
