@@ -44,7 +44,7 @@ const extra = [
 ]
 const tips = [
   { text: 'Run on your own model key', art: 'key', act: settings },
-  { text: 'Enable Computer Use in Manus', art: 'screen', act: settings },
+  { text: 'Enable Computer Use in Manus', img: '/tips/computer-use.webp', act: settings },
   { text: 'Share a task as a replay link', art: 'link', act: () => { drawer.value = true } },
   { text: 'Make slides from a prompt', art: 'deck', act: () => fill('Create a slide deck about ') },
   { text: 'Pick how deeply the agent thinks', art: 'depth', act: () => { menu.value = true } },
@@ -114,12 +114,12 @@ const navFill = p => { drawer.value = false; fill(p) }
       </button>
       <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Upgrade') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
-        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2.500 15.500a6.500 6.500 0 0 1 8-6.300 M11 13.500a2.700 2.700 0 1 0 .900-2 M11.500 10v1.800h1.800"/></svg>{{ t('Account recovery') }}</button>
+        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5.8A4.2 4.2 0 1 0 8.4 10Q4.6 11 2.6 15.4"/><path d="M12.4 10.6A3.3 3.3 0 1 1 11.9 14.4"/><path d="M11.4 9.2v2.3h2.2"/></svg><span>{{ t('Account recovery') }}</span></button>
         <button class="rec__x" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
       </span>
       <span class="grow"></span>
       <button class="tb sq" :aria-label="t('Suggest a task')" data-test="suggest" @click="suggest">
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 3l1.5 3.5 3.5 1.500L9 9.5 7.5 13 6 9.5 2.5 8 6 6.500z M13.5 2.500v3 M12 4h3 M13.5 11.500v3 M12 13h3"/></svg>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M7.8 2.9Q8.4 9 14.5 9.6Q8.4 10.2 7.8 16.3Q7.2 10.2 1.1 9.6Q7.2 9 7.8 2.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.7 1.1Q14 3.4 16.3 3.75Q14 4.1 13.7 6.4Q13.4 4.1 11.1 3.75Q13.4 3.4 13.7 1.1z" fill="currentColor"/></svg>
       </button>
     </header>
 
@@ -146,14 +146,14 @@ const navFill = p => { drawer.value = false; fill(p) }
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
           </button>
           <button type="button" class="circ" :aria-label="t('Connectors')">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.500h4v3a2 2 0 0 1-4 0z M4 3.500v2 M6 3.500v2 M5 10.500v1a1.5 1.5 0 0 0 3 0v-6a1.5 1.5 0 0 1 3 0v1 M9 7.500h4v2.500l-1 1.500h-2l-1-1.500z M10.2 11.500v1.5 M11.8 11.500v1.5"/></svg>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.2 5V9.3a2.6 2.6 0 0 0 5.2 0V3a2.3 2.3 0 0 1 4.6 0V8"/><path d="M0.9 1.9h4.6v1.9a2.3 1.6 0 0 1-4.6 0z M10.4 7.8h4.8v1.6a2.4 1.6 0 0 1-4.8 0z" fill="currentColor" stroke="none"/><path d="M2.2 0.3v1.8 M4.6 0.3v1.8 M11.6 11v2.1 M14 11v2.1" stroke-width="0.9" stroke-linecap="butt"/></svg>
           </button>
           <span class="grow"></span>
           <button type="button" class="ib" :aria-label="t('Voice chat')">
-            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 14.500H6l-2.2 1.500v-2.600a5.7 5.7 0 1 1 4.9 1.100z"/><path d="M6.6 8.200v2.200M8.8 6.800v5M11 8.400v1.8"/></svg>
+            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 14.4l.9-2.8A6.56 6.56 0 1 1 7.4 13.6z"/><path d="M8.2 6.1v3.4 M10.5 4.3v6.7 M13.5 6.9v1.9"/></svg>
           </button>
           <button type="button" class="ib" :aria-label="t('Microphone')">
-            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="6.9" y="2.5" width="4.2" height="7.8" rx="2.1"/><path d="M4.6 8.800a4.4 4.4 0 0 0 8.8 0 M9 13.200v2.3"/></svg>
+            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="7.3" y="1.6" width="3.8" height="8.7" rx="1.9"/><path d="M4.4 6.5v1.5a4.5 4.5 0 0 0 9 0v-1.5 M8.9 12.5v1.9"/></svg>
           </button>
           <button type="submit" class="send" :class="{ on: text.trim() }" :disabled="!text.trim()" :aria-label="t('Send')">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.200M4 7.200l4-4 4 4"/></svg>
@@ -180,9 +180,10 @@ const navFill = p => { drawer.value = false; fill(p) }
     </div>
 
     <div ref="rail" class="tips" data-test="tips" @scroll.passive="onScroll">
-      <button v-for="(c, i) in tips" :key="i" class="tip" @click="c.act()">
+      <button v-for="(c, i) in tips" :key="i" class="tip" :class="{ pic: c.img }" @click="c.act()">
         <span class="tt">{{ t(c.text) }}</span>
-        <span class="art" :class="c.art"><i></i><i></i><i></i></span>
+        <img v-if="c.img" class="pic" :src="c.img" alt="" width="96" height="70"/>
+        <span v-else class="art" :class="c.art"><i></i><i></i><i></i></span>
       </button>
     </div>
     <div class="dots"><i v-for="(c, i) in tips" :key="i" :class="{ on: i === tip }"></i></div>
@@ -212,7 +213,7 @@ const navFill = p => { drawer.value = false; fill(p) }
             <button class="li" :aria-label="t('More')"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></button>
             <button class="li" :aria-label="t('Filter')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.500 5h13M5 9h8M7.500 13h3"/></svg></button>
             <button class="li" :aria-label="t('New task')" @click="drawer = false; go('/')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.new"/></svg></button></p>
-          <a v-for="x in store.tasks" :key="x.id" :class="['dr', 'task', { on: route.id === x.id }]" :href="'#/task/' + x.id" @click.prevent="openTask(x.id)"><span>{{ x.title }}</span></a>
+          <a v-for="x in store.tasks" :key="x.id" :class="['dr', 'task', { on: route.id === x.id }]" :href="'#/task/' + x.id" @click.prevent="openTask(x.id)"><span>{{ x.title }}</span><i class="tm" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></i></a>
           <p v-if="!store.tasks.length" class="empty">{{ t('No tasks yet') }}</p>
         </div>
         <button class="credit" data-test="invite" @click="settings">
@@ -241,16 +242,21 @@ const navFill = p => { drawer.value = false; fill(p) }
 button{border:0;background:none;padding:0;color:inherit}
 .grow{flex:1}
 .bar{height:48px;display:flex;align-items:center;gap:9px;padding:0 20px 0 12px}
-.burger{width:36px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
-.model{height:32px;min-width:0;display:flex;align-items:center;gap:6px;padding:0 6px;margin:0 -6px 0 0;border-radius:8px;font-size:16px;line-height:22px;font-weight:500;color:var(--fg)}
+.bar>.grow{margin-right:-10px}
+.burger{flex:none;margin-right:-4px;width:36px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
+.model{height:32px;min-width:0;display:flex;align-items:center;gap:6px;padding:0 0 0 6px;margin:0 -5px 0 0;border-radius:8px;font-size:17px;line-height:22px;font-weight:500;color:var(--fg);padding-top:2px}
+.model{flex:none}
 .model span{min-width:0;max-width:38px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model svg{flex:none;color:var(--fg3)}
 .model.on{background:var(--hover)}
 .tb{flex:none;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
-.tb.blue{color:var(--blue)}
-.tb.rec{display:flex;align-items:center;gap:2px;padding:0 6px 0 8px}
-.rec__go{display:flex;align-items:center;gap:2px;font:inherit;color:inherit}
+.tb.blue{color:var(--blue);padding:0 12px}
+.tb.rec{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:2px;padding:0 7px 0 10px}
+.rec__go{min-width:0;display:flex;align-items:center;gap:2px;font:inherit;color:inherit}
+.rec__go svg,.rec__x{flex:none}
+.rec__go span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rec__x{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
+@media (max-width:370px){.tb.rec{display:none}}
 .tb.sq{width:32px;padding:0;display:flex;align-items:center;justify-content:center}
 h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;text-align:center;color:var(--fg);white-space:nowrap}
 .composer{margin:32px 16px 0;background:var(--tray);border-radius:22px}
@@ -280,6 +286,9 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .tips::-webkit-scrollbar{display:none}
 .tip{flex:none;width:100%;height:98px;scroll-snap-align:start;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 34px 0 16px;background:var(--tip);border-radius:12px;text-align:left}
 .tt{max-width:170px;font-size:16px;line-height:22px;color:var(--fg)}
+.tip{position:relative}
+.tip.pic{padding-right:140px}
+.tip>.pic{position:absolute;right:32px;top:16px;width:96px;height:70px;pointer-events:none}
 .art{position:relative;flex:none;width:92px;height:64px;border-radius:8px;border:2px solid #111;background:linear-gradient(160deg,#8fb4e8,#c9dcf3 60%,#a9c4ea);overflow:hidden}
 .art i{position:absolute;display:block}
 .art i:nth-child(1){left:22px;top:16px;width:46px;height:28px;border-radius:4px;background:#2b2b2b}
@@ -301,8 +310,8 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 /* drawer */
 .shade{position:fixed;inset:0;background:var(--shade);z-index:40}
 .drawer{position:fixed;left:0;top:0;bottom:0;width:300px;max-width:86vw;display:flex;flex-direction:column;background:var(--drawer);border-right:1px solid var(--line);z-index:41;padding:0 0 2px}
-.dh{height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px 0 12px;margin-bottom:7px}
-.brand{display:flex;align-items:center;gap:8px;color:var(--fg);text-decoration:none}
+.dh{height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 9px 0 10px;margin-bottom:7px}
+.brand{display:flex;align-items:center;gap:5.3px;color:var(--fg);text-decoration:none}
 .logo{display:flex;width:28px;height:28px}.logo :deep(svg){width:100%;height:100%}
 .word{display:flex;margin-left:1px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -310,18 +319,20 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .di{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:8px}
 .dr{flex:none;height:37px;display:flex;align-items:center;gap:7px;margin:0 8px;padding:0 9px;border-radius:8px;font-size:14px;line-height:20px;color:var(--fg);text-decoration:none;text-align:left}
 .dr svg{flex:none;color:var(--fg2)}
-.dr.task span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr.task{padding-left:8px;margin-top:2px}
+.dr.task span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tm{flex:none;display:flex;margin-right:-1px;color:var(--fg2)}
 .dr.on{background:var(--hover)}
 .scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
 .lbl{display:flex;align-items:center;gap:2px;margin:10px 0 4px;padding:0 10px 0 16px;height:28px;font-size:13px;line-height:28px;color:var(--fg3)}
 .li{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:6px}
-.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 12px 0 10px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:var(--hover);color:var(--fg);text-align:left}
+.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 7px 0 7px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.045);color:var(--fg);text-align:left}
 .credit span{flex:1;min-width:0;display:flex;flex-direction:column}
 .credit b{font-size:14px;line-height:20px;font-weight:400}
 .credit small{font-size:12px;line-height:16px;color:var(--fg3)}
 .credit svg{flex:none;color:var(--fg2)}
 .empty{margin:0;padding:6px 17px;font-size:14px;color:var(--fg3)}
-.acct{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 10px 0 12px}
+.acct{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 8px 0 12px}
 .me{display:flex;align-items:center;gap:9px;color:var(--fg);text-decoration:none;font-size:14px}
 .me i{width:28px;height:28px;border-radius:50%;background:#3da546;color:#fff;font-style:normal;font-size:11px;line-height:28px;text-align:center;font-weight:500}
 .pop-enter-active,.pop-leave-active{transition:opacity 150ms cubic-bezier(.4,0,.2,1),transform 150ms cubic-bezier(.4,0,.2,1)}
