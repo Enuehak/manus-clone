@@ -35,6 +35,11 @@ async def complete_with_fallback(primary, messages):
             log.warning("Model attempt failed (%s); trying configured fallback", type(exc).__name__)
 
 
+def ollama_model_name(name: str) -> str:
+    name = name.removeprefix("registry.ollama.ai/").removeprefix("library/")
+    return name if ":" in name.rsplit("/", 1)[-1] else f"{name}:latest"
+
+
 async def check_model(model: str) -> bool:
     if model == "mock":
         return True
@@ -43,9 +48,9 @@ async def check_model(model: str) -> bool:
         async with httpx.AsyncClient(trust_env=False, timeout=settings.ops_provider_timeout) as client:
             res = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
             res.raise_for_status()
-        if ":" not in name.rsplit("/", 1)[-1]:
-            name += ":latest"
-        return any(entry.get("name") == name for entry in res.json()["models"])
+        name = ollama_model_name(name)
+        return any(ollama_model_name(listed) == name for entry in res.json()["models"]
+                   if (listed := entry.get("name")))
 
     import litellm
 

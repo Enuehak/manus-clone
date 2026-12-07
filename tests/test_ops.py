@@ -156,6 +156,22 @@ def test_provider_failover_keeps_order_and_never_reuses_a_users_key(monkeypatch)
     assert len(attempts) == 3
 
 
+@pytest.mark.parametrize(("configured", "listed", "expected"), [
+    ("library/lfm3:1.7b", "lfm3:1.7b", True),
+    ("lfm3", "registry.ollama.ai/library/lfm3:latest", True),
+    ("lfm3", "community/lfm3:latest", False),
+    ("library/lfm3:1.7b", "lfm3:latest", False),
+])
+def test_ollama_probe_normalizes_library_and_default_tag(monkeypatch, configured, listed, expected):
+    def respond(request):
+        assert request.url.path == "/api/tags"
+        return httpx.Response(200, json={"models": [{"name": listed}]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(respond), **kw))
+    assert asyncio.run(providers.check_model(f"ollama_chat/{configured}")) is expected
+
+
 def test_provider_probe_uses_an_available_fallback(monkeypatch):
     monkeypatch.setattr(settings, "default_model", "ollama_chat/primary")
     monkeypatch.setattr(settings, "llm_fallback_models", "ollama_chat/next")
