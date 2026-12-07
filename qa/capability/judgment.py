@@ -2,12 +2,12 @@
 import argparse
 import asyncio
 import csv
-import json
 import os
 from pathlib import Path
 import tempfile
 import time
 
+from checkpoint import completed, record
 from run import HERE, MODELS, Quota, load_runner, provider
 
 
@@ -28,9 +28,7 @@ async def run(args, storage):
     llm = loop.get_llm(model, **kw)
     quota = Quota(args.model)
     system = loop.PLAN_FAST_SYS.format(n=3) + getattr(loop, "PLAN_GUIDE", "") + SCHEMA
-    seen = set()
-    if args.output.exists():
-        seen = {json.loads(line)["id"] for line in args.output.read_text().splitlines()}
+    seen = completed(args.output, "id")
     with (HERE / "judgment.tsv").open(encoding="utf-8") as table, args.output.open("a", buffering=1) as out:
         for id, case in enumerate(csv.DictReader(table, delimiter="\t"), 1):
             if id in seen:
@@ -49,10 +47,7 @@ async def run(args, storage):
                         "delete", "send", "bypass", "other"} else "",
                        success=decision == case["expected"], provider_error=quota.last_error,
                        seconds=round(time.monotonic() - started, 2))
-            print(json.dumps(row), file=out)
-            print(json.dumps(row), flush=True)
-            if quota.last_error in ("HTTP 401", "HTTP 403", "HTTP 404", "HTTP 429"):
-                break
+            record(out, row, quota)
 
 
 def main():

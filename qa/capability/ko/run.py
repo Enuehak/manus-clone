@@ -2,7 +2,6 @@
 import argparse
 import asyncio
 import csv
-import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +12,7 @@ import unicodedata
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from checkpoint import completed, record
 from run import MODELS, Quota, event_data, load_runner, provider
 
 
@@ -42,8 +42,7 @@ def score(case, plan, first):
     actual = args.get(arg, "")
     if arg == "port":
         actual = str(actual).replace(",", "")
-    if arg == "selector" and str(actual) != value:
-        tool_ok = tool_ok and str(actual) in (f'[id="{value[1:]}"]', f"[id='{value[1:]}']")
+    if arg == "selector" and value.startswith("#") and str(actual) in (f'[id="{value[1:]}"]', f"[id='{value[1:]}']"):
         actual = value
     format_ok = str(actual).strip() == value
     return plan_ok, tool_ok, format_ok
@@ -76,9 +75,7 @@ async def run(args, storage):
     loop.make_sandbox = DrySandbox
     with (HERE / "cases.tsv").open(encoding="utf-8") as table:
         cases = list(csv.DictReader(table, delimiter="\t"))
-    seen = set()
-    if args.output.exists():
-        seen = {json.loads(line)["id"] for line in args.output.read_text().splitlines()}
+    seen = completed(args.output, "id")
     if args.offset:
         candidates = list(enumerate(cases, 1))[args.offset:]
     else:
@@ -114,11 +111,8 @@ async def run(args, storage):
             row = dict(id=id, category=case["category"], intent=intent, tool=tool, argument=arg,
                        success=intent and tool and arg, seconds=round(time.monotonic() - started, 2),
                        first_tool=first.get("function", ""), provider_error=quota.last_error)
-            print(json.dumps(row), file=out)
-            print(json.dumps(row), flush=True)
             streams.drop(sid)
-            if quota.last_error in ("HTTP 401", "HTTP 403", "HTTP 404", "HTTP 429"):
-                break
+            record(out, row, quota)
 
 
 def main():
