@@ -85,7 +85,7 @@ jobs:
           MC_WORKER_PAYLOAD: ${{ toJSON(matrix.job) }}
           MC_WORKER_NAME: gha-${{ github.run_id }}-${{ strategy.job-index }}
           MC_WORKER_REPO: ${{ github.workspace }}
-          MC_WORKER_LLM_MODEL: ${{ vars.MC_WORKER_LLM_MODEL || 'ollama_chat/lfm3:1.7b' }}
+          MC_WORKER_LLM_MODEL: ${{ vars.MC_WORKER_LLM_MODEL }}
           MC_WORKER_LLM_API_KEY: ${{ secrets.MC_WORKER_LLM_API_KEY }}
           MC_WORKER_LLM_API_BASE: ${{ vars.MC_WORKER_LLM_API_BASE }}
         run: python -m app.workers.entrypoint --env --result-out result.json
