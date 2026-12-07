@@ -371,19 +371,24 @@ defineExpose({ scroller })
 .mfoot{display:flex;align-items:center;gap:14px;height:28px;margin:0 0 20px;color:var(--icon-tertiary,#737373)}
 .mib,.pcard__btn{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:inherit;cursor:pointer}
 .mib:hover{color:var(--text-3)}
-.fall{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px 0 16px;height:56px;width:280px;background:#fff;border:1px solid rgba(0,0,0,.14);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
+.fall{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px 2px 16px;height:56px;width:280px;background:#fff;border:1px solid rgba(0,0,0,.14);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
 .fall:hover{border-color:rgba(0,0,0,.2)}
 /* attachments */
 .atts{margin-top:8px;padding-top:4px}
 .pcard{width:570px;max-width:100%;background:#fff;border:1px solid rgba(0,0,0,.14);border-radius:12px;overflow:hidden}
-.pcard__head{display:flex;align-items:center;gap:8px;height:61px;padding:14px 12px 14px 14px}
-.pcard__ico{display:inline-flex;flex:none}
+.pcard__head{display:flex;align-items:center;gap:8px;height:61px;padding:13px 12px 14px}
+.pcard__ico{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none}
+.pcard__btn+.pcard__btn{margin-left:-4px}
 .pcard__title{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcard__btn{color:var(--text-2);width:32px;height:32px;border-radius:8px;flex:none}
 .pcard__btn:hover{background:rgba(0,0,0,.04)}
 .pcard__body{position:relative;max-height:320px;overflow:hidden;padding:8px 16px}
 .md--card{margin-top:0;font-size:16px;line-height:24px;zoom:.75;width:714.7px}
 .md--card :deep(.ph){color:var(--text-3)}
+.md--card :deep(p),.md--card :deep(p:first-child){margin:1px 0;padding:3px 0}
+.md--card :deep(> :first-child){margin-top:0}
+.md--card :deep(hr){height:13px;margin:1px 0;border:0;background:linear-gradient(rgba(0,0,0,.06),rgba(0,0,0,.06)) 0 6px/100% 1px no-repeat}
+.md--card :deep(h1),.md--card :deep(h2),.md--card :deep(h3){margin:22.4px 0 1px;padding:3px 0;letter-spacing:0}
 .pcard__fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(rgba(255,255,255,0),#fff 80%)}
 .imgs{display:flex;gap:8px;margin-top:8px}.img{display:block;width:204px;height:204px;border-radius:8px;overflow:hidden;background:#fff;border:1px solid var(--border)}
 .img img{width:100%;height:100%;object-fit:cover;display:block}
