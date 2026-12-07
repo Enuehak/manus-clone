@@ -9,7 +9,7 @@ const main = document.querySelector('main');
 const show = html => main.innerHTML = html;
 const save = (value, causalEvent) => {
   if (!causalEvent.isTrusted) return;
-  fetch('/record?key=' + encodeURIComponent(key), {method:'POST', body:JSON.stringify(value)});
+  fetch('/record?key=' + encodeURIComponent(key), {method:'POST', body:JSON.stringify(value), keepalive:true});
   let out = document.querySelector('output') || main.appendChild(document.createElement('output'));
   out.textContent = typeof value === 'string' ? value : JSON.stringify(value);
 };

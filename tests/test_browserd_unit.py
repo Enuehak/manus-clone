@@ -19,11 +19,17 @@ import pytest
 BROWSERD = os.path.join(os.path.dirname(__file__), "..", "backend", "app", "sandbox", "browserd.py")
 
 
+class PlaywrightError(RuntimeError):
+    pass
+
+
 class FakePage:
     def __init__(self):
         self.url = "about:blank"
         self.calls = []
         self.timeout = None
+        self.closed = False
+        self.context = SimpleNamespace(pages=[self])
         self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)))
 
     def set_default_timeout(self, ms):
@@ -40,6 +46,15 @@ class FakePage:
         self.calls.append(("click", selector))
         if selector == "#missing":
             raise TimeoutError("selector #missing not found")
+        if selector == "#close-popup":
+            parent = FakePage()
+            parent.url = "https://fixture.test/parent"
+            self.closed = True
+            self.context.pages = [parent]
+            raise PlaywrightError("Target page has been closed")
+
+    def is_closed(self):
+        return self.closed
 
     def fill(self, selector, text):
         self.calls.append(("fill", selector, text))
@@ -79,6 +94,7 @@ def load_browserd(monkeypatch):
     launched = {}
     fake = types.ModuleType("playwright.sync_api")
     fake.TimeoutError = TimeoutError
+    fake.Error = PlaywrightError
 
     class Chromium:
         def launch(self, **kw):
@@ -125,6 +141,9 @@ def test_navigate_prefixes_a_missing_scheme_only(daemon):
     assert r["status"] == 200 and r["url"] == "https://example.com" and r["title"] == "Fake title"
     assert r["screenshot_path"].startswith(".mc/shots/") and (daemon.dir / r["screenshot_path"]).exists()
 
+    daemon.bd._post({"action": "navigate", "url": "data:text/html,<b>hi</b>"})
+    assert ("goto", "data:text/html,<b>hi</b>", "domcontentloaded") in daemon.page.calls
+
 
 def test_control_select_and_workspace_upload(daemon):
     assert daemon.bd._post({"action": "select", "selector": "#delivery", "value": "express"})["selected"] == ["express"]
@@ -135,8 +154,10 @@ def test_control_select_and_workspace_upload(daemon):
     blocked = daemon.bd._post({"action": "upload", "selector": "#attachment", "path": "/etc/hostname"})
     assert "existing workspace file" in blocked["error"]
 
-    daemon.bd._post({"action": "navigate", "url": "data:text/html,<b>hi</b>"})
-    assert ("goto", "data:text/html,<b>hi</b>", "domcontentloaded") in daemon.page.calls
+
+def test_click_that_closes_popup_returns_to_parent(daemon):
+    out = daemon.bd._post({"action": "click", "selector": "#close-popup"})
+    assert out["tab_closed"] and out["url"] == "https://fixture.test/parent"
 
 
 def test_click_by_selector_and_by_coordinates(daemon):
