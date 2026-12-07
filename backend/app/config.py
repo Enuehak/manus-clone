@@ -49,10 +49,11 @@ class Settings:
     alexa_skill_id: str = field(default_factory=lambda: _env("ALEXA_SKILL_ID", ""))       # empty = accept any skill
     alexa_answer_timeout: float = field(default_factory=lambda: float(_env("ALEXA_ANSWER_TIMEOUT", "6")))
     alexa_background_run: str = field(default_factory=lambda: _env("ALEXA_BACKGROUND_RUN", "auto").strip().lower())
-    # spoken answers as MP3 in an SSML <audio> tag: auto = Korean text only, always, off
-    alexa_audio: str = field(default_factory=lambda: _env("ALEXA_AUDIO", "auto").strip().lower())
+    # spoken answers as MP3 in an SSML <audio> tag. fixed = built-in Korean prompts only (nothing private is
+    # sent to the TTS service), auto = also Korean model answers, always = every answer, off
+    alexa_audio: str = field(default_factory=lambda: _env("ALEXA_AUDIO", "fixed").strip().lower())
     alexa_tts_timeout: float = field(default_factory=lambda: float(_env("ALEXA_TTS_TIMEOUT", "2.5")))
-    tts_engine: str = field(default_factory=lambda: _env("TTS_ENGINE", "auto").strip().lower())  # auto|edge|gtts|off
+    tts_engine: str = field(default_factory=lambda: _env("TTS_ENGINE", "auto").strip().lower())  # auto|edge|off
     tts_voice_ko: str = field(default_factory=lambda: _env("TTS_VOICE_KO", "ko-KR-SunHiNeural"))
     tts_voice_en: str = field(default_factory=lambda: _env("TTS_VOICE_EN", "en-US-JennyNeural"))
 

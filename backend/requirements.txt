@@ -6,4 +6,3 @@ cryptography>=42
 kubernetes>=30
 pydantic>=2
 edge-tts>=6   # Korean MP3 answers for the Alexa <audio> path (optional at runtime: falls back to PlainText)
-gTTS>=2.5     # second TTS engine (re-encoded with ffmpeg)

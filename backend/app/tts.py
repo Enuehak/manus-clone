@@ -1,16 +1,20 @@
 """Text -> MP3 that an Alexa `<audio>` tag accepts (MPEG-2 Layer III, 48 kbps, 16/22.05/24 kHz, <= 240 s).
 
-Engines (`TTS_ENGINE`): `edge` (edge-tts, neural Korean voices, already 24 kHz/48 kbps), `gtts`
-(re-encoded with ffmpeg), `auto` (edge, then gtts), `off`. Both engines are free, need no key and
-call out to the network; they are imported lazily so the backend runs without them.
+Engine (`TTS_ENGINE`): `edge` (edge-tts, neural Korean voices, already 24 kHz/48 kbps; `auto` means
+the same) or `off`. It is free, needs no key and sends the text to an external service over verified
+TLS; it is imported lazily so the backend runs without it. Output that is not in the Alexa format is
+re-encoded with ffmpeg when ffmpeg is installed.
 
-Files are cached under DATA_DIR/alexa_audio by a hash of (voice, text): the fixed prompts are
-synthesised once, and the id in the URL cannot be guessed from outside.
+Files are cached under DATA_DIR/alexa_audio by an HMAC of (voice, text) keyed with a random secret
+kept in that directory: the fixed prompts are synthesised once, and a clip's URL cannot be derived
+from its text.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
+import secrets
 import os
 import re
 import shutil
@@ -32,8 +36,29 @@ def audio_dir() -> str:
     return d
 
 
+def _salt() -> bytes:
+    """Per-deployment random key for clip ids (created on first use, 0600)."""
+    p = os.path.join(audio_dir(), ".salt")
+    try:
+        with open(p, "rb") as f:
+            key = f.read()
+        if len(key) >= 32:
+            return key
+    except OSError:
+        pass
+    key = secrets.token_bytes(32)
+    try:
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(key)
+        return key
+    except FileExistsError:  # another worker won the race
+        with open(p, "rb") as f:
+            return f.read()
+
+
 def audio_id(text: str, voice: str) -> str:
-    return hashlib.sha256(f"{voice}\n{text}".encode("utf-8")).hexdigest()[:40]
+    return hmac.new(_salt(), f"{voice}\n{text}".encode("utf-8"), hashlib.sha256).hexdigest()[:40]
 
 
 def audio_path(aid: str) -> str | None:
@@ -98,16 +123,6 @@ async def _edge(text: str, voice: str) -> bytes:
     return bytes(out)
 
 
-async def _gtts(text: str, lang: str) -> bytes:
-    from gtts import gTTS
-    import io
-    def run() -> bytes:
-        buf = io.BytesIO()
-        gTTS(text=text, lang=lang).write_to_fp(buf)
-        return buf.getvalue()
-    return await asyncio.to_thread(run)
-
-
 async def to_alexa_mp3(data: bytes) -> bytes:
     """Re-encode any audio to MPEG-2 L3 / 48 kbps / 24 kHz mono with ffmpeg."""
     ff = shutil.which("ffmpeg")
@@ -126,7 +141,7 @@ async def to_alexa_mp3(data: bytes) -> bytes:
 async def synthesize(text: str, lang: str = "ko") -> str:
     """Speak `text`, cache it, return the clip id. Raises when no engine produced an acceptable clip."""
     engine = str(settings.tts_engine or "auto").strip().lower()
-    if engine in ("off", "0", "none", ""):
+    if engine not in ("auto", "edge"):
         raise RuntimeError("TTS is off")
     text = str(text or "").strip()
     if not text:
@@ -135,20 +150,17 @@ async def synthesize(text: str, lang: str = "ko") -> str:
     aid = audio_id(text, f"{engine}:{voice}")
     if audio_path(aid):
         return aid
-    errors = []
-    for name in (("edge", "gtts") if engine == "auto" else (engine,)):
-        try:
-            data = await (_edge(text, voice) if name == "edge" else _gtts(text, lang))
-            if alexa_mp3_problems(data):
-                data = await to_alexa_mp3(data)
-            bad = alexa_mp3_problems(data)
-            if bad:
-                raise RuntimeError("; ".join(bad))
-            fd, tmp = tempfile.mkstemp(dir=audio_dir(), suffix=".part")
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            os.replace(tmp, os.path.join(audio_dir(), aid + ".mp3"))
-            return aid
-        except Exception as e:  # try the next engine
-            errors.append(f"{name}: {type(e).__name__}: {str(e)[:120]}")
-    raise RuntimeError("no TTS engine worked (" + " | ".join(errors) + ")")
+    try:
+        data = await _edge(text, voice)
+        if alexa_mp3_problems(data):
+            data = await to_alexa_mp3(data)
+        bad = alexa_mp3_problems(data)
+        if bad:
+            raise RuntimeError("; ".join(bad))
+    except Exception as e:
+        raise RuntimeError(f"TTS failed ({type(e).__name__}: {str(e)[:120]})") from e
+    fd, tmp = tempfile.mkstemp(dir=audio_dir(), suffix=".part")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, os.path.join(audio_dir(), aid + ".mp3"))
+    return aid

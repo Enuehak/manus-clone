@@ -175,6 +175,7 @@ def ssml_problems(ssml: object) -> list[str]:
 
 
 _HANGUL = re.compile(r"[\uac00-\ud7a3]")
+_FIXED = {v for table in STRINGS.values() for v in table.values()}
 
 
 def public_base(request: Request | None) -> str:
@@ -202,8 +203,10 @@ async def with_audio(resp: dict, base: str, budget: float) -> dict:
         return resp
     text = str(sp.get("text") or "")
     ko = bool(_HANGUL.search(text))
-    if not text or (mode == "auto" and not ko) or budget <= 0.2:
+    if not text or (mode != "always" and not ko) or budget <= 0.2:
         return resp
+    if mode not in ("auto", "always") and text not in _FIXED:
+        return resp  # default: only the built-in prompts leave this server; a model answer may hold private memory
     try:
         aid = await asyncio.wait_for(tts.synthesize(text, "ko" if ko else "en"),
                                      timeout=min(budget, settings.alexa_tts_timeout))

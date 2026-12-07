@@ -454,3 +454,22 @@ def test_synthesize_reencodes_and_caches(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "tts_engine", "off")
     with pytest.raises(RuntimeError):
         asyncio.run(tts.synthesize("다른 말", "ko"))
+
+
+def test_model_answers_are_only_synthesised_when_opted_in(monkeypatch, fake_tts):
+    monkeypatch.setattr(settings, "public_base_url", "https://agent.example")
+    monkeypatch.setattr(settings, "alexa_background_run", "off")
+    monkeypatch.setattr(alexa, "get_llm", lambda *a, **k: FakeLLM("오늘은 맑아요."))
+    assert settings.alexa_audio == "fixed"
+    r = c.post(URL, json=payload())
+    assert r.json()["response"]["outputSpeech"] == {"type": "PlainText", "text": "오늘은 맑아요."} and fake_tts == []
+    monkeypatch.setattr(settings, "alexa_audio", "auto")
+    r = c.post(URL, json=payload())
+    assert r.json()["response"]["outputSpeech"]["type"] == "SSML" and fake_tts == [("오늘은 맑아요.", "ko")]
+
+
+def test_clip_ids_are_keyed_by_a_per_deployment_secret(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "a"))
+    a1, a2 = tts.audio_id("안녕", "v"), tts.audio_id("안녕", "v")
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "b"))
+    assert a1 == a2 and tts.audio_id("안녕", "v") != a1

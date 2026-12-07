@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp())
 os.environ.setdefault("DEFAULT_MODEL", "mock")
 os.environ["PUBLIC_BASE_URL"] = "https://agent.example"
+os.environ.setdefault("ALEXA_AUDIO", "fixed")
 from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 from app import alexa, tts  # noqa: E402
