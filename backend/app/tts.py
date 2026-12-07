@@ -47,14 +47,20 @@ def _salt() -> bytes:
     except OSError:
         pass
     key = secrets.token_bytes(32)
+    fd, tmp = tempfile.mkstemp(dir=audio_dir(), suffix=".salt.part")  # mkstemp files are 0600
     try:
-        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(key)
+        os.link(tmp, p)  # atomic and never overwrites: the file appears complete or not at all
         return key
-    except FileExistsError:  # another worker won the race
+    except FileExistsError:  # another worker won the race; its file is complete for the same reason
         with open(p, "rb") as f:
-            return f.read()
+            other = f.read()
+        if len(other) < 32:
+            raise RuntimeError("clip id key file is damaged")
+        return other
+    finally:
+        os.unlink(tmp)
 
 
 def audio_id(text: str, voice: str) -> str:

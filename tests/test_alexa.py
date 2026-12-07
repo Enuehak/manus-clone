@@ -473,3 +473,15 @@ def test_clip_ids_are_keyed_by_a_per_deployment_secret(monkeypatch, tmp_path):
     a1, a2 = tts.audio_id("안녕", "v"), tts.audio_id("안녕", "v")
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "b"))
     assert a1 == a2 and tts.audio_id("안녕", "v") != a1
+
+
+def test_blank_audio_setting_means_fixed_and_a_short_key_is_refused(monkeypatch, fake_tts, tmp_path):
+    monkeypatch.setattr(settings, "public_base_url", "https://agent.example")
+    monkeypatch.setattr(settings, "alexa_background_run", "off")
+    monkeypatch.setattr(settings, "alexa_audio", "")
+    monkeypatch.setattr(alexa, "get_llm", lambda *a, **k: FakeLLM("오늘은 맑아요."))
+    assert c.post(URL, json=payload()).json()["response"]["outputSpeech"]["type"] == "PlainText" and fake_tts == []
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "short"))
+    open(os.path.join(tts.audio_dir(), ".salt"), "wb").close()
+    with pytest.raises(RuntimeError):
+        tts.audio_id("안녕", "v")

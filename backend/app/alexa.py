@@ -196,7 +196,7 @@ async def with_audio(resp: dict, base: str, budget: float) -> dict:
     Any failure (no HTTPS base, engine down, over budget, invalid result) leaves the PlainText answer
     untouched, so the speaker always says something.
     """
-    mode = str(settings.alexa_audio or "auto").strip().lower()
+    mode = str(settings.alexa_audio or "fixed").strip().lower()
     body = resp.get("response") if isinstance(resp, dict) else None
     sp = body.get("outputSpeech") if isinstance(body, dict) else None
     if mode in ("off", "0", "no") or not base or not isinstance(sp, dict) or sp.get("type") != "PlainText":
