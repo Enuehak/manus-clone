@@ -83,8 +83,9 @@ export function apply(s,ev,d){
       if(d.subagent_id){if(d.text)worker(s,d.subagent_id).items.push({id:'th-'+d.event_id,type:'text',text:d.text});break}
       // `retry` marks a recovery (different approach, replanning, alternate model): shown as a timeline note
       s.thinking=d.text||'';if(d.text)items(s,d.step_id).push({id:'th-'+d.event_id,type:'text',text:d.text,ts,retry:!!d.retry,detail:d.detail||'',depth:d.depth||''});break}
-    case 'tool':{const prev=s.tools[d.tool_call_id];s.tools[d.tool_call_id]={...prev,...d,started_ms:prev?.started_ms??ts,ended_ms:d.status==='called'?ts:null}
-      if(!prev){if(d.subagent_id)worker(s,d.subagent_id).items.push({id:d.tool_call_id,type:'tool'});else items(s,d.step_id).push({id:d.tool_call_id,type:'tool'})}
+    case 'tool':{const seen=s.tools[d.tool_call_id],prev=d.status==='calling'&&seen?.status==='called'?null:seen // a later run reuses the id: start clean
+      s.tools[d.tool_call_id]={...prev,...d,started_ms:prev?.started_ms??ts,ended_ms:d.status==='called'?ts:null}
+      if(!seen){if(d.subagent_id)worker(s,d.subagent_id).items.push({id:d.tool_call_id,type:'tool'});else items(s,d.step_id).push({id:d.tool_call_id,type:'tool'})}
       // keep the event in s.events pointing at merged data so ComputerPanel sees the result
       const e=s.events.findLast(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id];break} // last: call ids restart with every run
     case 'agent_activity':if(d.kind==='takeover'){s.takeover=true;s.takeoverReason=d.reason}break
