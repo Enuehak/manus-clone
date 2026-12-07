@@ -545,7 +545,7 @@ def live_view_take_control_drives_the_page(c):
     """Take control on the live browser: local mode has no desktop, so clicks and typing are posted to
     /api/v1/sandbox/{sid}/input and each answer repaints the frame."""
     p = c.page
-    start_task(p, script(['browser_navigate', {'url': 'https://example.com'}],
+    sid = start_task(p, script(['browser_navigate', {'url': 'https://example.com'}],
                          ['message_notify', {'text': 'Reading the page'}],
                          ['message_notify', {'text': 'Still reading'}],
                          ['message_notify', {'text': 'Almost done'}]))
@@ -558,23 +558,28 @@ def live_view_take_control_drives_the_page(c):
     expect(p.locator('[data-test=live-mode]')).to_have_text('Live view')
     frame = p.locator('[data-test=live-frame]')
     expect(frame).to_be_visible()
+    busy = p.locator('[data-test=live-control] .lc__busy')
+    expect(busy).to_be_hidden()
     before = frame.get_attribute('src')
     box = frame.bounding_box()
-    p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
-    changed = False
-    for _ in range(40):
-        if p.locator('[data-test=live-frame]').get_attribute('src') != before:
-            changed = True; break
-        p.wait_for_timeout(250)
-    assert changed, 'a take-control click did not come back with a new frame'
+    def input_action(action):
+        return lambda r: (r.url == f'{BASE}/api/v1/sandbox/{sid}/input'
+                          and r.request.method == 'POST' and r.request.post_data_json['action'] == action)
+
+    with p.expect_response(input_action('click')) as click:
+        p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
+    assert click.value.ok
+    screenshot = click.value.json()['screenshot_url']
+    assert screenshot != before, 'a take-control click did not come back with a new frame'
+    expect(frame).to_have_attribute('src', screenshot)
     inputs = [u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]
     assert inputs, 'no input request reached the backend'
+    expect(busy).to_be_hidden()
     p.fill('[data-test=live-type]', 'hello')
-    p.keyboard.press('Enter')
-    for _ in range(40):
-        if len([u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]) >= 3:
-            break
-        p.wait_for_timeout(250)
+    with p.expect_response(input_action('key')) as key, p.expect_response(input_action('type')) as typing:
+        p.keyboard.press('Enter')
+    assert typing.value.ok and typing.value.request.post_data_json['text'] == 'hello'
+    assert key.value.ok and key.value.request.post_data_json['key'] == 'Enter'
     assert len([u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]) >= 3, c.requests[-5:]
     p.screenshot(path=f'{A.shots}/task-live-view.png')
     p.locator('[data-test=live-stop]').click()
