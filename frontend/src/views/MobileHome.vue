@@ -3,13 +3,15 @@
 // top bar buttons 32px at y=8; h1 28px centred on y=215; composer 360 wide at y=265 — input card 119px
 // (radius 22, #242424) on a 164px tray (#303030) whose bottom 45px holds Cloud / Choose project;
 // three 40px outline pills at y=457; a 98px swipeable tip card at y=537 with 5 dots at y=651.
-// Drawer 300px (#1f1f1f); model menu x=48..390 from y=43. The name, logo and artwork are our own.
+// Drawer 300px (#1f1f1f); model menu x=48..390 from y=43. Name, logo and model names follow the reference; the tip artwork is our own.
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { store, startTask } from '../stores/session.js'
 import { prefs, THINKING } from '../stores/prefs.js'
 import { route, go } from '../router.js'
 import { t } from '../lib/i18n.js'
 import { homeDraft } from '../lib/draft.js'
+import logoSvg from '../assets/manus-logo.svg?raw'
+import wordSvg from '../assets/manus-word.svg?raw'
 const text = homeDraft
 const box = ref(null)
 const submit = () => { const v = text.value.trim(); if (!v) return; text.value = ''; go('/task/' + startTask(v)) }
@@ -20,7 +22,12 @@ const menu = ref(false)
 const more = ref(false)
 // The three agent depths the backend accepts, deepest first like the reference menu.
 const depths = computed(() => [...THINKING].reverse())
-const depthLabel = computed(() => 'Agent ' + t((THINKING.find(x => x.id === prefs.thinking) || THINKING[0]).label))
+// The reference's model names, mapped onto the depths the backend accepts.
+const MODEL = { deep: { name: 'Manus 2.0 Max', pro: true }, balanced: { name: 'Manus 2.0', pro: true }, fast: { name: 'Manus 2.0 Lite' } }
+const modelOf = id => MODEL[id] || { name: 'Manus 2.0' }
+const depthLabel = computed(() => modelOf((THINKING.find(x => x.id === prefs.thinking) || THINKING[0]).id).name)
+const recover = ref(localStorage.getItem('mh.recover') !== '0')
+const dropRecover = () => { recover.value = false; localStorage.setItem('mh.recover', '0') }
 const pickDepth = id => { prefs.thinking = id; menu.value = false }
 const settings = () => { menu.value = false; drawer.value = false; go('/settings/models') }
 const openTask = id => { drawer.value = false; go('/task/' + id) }
@@ -37,7 +44,7 @@ const extra = [
 ]
 const tips = [
   { text: 'Run on your own model key', art: 'key', act: settings },
-  { text: 'Watch the agent work on its computer', art: 'screen', act: () => fill('Research and summarise ') },
+  { text: 'Enable Computer Use in Manus', art: 'screen', act: settings },
   { text: 'Share a task as a replay link', art: 'link', act: () => { drawer.value = true } },
   { text: 'Make slides from a prompt', art: 'deck', act: () => fill('Create a slide deck about ') },
   { text: 'Pick how deeply the agent thinks', art: 'depth', act: () => { menu.value = true } },
@@ -80,6 +87,8 @@ const I = {
   new: 'M12.2 3.3l2.5 2.5-7 7H5.2v-2.5z M8.2 3.5H3.5v11h11V9.8',
   library: 'M3.5 3h2.6v12H3.5z M6.1 3h2.6v12H6.1z M9.9 3.7l2.4-.7 3.3 11.3-2.4.7z',
   computer: 'M2.5 3.5h13v8.5h-13z M6.5 15h5 M9 12v3',
+  plugins: 'M5.500 2.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12.500 2.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M5.500 9.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12.500 9.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  auto: 'M3 3h5v5H3z M10.500 10.500a2.500 2.500 0 1 0 5 0 2.500 2.500 0 0 0-5 0z M5.500 8v2.500h5',
   web: 'M2.5 3.5h13v11h-13z M2.5 6.5h13 M8 9.5l-1.5 1.7L8 12.9 M10.5 9.5l1.5 1.7-1.5 1.7',
   slides: 'M3 8h12v6.5H3z M4.5 5.5h9v2.5h-9z M6 3.5h6v2H6z',
   video: 'M2.5 3h13v12h-13z M7.2 6.3v5.4l4.4-2.7z',
@@ -89,7 +98,8 @@ const I = {
   cast: 'M2.5 12.500V4h11v4 M10 9.500h4.500v5H10z M4 14.500h3',
   bell: 'M4.5 12V8a4.5 4.5 0 0 1 9 0v4l1 1.500h-11z M7.5 15a1.5 1.5 0 0 0 3 0',
 }
-const nav = [{ k: 'web', label: 'Websites', p: 'Build a website for ' }, { k: 'slides', label: 'Slides', p: 'Create a slide deck about ' }, { k: 'video', label: 'Video', p: 'Make a short video about ' }]
+const nav = [{ k: 'web', label: 'Websites', p: 'Build a website for ' }, { k: 'slides', label: 'Slides', p: 'Create a slide deck about ' }, { k: 'video', label: 'Video', p: 'Make a short video about ', isNew: true }]
+const MINE = { plugins: 'Plugins & skills', auto: 'Automations', computer: 'Computer' }
 const navFill = p => { drawer.value = false; fill(p) }
 </script>
 <template>
@@ -102,8 +112,12 @@ const navFill = p => { drawer.value = false; fill(p) }
         <span>{{ depthLabel }}</span>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
       </button>
+      <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Upgrade') }}</button>
+      <span v-if="recover" class="tb rec" data-test="recover">
+        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2.500 15.500a6.500 6.500 0 0 1 8-6.300 M11 13.500a2.700 2.700 0 1 0 .900-2 M11.500 10v1.800h1.800"/></svg>{{ t('Account recovery') }}</button>
+        <button class="rec__x" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
+      </span>
       <span class="grow"></span>
-      <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Connect model') }}</button>
       <button class="tb sq" :aria-label="t('Suggest a task')" data-test="suggest" @click="suggest">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 3l1.5 3.5 3.5 1.500L9 9.5 7.5 13 6 9.5 2.5 8 6 6.500z M13.5 2.500v3 M12 4h3 M13.5 11.500v3 M12 13h3"/></svg>
       </button>
@@ -112,12 +126,12 @@ const navFill = p => { drawer.value = false; fill(p) }
     <Transition name="pop">
       <div v-if="menu" class="mmenu" role="menu" data-test="model-menu">
         <button v-for="d in depths" :key="d.id" class="mi" role="menuitemradio" :aria-checked="prefs.thinking === d.id" :data-thinking="d.id" @click="pickDepth(d.id)">
-          <span class="mt"><b>Agent {{ t(d.label) }}</b><span>{{ t(d.desc) }}</span></span>
+          <span class="mt"><b>{{ modelOf(d.id).name }}<i v-if="modelOf(d.id).pro">Pro</i></b><span>{{ t(d.desc) }}</span></span>
           <svg v-if="prefs.thinking === d.id" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.500l3.5 3.5 7.5-8"/></svg>
         </button>
         <hr/>
-        <button class="mi" role="menuitem" data-test="own-model" @click="settings">
-          <span class="mt"><b>{{ t('Your own model') }} <i>API</i></b><span>{{ t('Run the agent on your own model API key.') }}</span></span>
+        <button class="mi flex" role="menuitem" data-test="own-model" @click="settings">
+          <span class="mt"><b>Manus Flex<i>Pro</i></b><span>{{ t('Run the agent on your own model API key.') }}</span></span>
         </button>
       </div>
     </Transition>
@@ -178,8 +192,7 @@ const navFill = p => { drawer.value = false; fill(p) }
       <aside v-if="drawer" ref="drawerEl" class="drawer" role="dialog" aria-modal="true" data-test="drawer">
         <div class="dh">
           <a class="brand" href="#/" @click="drawer = false">
-            <svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.600l8.4 8.4-8.4 8.400L2.6 11z M11 7.100l3.9 3.9-3.9 3.9-3.9-3.900z"/></svg>
-            <b>agent</b></a>
+            <span class="logo" v-html="logoSvg"></span><span class="word" v-html="wordSvg"></span><span class="sr">manus</span></a>
           <span class="grow"></span>
           <button class="di" :aria-label="t('Search')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path :d="I.search"/></svg></button>
           <button class="di" :aria-label="t('Close menu')" data-test="drawer-close" @click="drawer = false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path :d="I.panel"/></svg></button>
@@ -188,15 +201,25 @@ const navFill = p => { drawer.value = false; fill(p) }
         <button class="dr"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path :d="I.library"/></svg>{{ t('Library') }}</button>
         <div class="scroll">
           <p class="lbl">{{ t('My agent') }}</p>
-          <button class="dr" @click="settings"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.computer"/></svg>{{ t('Computer') }}</button>
+          <button v-for="k in ['plugins', 'auto', 'computer']" :key="k" class="dr" @click="settings"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I[k]"/></svg>{{ t(MINE[k]) }}</button>
           <p class="lbl">{{ t('Explore') }}</p>
-          <button v-for="n in nav" :key="n.k" class="dr" @click="navFill(n.p)"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I[n.k]"/></svg>{{ t(n.label) }}</button>
-          <p class="lbl">{{ t('Projects') }}</p>
+          <button v-for="n in nav" :key="n.k" class="dr" @click="navFill(n.p)"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I[n.k]"/></svg>{{ t(n.label) }}<i v-if="n.isNew" class="new">{{ t('New') }}</i></button>
+          <p class="lbl">{{ t('Projects') }}<span class="grow"></span>
+            <button class="li" :aria-label="t('More')"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></button>
+            <button class="li" :aria-label="t('New project')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9 3.500v11M3.500 9h11"/></svg></button></p>
           <button class="dr"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.project"/></svg>{{ t('New project') }}</button>
-          <p class="lbl">{{ t('Tasks') }}</p>
+          <p class="lbl">{{ t('Tasks') }}<span class="grow"></span>
+            <button class="li" :aria-label="t('More')"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></button>
+            <button class="li" :aria-label="t('Filter')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.500 5h13M5 9h8M7.500 13h3"/></svg></button>
+            <button class="li" :aria-label="t('New task')" @click="drawer = false; go('/')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.new"/></svg></button></p>
           <a v-for="x in store.tasks" :key="x.id" :class="['dr', 'task', { on: route.id === x.id }]" :href="'#/task/' + x.id" @click.prevent="openTask(x.id)"><span>{{ x.title }}</span></a>
           <p v-if="!store.tasks.length" class="empty">{{ t('No tasks yet') }}</p>
         </div>
+        <button class="credit" data-test="invite" @click="settings">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l4-6.500 9 1.500-1 6-8 2.500z M7 5.500l2.500 4.500 5.500 3 M12.500 3.500l1.500 1.500"/></svg>
+          <span><b>{{ t('Get 2,500 credits') }}</b><small>{{ t('For every friend you invite') }}</small></span>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500l4.500 4.500L6 12.500"/></svg>
+        </button>
         <div class="acct">
           <a class="me" href="#/settings/models" @click="drawer = false"><i>Me</i><span>{{ t('Settings') }}</span></a>
           <span class="grow"></span>
@@ -225,6 +248,9 @@ button{border:0;background:none;padding:0;color:inherit}
 .model.on{background:var(--hover)}
 .tb{flex:none;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
 .tb.blue{color:var(--blue)}
+.tb.rec{display:flex;align-items:center;gap:2px;padding:0 6px 0 8px}
+.rec__go{display:flex;align-items:center;gap:2px;font:inherit;color:inherit}
+.rec__x{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
 .tb.sq{width:32px;padding:0;display:flex;align-items:center;justify-content:center}
 h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;text-align:center;color:var(--fg);white-space:nowrap}
 .composer{margin:32px 16px 0;background:var(--tray);border-radius:22px}
@@ -264,26 +290,36 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .dots i{width:7px;height:7px;border-radius:50%;background:var(--dot)}
 .dots i.on{background:var(--dot-on)}
 /* model menu */
-.mmenu{position:fixed;left:48px;right:3px;top:43px;max-height:calc(100dvh - 51px);overflow-y:auto;padding:6px 0;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);z-index:30}
-.mi{width:100%;display:flex;align-items:center;gap:12px;padding:8px 22px 8px 16px;text-align:left}
+.mmenu{position:fixed;left:48px;right:3px;top:43px;max-height:calc(100dvh - 51px);overflow-y:auto;padding:5px 0 4px;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);z-index:30}
+.mi{width:100%;display:flex;align-items:center;gap:12px;padding:8px 22px 8px 15px;text-align:left}
 .mt{flex:1;min-width:0;display:flex;flex-direction:column}
 .mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg)}
-.mt b i{font-style:normal;font-size:11px;font-weight:600;margin-left:4px;padding:1px 6px;border-radius:5px;background:var(--tray)}
+.mt b i{font-style:normal;font-size:11.5px;font-weight:600;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--tray)}
 .mt>span{max-width:222px;font-size:12px;line-height:16px;color:var(--fg3)}
-.mmenu hr{border:0;border-top:1px solid var(--line);margin:6px 16px}
+.mmenu hr{border:0;border-top:1px solid var(--line);margin:4px 16px}
+.mi.flex .mt>span{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* drawer */
 .shade{position:fixed;inset:0;background:var(--shade);z-index:40}
 .drawer{position:fixed;left:0;top:0;bottom:0;width:300px;max-width:86vw;display:flex;flex-direction:column;background:var(--drawer);border-right:1px solid var(--line);z-index:41;padding:0 0 2px}
 .dh{height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px 0 12px;margin-bottom:7px}
 .brand{display:flex;align-items:center;gap:8px;color:var(--fg);text-decoration:none}
-.brand b{font-family:var(--font-serif);font-size:20px;font-weight:500;letter-spacing:.2px}
+.logo{display:flex;width:28px;height:28px}.logo :deep(svg){width:100%;height:100%}
+.word{display:flex;margin-left:1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.new{margin-left:auto;font-style:normal;font-size:11px;line-height:16px;padding:2px 6px;border-radius:6px;color:var(--blue);background:rgba(69,145,246,.14)}
 .di{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:8px}
 .dr{flex:none;height:37px;display:flex;align-items:center;gap:7px;margin:0 8px;padding:0 9px;border-radius:8px;font-size:14px;line-height:20px;color:var(--fg);text-decoration:none;text-align:left}
 .dr svg{flex:none;color:var(--fg2)}
 .dr.task span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dr.on{background:var(--hover)}
 .scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
-.lbl{margin:10px 0 4px;padding:0 16px;height:28px;font-size:13px;line-height:28px;color:var(--fg3)}
+.lbl{display:flex;align-items:center;gap:2px;margin:10px 0 4px;padding:0 10px 0 16px;height:28px;font-size:13px;line-height:28px;color:var(--fg3)}
+.li{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:6px}
+.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 12px 0 10px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:var(--hover);color:var(--fg);text-align:left}
+.credit span{flex:1;min-width:0;display:flex;flex-direction:column}
+.credit b{font-size:14px;line-height:20px;font-weight:400}
+.credit small{font-size:12px;line-height:16px;color:var(--fg3)}
+.credit svg{flex:none;color:var(--fg2)}
 .empty{margin:0;padding:6px 17px;font-size:14px;color:var(--fg3)}
 .acct{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 10px 0 12px}
 .me{display:flex;align-items:center;gap:9px;color:var(--fg);text-decoration:none;font-size:14px}
