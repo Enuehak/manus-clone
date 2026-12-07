@@ -471,7 +471,6 @@ def share_link_creates_a_readonly_replay(c):
     assert q.locator('[data-test=share-btn]').count() == 0, 'a viewer cannot re-share anonymously'
     # a finished task opens on the "replay completed" card; the header's … button brings the scrubber
     expect(q.locator('[data-test=replay-done]')).to_be_visible()
-    expect(q.locator('[data-test=share-signin]')).to_be_visible()
     q.locator('[data-test=share-more]').click()
     bar = q.locator('[data-test=replay-bar]'); expect(bar).to_be_visible()
     count = q.locator('[data-test=replay-count]').inner_text()
@@ -488,6 +487,9 @@ def share_link_creates_a_readonly_replay(c):
     expect(q.locator('[data-test=replay-done]')).to_be_visible()
     expect(q.locator('.bubble--user')).to_have_count(1)
     expect(q.locator('.notice--done')).to_be_visible()
+    # the split header drops Sign in, like the live share page; closing the computer brings it back
+    q.locator('[data-test=computer] .pc__x').click()
+    expect(q.locator('[data-test=share-signin]')).to_be_visible()
     q.screenshot(path=f'{A.shots}/share-replay.png')
     assert not errs, errs
     other.close()
