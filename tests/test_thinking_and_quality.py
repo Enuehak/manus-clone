@@ -313,6 +313,24 @@ def test_user_timeout_is_enforced_when_model_omits_argument(monkeypatch, timeout
     assert tool["content"]["timed_out"] and tool["content"]["duration_ms"] < 2500
 
 
+def test_distinct_user_timeouts_do_not_shorten_the_second_command(monkeypatch):
+    class TwoCommands(ScriptLLM):
+        async def json(self, messages):
+            if "You operate your own Linux computer" in messages[0]["content"]:
+                calls = sum(m["content"].startswith("Tool result: ") for m in messages)
+                if calls < 2:
+                    return {"tool": "code_exec", "args": {
+                        "code": "import time; time.sleep(2)", "timeout": [1, 10][calls],
+                    }}
+            return await super().json(messages)
+
+    _, frames, _ = run_ws(monkeypatch, message="첫 코드를 1초 안에, 두 번째 코드를 10초 안에 실행해 주세요.",
+                          thinking_mode="fast", llm=TwoCommands())
+    calls = [e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called"]
+    assert [c["args"]["timeout"] for c in calls] == [1, 10]
+    assert [c["content"]["timed_out"] for c in calls] == [True, False]
+
+
 def test_memory_seed_is_idempotent_and_recallable():
     added = memory_seed.ensure_seeded()
     assert memory_seed.ensure_seeded() == 0

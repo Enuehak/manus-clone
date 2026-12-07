@@ -163,6 +163,7 @@ class Runner:
         self.task: asyncio.Task | None = None
         self.cleaning_up = False
         self.request_timeout: int | None = None
+        self.distinct_request_timeouts = False
         self.preview_urls: dict[int, str] = {}
 
     def _plan_ev(self, steps: list[dict]) -> dict:
@@ -176,8 +177,9 @@ class Runner:
 
     async def run(self, message: str):
         s, db = self.s, get_db()
-        if match := _REQUEST_TIMEOUT.search(message):
-            self.request_timeout = max(1, int(next(g for g in match.groups() if g)))
+        limits = {max(1, int(next(g for g in match.groups() if g))) for match in _REQUEST_TIMEOUT.finditer(message)}
+        self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
+        self.distinct_request_timeouts = len(limits) > 1
         await s.emit("status_update", {"agent_status": "running"})
         await s.emit("message", {"role": "user", "content": message})
         await s.emit("message", {"role": "assistant", "content": ack_for(message)})  # instant ack, no LLM
@@ -317,6 +319,8 @@ class Runner:
                 {"role": "user", "content": ctx + ("\nDone so far:\n" + "\n".join(history) if history
                                                    else "\nDone so far: nothing yet.")
                  + f"\n\nDo this step now, with a tool: {task}"}]
+        if self.distinct_request_timeouts:
+            msgs[1]["content"] += "\nSet each execution tool's timeout to the limit requested for that command."
         tag = {"subagent_id": subagent_id} if sub else {}
         depth_tag = {"depth": "deep"} if deep else {}
         if deep and not sub:  # deep: reason before acting (sub-agents stay lean)
