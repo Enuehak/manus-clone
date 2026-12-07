@@ -3,7 +3,11 @@ import { ref } from 'vue'
 import { t } from '../lib/i18n.js'
 
 const annual = ref(false)
-const notice = ref(false)
+const notice = ref(null)
+function openNotice(event) {
+  event.currentTarget.focus()
+  notice.value.showModal()
+}
 const icons = {
   research: 'M8 19H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v6m0 8 3 3m-2-5a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   bolt: 'm13 2-9 11a1 1 0 0 0 .8 1.6H11l-1 7.4a.5.5 0 0 0 .9.4l9-11a1 1 0 0 0-.8-1.6H13l1-7.4a.5.5 0 0 0-1-.4Z',
@@ -38,7 +42,7 @@ const plans = [
         <h2>{{ t(plan.name) }} <small v-if="plan.name === 'Max'">{{ t('Most powerful') }}</small></h2>
         <p class="public-plan__price"><strong>${{ annual && plan.year ? plan.year : plan.price }}</strong> {{ t('/ month') }}</p>
         <p class="public-plan__desc">{{ t(plan.desc) }}</p>
-        <button class="public-plan__action" @click="notice = true">{{ t('Get started') }}</button>
+        <button class="public-plan__action" @click="openNotice">{{ t('Get started') }}</button>
         <details v-if="plan.price" class="public-plan__credits">
           <summary>{{ t(plan.credits) }} <span aria-hidden="true">ⓘ</span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -58,18 +62,19 @@ const plans = [
       <div class="public-pricing__examples"><span v-for="label in ['Websites','Video','Research','Slides']" :key="label">{{ t(label) }}</span></div>
       <h2>{{ t('Give Manus as a gift') }}</h2>
       <p>{{ t('Give a friend months of Pro and credits.') }}</p>
-      <button class="public-button" @click="notice = true">{{ t('Send a gift card') }}</button>
+      <button class="public-button" @click="openNotice">{{ t('Send a gift card') }}</button>
       <h2>{{ t('Manus plans for teams and businesses') }}</h2>
       <p>{{ t('Find plans for teams of every size, from startups to enterprises.') }}</p>
-      <button class="public-button" @click="notice = true">{{ t('Get a team license') }}</button>
+      <button class="public-button" @click="openNotice">{{ t('Get a team license') }}</button>
       <h2>{{ t('Security and compliance') }}</h2>
       <p>{{ t('Enterprise-grade security and industry-standard certifications.') }}</p>
     </section>
-    <div v-if="notice" class="public-overlay" @click.self="notice = false" @keydown.esc="notice = false">
-      <div class="public-notice" role="alertdialog" aria-modal="true" aria-labelledby="public-payment-notice">
+    <dialog ref="notice" class="public-overlay" role="alertdialog" aria-labelledby="public-payment-notice"
+      @click.self="notice.close()" @keydown.tab.prevent>
+      <div class="public-notice">
         <p id="public-payment-notice">{{ t('There are no payments in the personal version') }}</p>
-        <button class="public-button public-button--dark" @click="notice = false">{{ t('Dismiss') }}</button>
+        <button class="public-button public-button--dark" autofocus @click="notice.close()">{{ t('Dismiss') }}</button>
       </div>
-    </div>
+    </dialog>
   </main>
 </template>

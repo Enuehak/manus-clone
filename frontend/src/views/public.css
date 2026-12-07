@@ -103,7 +103,8 @@
 .public-pricing__examples{display:flex;justify-content:center;gap:16px;flex-wrap:wrap}
 .public-pricing__examples span{padding:20px 36px;border:1px solid var(--public-line);border-radius:12px;background:#fff}
 
-.public-overlay{position:fixed;z-index:2;inset:0;display:grid;place-items:center;padding:16px;background:#0005;backdrop-filter:blur(4px)}
+.public-overlay{padding:0;border:0;max-width:calc(100% - 32px);max-height:calc(100% - 32px);border-radius:20px;background:none;color:inherit}
+.public-overlay::backdrop{background:#0005;backdrop-filter:blur(4px)}
 .public-video,.public-notice{position:relative;padding:36px 24px;border-radius:20px;background:var(--public-bg);text-align:center}
 .public-video a{display:inline-block;margin-top:16px}
 .public-notice button{margin-top:20px}
