@@ -91,6 +91,21 @@ function setSpeed(v) { speed.value = v; if (playing.value) { stop(); play() } }
 const selectTool = id => { chosenTool.value = id; openFile.value = null; showComputer.value = true }
 const openInPanel = a => { openFile.value = a; chosenTool.value = null; filesShown.value = null; showComputer.value = true }
 const filesShown = ref(null)   // attachments listed by "View all files in this task" (a page-wide dialog, as on the live share page)
+const fdEl = ref(null)
+let fdBack = null
+watch(filesShown, (v, was) => {
+  if (v && !was) { fdBack = document.activeElement; nextTick(() => fdEl.value?.querySelector('button')?.focus()) }
+  else if (!v && was) { fdBack?.focus?.(); fdBack = null }
+})
+function fdKey(e) {
+  if (e.key === 'Escape') { filesShown.value = null; return }
+  if (e.key !== 'Tab') return
+  const els = [...(fdEl.value?.querySelectorAll('button') || [])]
+  if (!els.length) return
+  const first = els[0], last = els[els.length - 1]
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+}
 const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
 const closePanel = () => { showComputer.value = false; maximized.value = false }
 
@@ -229,7 +244,7 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
     </div>
 
     <div v-if="filesShown" class="filesdialog" data-test="files-dialog" @click.self="filesShown = null">
-      <div class="fd" role="dialog" aria-label="Files in this task">
+      <div ref="fdEl" class="fd" role="dialog" aria-modal="true" aria-label="Files in this task" @keydown="fdKey">
         <header><b>Files in this task</b><button aria-label="Close" @click="filesShown = null">✕</button></header>
         <button v-for="f in filesShown" :key="f.filename" class="fdrow" @click="openInPanel(f)">
           <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }}</span>
