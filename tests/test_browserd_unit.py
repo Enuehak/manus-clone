@@ -52,12 +52,9 @@ class FakePage:
     def wait_for_load_state(self, state):
         self.calls.append(("wait_for_load_state", state))
 
-    def inner_text(self, selector):
+    def inner_text(self, selector, timeout=None):
         self.calls.append(("inner_text", selector))
         return "  Hello fixture\npara one and more"
-
-    def query_selector(self, selector):
-        return SimpleNamespace(inner_text=lambda: self.inner_text(selector))
 
     def title(self):
         return "Fake title"
@@ -73,6 +70,7 @@ def load_browserd(monkeypatch):
     page = FakePage()
     launched = {}
     fake = types.ModuleType("playwright.sync_api")
+    fake.TimeoutError = TimeoutError
 
     class Chromium:
         def launch(self, **kw):

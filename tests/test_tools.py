@@ -79,6 +79,10 @@ class _H(BaseHTTPRequestHandler):
         if self.command != "HEAD": self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/delayed-heading":
+            return self._send(200, b"<html><body><script>setTimeout(() => {"
+                              b"document.body.insertAdjacentHTML('beforeend', '<h1>Late heading</h1>')"
+                              b"}, 700)</script></body></html>")
         if self.path.startswith("/two"):
             return self._send(200, b"<html><title>Two</title><body>page two</body></html>")
         if self.path.startswith("/echo"):
@@ -408,6 +412,14 @@ def test_browser_navigate_extract_type_click_screenshot(sbx, site):
     fid = shot["screenshot_url"].rsplit("/", 1)[1]
     resp = TestClient(app).get(f"/api/v1/files/{fid}")
     assert resp.status_code == 200 and resp.content[:2] == b"\xff\xd8"  # JPEG magic
+
+
+@needs_chromium
+def test_browser_extract_waits_briefly_for_a_client_rendered_heading(sbx, site):
+    url, _ = site
+    run(run_tool(sbx, "browser_navigate", {"url": url + "/delayed-heading"}))
+    result = run(run_tool(sbx, "browser_extract", {"selector": "h1"}))
+    assert result["text"] == "Late heading"
 
 
 @needs_chromium

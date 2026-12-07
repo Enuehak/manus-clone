@@ -19,7 +19,7 @@ PORT = int(os.environ.get("MC_BROWSER_PORT", "9339"))
 
 def serve():
     from http.server import BaseHTTPRequestHandler, HTTPServer
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
     pw = sync_playwright().start()
     browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
     page = browser.new_page(viewport={"width": 1280, "height": 800})
@@ -60,10 +60,10 @@ def serve():
         elif kind == "extract":
             selector = a.get("selector")
             if selector:
-                element = page.query_selector(selector)
-                if element is None:
+                try:
+                    text = page.inner_text(selector, timeout=1000)
+                except PlaywrightTimeoutError:
                     return {"missing_selector": selector, "url": page.url}
-                text = element.inner_text()
             else:
                 text = page.inner_text("body")
             out["text"] = text[:int(a.get("max_chars", 8000))]
