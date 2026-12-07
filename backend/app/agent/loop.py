@@ -306,7 +306,7 @@ class Runner:
                 # step's completion claim, so it goes through the same verification as step_complete
                 d = {"thought": "Wrapping up this step", "tool": "step_complete"}
                 tool, args = "step_complete", {"success": True,
-                                               "result": sanitize(succeeded.pop(call_key), limit=600, fallback="Done")}
+                                               "result": sanitize(succeeded[call_key], limit=600, fallback="Done")}
             extra = {"detail": str(d["reasoning"])[:400]} if (deep and d.get("reasoning")) else {}
             await s.emit("thinking", {"step_id": st["id"], "text": sanitize(d.get("thought", ""), limit=200), **tag, **depth_tag, **extra})
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
