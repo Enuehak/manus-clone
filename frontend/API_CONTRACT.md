@@ -128,3 +128,39 @@ Which element renders each event (contract above is the backend's; this table is
   `model` update — can be driven without a live provider. Real keys still go to the network.
 - `SEARCH_ENDPOINT` (set by `qa/run_all.sh`) points `web_search` at `qa/fixtures/serve.py` serving
   `qa/fixtures/ddg.html`; the real `parse_ddg()` runs, DuckDuckGo's bot check is not part of the test.
+
+## Model picker — one model per thinking depth (added 2026-12-07, additive)
+
+A stored key can place one of its chat models on each depth: `fast | balanced | deep` (`backend/app/models/tiers.py`).
+A run uses the model placed on the frame's `thinking_mode` (no mode → `balanced`); a depth with no placement, or a
+key with none at all, runs `default_model` exactly as before. The key text is in none of these payloads.
+
+### Events (both stored, so `join_session` / `GET /sessions/{id}/events` replay them)
+
+| event | data | when |
+|---|---|---|
+| `model_choices` | `{model_id, provider, key_last4, models:[id…], recommended:{fast,balanced,deep}, tiers:{…}\|null, default_model}` | right after the `model_selected` of a successful key registration (idle or mid-task). `models` holds chat models only (embedding, TTS, image, video, moderation… are dropped); not sent when none is left. `tiers` is the placement already stored for that key, else null. |
+| `model_tiers` | `{model_id, provider, key_last4, tiers:{fast?,balanced?,deep?}, default_model}` | a `PUT …/tiers` that named this chat in `session_id` |
+
+`recommended` comes from name patterns per provider — Gemini: `flash-lite` → fast, `flash` → balanced, `pro` → deep;
+OpenAI: `nano`/`mini`/plain; Anthropic: `haiku`/`sonnet`/`opus`; others by the same words (`instant`, `versatile`,
+`large`, `r1`…). Newer and non-preview ids win; a depth with no match takes the nearest depth's model.
+
+### REST
+
+| method | path | body | response |
+|---|---|---|---|
+| GET | `/api/models/{id}/tiers` | — | `{model_id, provider, key_last4, models, recommended, tiers\|null, default_model}`; 404 unknown id / `builtin` |
+| PUT | `/api/models/{id}/tiers` | `{fast?, balanced?, deep?, session_id?}` | same object with the stored `tiers`; 400 when an id is not a chat model of that key; 404 unknown id. `{}` clears the placement. With `session_id`, `model_tiers` is appended to that chat. |
+| GET | `/api/models` | — | each stored key row also has `tiers` (`{…}` or null) |
+
+### Frontend bindings
+
+| what | where |
+|---|---|
+| `model_choices` | `views/TaskView.vue` opens `components/models/ModelTierDialog.vue` (mounted once in `App.vue`, state in `stores/tiers.js`) unless the server already holds a placement for that key or the card was dismissed; `components/models/ModelChoiceCard.vue` shows it in the chat (`ChatColumn.vue`). |
+| `model_tiers` | `stores/session.js` → `state.tiers`; the card turns to "Models saved", the header chip and `ThinkingPicker` name the model of the selected depth. |
+| new tasks | "Use these" sets `localStorage.model_id` to that key and mirrors the placement in `localStorage.model_tiers`; Home chip, `MobileHome` model menu and `ModelSettings` read it. |
+
+e2e seam: `qa/run_backend_slow.py` answers an `E2ETEST` key of Gemini shape with a fixed 10-id list (6 chat models).
+Tests: `tests/test_model_tiers.py`, e2e `model_picker_opens_saves_and_survives_reload`, `model_picker_on_a_phone`.

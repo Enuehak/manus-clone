@@ -8,7 +8,7 @@ from .db import get_db
 from .events import streams, envelope, parse_event_id
 from .agent.loop import Runner, ToolCtx, runners
 from .models.providers import detect, verify, BadKey
-from .models import keychat
+from .models import keychat, tiers as tiermod
 from . import crypto, scheduler, alexa, share as sharemod
 from .sandbox.base import PREVIEWS, LIVE_SANDBOXES
 from .agent.tools import live_input
@@ -347,19 +347,72 @@ async def add_model(body: AddModel):
 
 @app.get("/api/models")
 def list_models():
-    rows = get_db().x("SELECT id,provider,key_last4,default_model,verified_at FROM api_keys")
-    return [{"id": "builtin", "provider": "ollama", "default_model": settings.default_model, "label": "Local · basic"}] + [dict(r) for r in rows]
+    rows = get_db().x("SELECT id,provider,key_last4,default_model,verified_at,tiers FROM api_keys")
+    out = [{"id": "builtin", "provider": "ollama", "default_model": settings.default_model, "label": "Local · basic"}]
+    for r in rows:
+        d = dict(r)
+        d["tiers"] = tiermod.row_tiers(r) or None
+        out.append(d)
+    return out
 
 
-def _llm_for(model_id: str | None):
+class TierBody(BaseModel):
+    fast: str | None = None
+    balanced: str | None = None
+    deep: str | None = None
+    session_id: str | None = None   # the chat whose picker card this answers (so a reload shows it saved)
+
+
+@app.get("/api/models/{model_id}/tiers")
+def get_model_tiers(model_id: str):
+    """What the picker shows for one stored key: chat models, the recommended and the saved placement."""
+    d = tiermod.get(model_id)
+    if not d:
+        raise HTTPException(404, "no such model")
+    return d
+
+
+@app.put("/api/models/{model_id}/tiers")
+async def put_model_tiers(model_id: str, body: TierBody):
+    """Place a model on each thinking depth. With `session_id`, a `model_tiers` event is appended to that
+    session so the picker card replays as saved and the header follows."""
+    try:
+        d = tiermod.save(model_id, body.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not d:
+        raise HTTPException(404, "no such model")
+    if body.session_id and get_db().get_session(body.session_id):
+        await streams.get(body.session_id).emit("model_tiers", {
+            "model_id": d["model_id"], "provider": d["provider"], "key_last4": d["key_last4"],
+            "tiers": d["tiers"] or {}, "default_model": d["default_model"]})
+    return d
+
+
+def _llm_for(model_id: str | None, thinking_mode: str | None = None):
+    """(LiteLLM model string, kwargs) for a stored key at this thinking depth; (None, {}) = built-in model."""
     if not model_id or model_id == "builtin":
         return None, {}
     r = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
     if not r:
         return None, {}
     r = r[0]
-    return keychat.llm_model_name(r["provider"], r["default_model"]), {
+    from .agent import thinking
+    model = tiermod.model_for(r, thinking.resolve(thinking_mode).name)
+    return keychat.llm_model_name(r["provider"], model), {
         "api_key": crypto.dec(r["key_enc"]), "api_base": r["base_url"]}
+
+
+async def _announce_key(s, sid: str, res, last4: bool = True):
+    """After a key is stored: the session switches to it and the picker gets its models (never the key)."""
+    get_db().update_session(sid, model_id=res.model_id)
+    ev = {"model": res.model, "model_id": res.model_id, "provider": res.provider}
+    if last4:
+        ev["key_last4"] = res.masked[-4:]
+    await s.emit("model_selected", ev)
+    d = tiermod.get(res.model_id)
+    if d and d["models"]:
+        await s.emit("model_choices", d)
 
 
 async def _pump(ws: WebSocket, sid: str, last: int):
@@ -383,7 +436,7 @@ async def _pump(ws: WebSocket, sid: str, last: int):
 
 
 def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None) -> Runner:
-    model, kw = _llm_for(model_id)
+    model, kw = _llm_for(model_id, thinking_mode)
     r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
     r.task = asyncio.create_task(r.run(text))
     return r
@@ -412,9 +465,7 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
         results = await keychat.maybe_register(raw) or []
         for res in results:
             if res.ok:
-                db.update_session(sid, model_id=res.model_id)
-                await s.emit("model_selected", {"model": res.model, "model_id": res.model_id,
-                                                "provider": res.provider})
+                await _announce_key(s, sid, res, last4=False)
         text = "\n".join(r.message for r in results)
         if text:
             await s.emit("message", {"role": "assistant", "content": text})
@@ -426,9 +477,7 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
     results = await keychat.maybe_register(raw) or []
     for res in results:
         if res.ok:
-            db.update_session(sid, model_id=res.model_id)
-            await s.emit("model_selected", {"model": res.model, "model_id": res.model_id,
-                                            "provider": res.provider, "key_last4": res.masked[-4:]})
+            await _announce_key(s, sid, res)
     await s.emit("message", {"role": "assistant", "content": "\n".join(r.message for r in results)})
     saved = next((r for r in results if r.ok), None)
     ask = keychat.residual(raw)

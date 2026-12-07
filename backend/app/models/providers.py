@@ -28,6 +28,8 @@ VERIFY = {  # provider -> (url, header builder)
     "together_ai": ("https://api.together.xyz/v1/models", None), "cohere": ("https://api.cohere.com/v1/models", None),
 }
 
+OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
+
 
 class BadKey(ValueError):
     """A key we will not store. `reason` lets the chat reporter say *why* without echoing the key.
@@ -83,6 +85,21 @@ async def verify(key: str, cands, base_url: str | None = None):
                     models = [m.get("id") for m in r.json().get("data", []) if isinstance(m, dict)]
                 except Exception:
                     models = []
+                if prov == "openrouter":  # /key only says the key is live. /models/user is the list this
+                    models = []            # account may use (its privacy/provider limits); else the public one
+                    for cat_url, cat_h in ((OPENROUTER_MODELS + "/user", {"Authorization": f"Bearer {key}"}),
+                                           (OPENROUTER_MODELS, None)):
+                        try:
+                            cat = await c.get(cat_url, headers=cat_h)
+                            if cat.status_code == 200:
+                                models = [m.get("id") for m in cat.json().get("data", []) if isinstance(m, dict)]
+                        except Exception:
+                            models = []
+                        if models:
+                            break
+                # Gemini's OpenAI-compatible list answers "models/gemini-…"; the id a chat call takes has no prefix
+                models = [m[7:] if prov == "gemini" and m.startswith("models/") else m
+                          for m in models if isinstance(m, str) and m]
                 return prov, models
             if r.status_code in (401, 403):
                 rejected.append(prov)

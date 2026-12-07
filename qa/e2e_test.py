@@ -580,6 +580,124 @@ def live_view_take_control_drives_the_page(c):
     assert p.locator('[data-test=live-control]').count() == 0
     expect(p.locator('[data-test=take-control]')).to_be_visible()
 
+# 39 chars, Gemini shape; accepted only by the stub verifier. Unique per run: a key whose placement is
+# already saved does not re-open the picker.
+GEMINI_FAKE = 'AIzaSy' + 'E2ETEST' + ('%022d' % time.time_ns())[-22:] + 'k9Qz'
+REC = {'fast': 'gemini-2.5-flash-lite', 'balanced': 'gemini-2.5-flash', 'deep': 'gemini-2.5-pro'}
+
+@test
+def model_picker_opens_saves_and_survives_reload(c):
+    """Pasting a (fake) key registers it and `model_choices` opens the model picker by itself: provider, masked
+    key, searchable chat models, one recommended model per thinking depth. "Use these" stores the placement
+    (PUT /api/models/{id}/tiers) and the header chip, the thinking picker, Settings and a reload all show it."""
+    p = c.page; key = GEMINI_FAKE
+    start_task(p, 'register this api key ' + key)
+    dlg = p.locator('[data-test=model-picker]')
+    expect(dlg).to_be_visible(timeout=30000)                       # opened without a click
+    ch = [f['data'] for f in c.recv if f.get('event') == 'model_choices']
+    assert len(ch) == 1 and ch[0]['provider'] == 'gemini' and ch[0]['key_last4'] == 'k9Qz', ch
+    assert ch[0]['recommended'] == REC and len(ch[0]['models']) == 6, ch[0]   # 10 listed, 4 cannot chat
+    expect(p.locator('[data-test=mp-key]')).to_contain_text('Google Gemini')
+    expect(p.locator('[data-test=mp-key]')).to_contain_text('····k9Qz')
+    expect(p.locator('#mp-title')).to_have_text('Choose models')
+    expect(p.locator('.mp__opt')).to_have_count(6)
+    for tier, m in REC.items():
+        expect(p.locator(f'.mp__tier[data-tier={tier}] [data-test=mp-tier-model]')).to_have_text(m)
+    # motion: backdrop 200ms, body 240ms cubic-bezier(0.23,1,0.32,1)
+    css = p.evaluate("""() => { const v = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+        return [v('--dur-mask'), v('--dur-dialog')] }""")
+    assert css == ['200ms', '240ms'], css
+    # keyboard: focus starts on the default button, Tab never leaves the dialog
+    assert p.evaluate("document.activeElement.dataset.test") == 'mp-save'
+    for _ in range(14):
+        p.keyboard.press('Tab')
+        assert p.evaluate("!!document.activeElement.closest('.mp__body')"), 'focus left the dialog'
+    p.keyboard.press('Shift+Tab')
+    assert p.evaluate("!!document.activeElement.closest('.mp__body')")
+    # Esc closes; the chat card re-opens it
+    p.keyboard.press('Escape'); expect(dlg).to_have_count(0)
+    card = p.locator('[data-test=model-card]')
+    expect(card).to_have_attribute('data-saved', '0')
+    p.click('[data-test=model-card-open]'); expect(dlg).to_be_visible()
+    # search + change the deep model; Enter in the search box takes the first match
+    p.click('.mp__tier[data-tier=deep]')
+    p.fill('[data-test=mp-search]', 'zzz'); expect(p.locator('[data-test=mp-empty]')).to_be_visible()
+    p.fill('[data-test=mp-search]', '3 pro'); expect(p.locator('.mp__opt')).to_have_count(1)
+    p.keyboard.press('Enter')
+    expect(p.locator('.mp__tier[data-tier=deep] [data-test=mp-tier-model]')).to_have_text('gemini-3-pro-preview')
+    p.screenshot(path=f'{A.shots}/e2e-model-picker-1440.png')
+    # Enter on the default button saves
+    p.locator('[data-test=mp-save]').focus(); p.keyboard.press('Enter')
+    expect(dlg).to_have_count(0)
+    want = {**REC, 'deep': 'gemini-3-pro-preview'}
+    expect(card).to_have_attribute('data-saved', '1')
+    mid = ch[0]['model_id']
+    assert p.evaluate("localStorage.getItem('model_id')") == mid
+    got = p.evaluate("id => fetch('/api/models/' + id + '/tiers').then(r => r.json())", mid)
+    assert got['tiers'] == want, got
+    p.wait_for_timeout(300)
+    assert [f['data']['tiers'] for f in c.recv if f.get('event') == 'model_tiers'] == [want]
+    pill = p.locator('[data-test=model-pill]')
+    expect(pill).to_contain_text('gemini-2.5-flash')               # balanced is the default depth
+    p.click('[data-test=thinking] button'); pop = p.locator('[data-test=thinking-pop]')
+    expect(pop.locator('[data-test=thinking-model]')).to_have_text(['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3-pro-preview'])
+    pop.locator('[data-thinking=deep]').click(); expect(pop).to_have_count(0)
+    expect(pill).to_contain_text('gemini-3-pro-preview')           # deep selected -> the chip follows
+    p.screenshot(path=f'{A.shots}/e2e-model-picker-saved-1440.png')
+    # the next message runs on the deep model's frame
+    p.fill('.inp input', 'MOCK_SCRIPT: []'); p.keyboard.press('Enter'); p.wait_for_timeout(800)
+    chat = [f for f in c.sent if f.get('type') == 'chat'][-1]
+    assert chat.get('model_id') == mid and chat.get('thinking_mode') == 'deep', chat
+    # reload: the picker does not come back, the saved placement does
+    p.reload()
+    expect(card).to_have_attribute('data-saved', '1', timeout=15000)
+    expect(card).to_contain_text('gemini-3-pro-preview')
+    p.wait_for_timeout(600); expect(dlg).to_have_count(0)
+    expect(pill).to_contain_text('gemini-3-pro-preview')
+    # Settings shows and edits the same placement
+    p.goto(BASE + '/#/settings/models')
+    row = p.locator('[data-test=model-tiers]').last
+    expect(row.locator('[data-tier=deep]')).to_contain_text('gemini-3-pro-preview')
+    row.locator('[data-test=edit-tiers]').click(); expect(dlg).to_be_visible()
+    p.click('[data-test=mp-reset]'); p.click('[data-test=mp-save]'); expect(dlg).to_have_count(0)
+    expect(row.locator('[data-tier=deep]')).to_contain_text('gemini-2.5-pro')
+    # the key itself is nowhere in the page, storage or frames
+    assert key not in p.content() and key not in p.evaluate("JSON.stringify(localStorage)")
+    assert key not in json.dumps(c.recv), 'plaintext key in a received frame'
+    p.evaluate("localStorage.removeItem('model_id'); localStorage.removeItem('model_tiers')")
+
+
+@test
+def model_picker_on_a_phone(c):
+    """393 CSS px, DPR 3: the picker is a bottom sheet inside the screen, saves by touch, and the mobile home
+    model menu then names the model of each depth."""
+    ctx = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, device_scale_factor=3, is_mobile=True,
+                                    has_touch=True, locale='ko-KR', color_scheme='dark')
+    try:
+        p = ctx.new_page(); errs = []
+        p.on('pageerror', lambda e: errs.append(str(e)))
+        p.goto(BASE + '/#/'); p.fill('textarea', 'register this api key ' + GEMINI_FAKE[:-4] + 'p3Wd'); p.locator('button.send').tap()
+        dlg = p.locator('[data-test=model-picker]'); expect(dlg).to_be_visible(timeout=30000)
+        expect(p.locator('#mp-title')).to_have_text('모델 선택'); expect(p.locator('[data-test=mp-save]')).to_have_text('이대로 사용')
+        p.wait_for_timeout(400)
+        d = p.evaluate("""() => { const de = document.documentElement, b = document.querySelector('.mp__body').getBoundingClientRect();
+            const out = [...document.querySelectorAll('.mp__body *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > de.clientWidth + 1 || r.left < -1) }).length;
+            const small = [...document.querySelectorAll('.mp__tier,.mp__opt,.mp__btn')].filter(e => e.getBoundingClientRect().height < 44).length;
+            return {sw: de.scrollWidth, cw: de.clientWidth, x: b.x, right: b.right, bottom: b.bottom, vh: innerHeight, out, small} }""")
+        assert d['sw'] == d['cw'] == 393 and d['x'] == 0 and d['right'] == 393 and d['out'] == 0, d
+        assert abs(d['bottom'] - d['vh']) <= 1 and d['small'] == 0, d
+        p.screenshot(path=f'{A.shots}/e2e-model-picker-393.png')
+        p.locator('[data-test=mp-save]').tap(); expect(dlg).to_have_count(0)
+        expect(p.locator('[data-test=model-card]')).to_have_attribute('data-saved', '1')
+        p.goto(BASE + '/#/'); p.locator('[data-test=model-pill]').tap()
+        expect(p.locator('[data-test=model-menu] [data-test=tier-model]')).to_have_count(3)
+        txt = p.locator('[data-test=model-menu]').inner_text()
+        assert all(m in txt for m in REC.values()), txt
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
 @test
 def mobile_task_layout(c):
     """A real (mock-model) task on a phone: nothing wider than the screen at 390 and 393 CSS px, DPR 3."""

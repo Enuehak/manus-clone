@@ -5,7 +5,8 @@
 //   content column 752px centred (672px with the panel open) with the 190px tail above the bottom stack,
 //   bottom stack = planner card 776x62 (radius 22 22 0 0, tucked 20px under the bar) + 56px bar.
 import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue'
-import { store, sendMessage, stopTask } from '../stores/session.js'
+import { store, sendMessage, stopTask, apply } from '../stores/session.js'
+import { tierState, shortModel, offerPicker, openPickerFor } from '../stores/tiers.js'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { prefs, thinkingLabel } from '../stores/prefs.js'
 import ChatColumn from '../components/task/ChatColumn.vue'
@@ -26,7 +27,27 @@ const s = computed(() => store.current)
 const running = computed(() => s.value?.status === 'running')
 // `model_selected` (run start, or right after a pasted key is registered) drives both the header pill
 // and the agent badge; without one the header keeps its neutral "Local model" copy.
-const modelText = computed(() => modelLabel(s.value?.model))
+// Models placed on the thinking depths for this chat's key (`model_tiers`), else those of the key new tasks use.
+const tiers = computed(() => s.value?.tiers?.tiers
+  || ((!s.value?.modelId || s.value.modelId === tierState.modelId) && tierState.modelId ? tierState.tiers : null))
+const tierProvider = computed(() => s.value?.tiers?.provider || s.value?.model?.provider || tierState.provider || '')
+const modelText = computed(() => {
+  const m = tiers.value?.[prefs.thinking]
+  return m ? `${tierProvider.value} · ${shortModel(m)}` : modelLabel(s.value?.model)
+})
+// A registered key (`model_choices`) opens the picker once; a card that was already answered (asked of
+// the server, so a reload or another browser agrees) is folded in as saved instead.
+const lastChoice = computed(() => [...(s.value?.events || [])].reverse().find(e => e.event === 'model_choices')?.data)
+watch(lastChoice, async c => {
+  const cur = s.value
+  if (!c || !cur || cur.demo) return
+  if (cur.tiers?.model_id === c.model_id) return
+  const saved = await offerPicker(c, cur.id)
+  if (saved && store.current === cur && cur.tiers?.model_id !== c.model_id) apply(cur, 'model_tiers', saved)
+}, { immediate: true })
+// the card re-reads the server's placement: one edited in Settings since must not be overwritten by this chat's copy
+const pickModels = c => openPickerFor(c.model_id, s.value?.id)
+const pickFromHeader = () => { const id = s.value?.modelId || tierState.modelId; if (id) openPickerFor(id, s.value?.id) }
 const modelShort = computed(() => modelBadge(s.value?.model))
 
 const MAP = { pending: 'todo', running: 'doing', completed: 'done', failed: 'failed' }
@@ -89,7 +110,7 @@ const filesList = computed(() => {
         <a class="mark" href="#/" aria-label="Home" title="Home">
           <svg width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
         </a>
-        <button class="model" data-test="model-pill"><span>{{ modelText }}</span>
+        <button class="model" data-test="model-pill" @click="pickFromHeader"><span>{{ modelText }}</span>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
         </button>
         <p class="ttl" :title="s.title" data-test="task-title">{{ s.title }}</p>
@@ -108,7 +129,7 @@ const filesList = computed(() => {
           :subagents="s.subagents" :model-short="modelShort"
           :tail="showComputer ? 144 : 190" :split="showComputer"
           :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
-          @share="share" />
+          @share="share" @pick-models="pickModels" />
         <div class="bottom">
           <div class="bbar">
             <ThinkingLine v-if="running" class="thinking" :text="s.thinking || 'Thinking'" />
@@ -116,7 +137,7 @@ const filesList = computed(() => {
               title="Task progress" :current="currentStep?.description || ''"
               :elapsed="elapsed" :running="running" />
             <form class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
-              <ThinkingPicker />
+              <ThinkingPicker :tiers="tiers" />
               <input v-model="draft" :placeholder="running ? 'Send a message to steer the task' : 'Send message'" aria-label="Message" />
               <button v-if="running" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
                 <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>

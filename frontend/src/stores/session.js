@@ -7,13 +7,14 @@
 //   subagent.{subagent_id,parent_tool_call_id,step_id,task,status:running|completed|failed,result?},
 //   browser_frame.{tool_call_id,step_id,subagent_id,url,title,image} (ephemeral),
 //   preview.{tool_call_id,step_id,port,mode,url,proxy_url?,route_error?},
+//   model_choices.{model_id,provider,key_last4,models,recommended,tiers?,default_model}, model_tiers.{model_id,provider,key_last4,tiers},
 //   wait {}, done {}, error.error, every persisted data has event_id "<ms>-<seq>", ts_ms.
 import { reactive } from 'vue'
 import { connect, demo } from './ws.js'
 import { prefs } from './prefs.js'
 import { maskSecrets } from '../lib/secretMask.js'
 const newState=(id,title='New task')=>({id,title,status:'pending',events:[],plan:[],tools:{},stepItems:{},thinking:'',
-  subagents:{},model:null,modelId:null,
+  subagents:{},model:null,modelId:null,tiers:null,
   startedAt:null,endedAt:null,conn:'idle',seen:new Set(),addressed:new Set(),demo:false})
 // The reducer is exported so a read-only share view can rebuild a task's state locally from the
 // persisted event log (same field names, same folding) without a websocket or the task list.
@@ -42,6 +43,9 @@ export function apply(s,ev,d){
                provider:d.provider||(d.model_id?s.model?.provider:null)||null,key_last4:d.key_last4||null}
       if(d.model_id)s.modelId=d.model_id
       break}
+    // model picker (API_CONTRACT "model picker"): model_choices follows a registered key; model_tiers is the
+    // placement stored for that key ({fast,balanced,deep} -> model id), also replayed after a reload.
+    case 'model_tiers':s.tiers={model_id:d.model_id,provider:d.provider||null,key_last4:d.key_last4||null,tiers:{...(d.tiers||{})}};break
     case 'subagent':{const w=worker(s,d.subagent_id,{parent_tool_call_id:d.parent_tool_call_id,step_id:d.step_id,task:d.task})
       Object.assign(w,{step_id:d.step_id??w.step_id,task:d.task||w.task,status:d.status||w.status})
       if(d.result!=null)w.result=d.result
