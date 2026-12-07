@@ -262,6 +262,17 @@ def test_context_compaction_retains_anchors_and_latest_user_instruction():
     assert sum(len(m["content"]) for m in bounded) <= 12000
 
 
+def test_context_compaction_keeps_action_at_end_of_correction_after_later_tool_results():
+    correction = {"role": "user", "content": "New instruction from user: " + "background " * 400
+                  + "DO NOT SEND. Save only to revised.txt."}
+    msgs = [{"role": "system", "content": "contract"}, {"role": "user", "content": "task"}, correction]
+    msgs.extend({"role": "user", "content": "Tool result: " + "noise " * 950} for _ in range(3))
+    bounded = loop._bounded_messages(msgs)
+    assert correction in bounded
+    assert bounded.index(correction) < len(bounded) - 1
+    assert sum(len(m["content"]) for m in bounded) <= 12000
+
+
 def test_clarification_and_reasonable_default(monkeypatch, tmp_path):
     ask = runner(monkeypatch, call("message_ask_user", text="Which record: Alpha or Beta?"))
     monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(update_session=lambda *a, **kw: None))

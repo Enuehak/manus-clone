@@ -216,16 +216,23 @@ def _bounded_messages(messages: list[dict], budget: int = 12000) -> list[dict]:
     if sum(len(m["content"]) for m in messages) <= budget or len(messages) < 4:
         return messages
     head = messages[:2]
-    tail = []
-    left = max(2000, budget - sum(len(m["content"]) for m in head) - 1600)
-    for m in reversed(messages[2:]):
-        if len(m["content"]) > left and tail:
+    correction = next((i for i in range(len(messages) - 1, 1, -1)
+                       if messages[i]["role"] == "user" and messages[i]["content"].startswith("New instruction from user")),
+                      None)
+    retained = {correction: messages[correction]} if correction is not None else {}
+    pinned_size = sum(len(m["content"]) for m in retained.values())
+    left = max(0, budget - sum(len(m["content"]) for m in head) - pinned_size - 1600)
+    tail_count = 0
+    for i in range(len(messages) - 1, 1, -1):
+        if i == correction:
+            continue
+        m = messages[i]
+        if left <= 0 or (len(m["content"]) > left and tail_count):
             break
-        tail.append({**m, "content": m["content"][:left]})
-        left -= len(tail[-1]["content"])
-        if left <= 0:
-            break
-    old = messages[2:len(messages) - len(tail)]
+        retained[i] = {**m, "content": m["content"][:left]}
+        left -= len(retained[i]["content"])
+        tail_count += 1
+    old = [m for i, m in enumerate(messages[2:], 2) if i not in retained]
     notes = []
     for m in old:
         text = m["content"]
@@ -233,7 +240,7 @@ def _bounded_messages(messages: list[dict], budget: int = 12000) -> list[dict]:
             notes.append(text[:260])
     summary = {"role": "user", "content": "Earlier observations were compacted; workspace state is retained.\n"
                + "\n".join(notes)[-1400:]}
-    return [*head, summary, *reversed(tail)]
+    return [*head, summary, *(retained[i] for i in sorted(retained))]
 
 
 class ToolCtx:
