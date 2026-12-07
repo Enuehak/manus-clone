@@ -72,9 +72,10 @@ def scripts(text: str) -> set[str]:
 
 
 def keep_user_script(query: str, message: str) -> str:
-    """A search query must not drift into a writing system the user never used (a small model
-    transliterating a Korean name into Cyrillic); fall back to the user's own words."""
-    if scripts(query) - scripts(message):
+    """A search query must stay in the user's writing system: a small model transliterates a Korean name
+    into Cyrillic or a made-up romanisation and then searches for nobody. Fall back to the user's own words."""
+    asked, used = scripts(message), scripts(query)
+    if used - asked or (asked and not used & asked):
         return " ".join(str(message).split())[:120]
     return query
 
