@@ -192,6 +192,26 @@ def _descriptions(plan: object, cap: int) -> list[str]:
                               and plan_text(x["description"])))[:cap]
 
 
+def _observed_command_failure(request: str, tool: str, args: dict, content: dict) -> str:
+    if tool != "shell_exec" or not re.search(r"\b(?:report|show|tell me|capture)\b", request, re.I):
+        return ""
+    if not re.search(r"\b(?:output|stdout|stderr|exit code|result)\b", request, re.I):
+        return ""
+    if re.search(r"\b(?:fix|repair|resolve|correct|pass|until)\b", request, re.I):
+        return ""
+    command = args.get("command")
+    if not command or not re.search(r"\b(?:run|execute)\s+`?" + re.escape(command) + r"`?(?=\s|[.,;]|$)", request, re.I):
+        return ""
+    console = content.get("console") or []
+    if len(console) != 1:
+        return ""
+    code = console[0].get("exit_code")
+    if not isinstance(code, int) or not 0 < code < 124:
+        return ""
+    output = str(console[0].get("output", "")).strip()
+    return f"{command} exited with code {code}. Output:\n{output[-900:] or '(none)'}"
+
+
 def _bounded_messages(messages: list[dict], budget: int = 12000) -> list[dict]:
     if sum(len(m["content"]) for m in messages) <= budget or len(messages) < 4:
         return messages
@@ -442,6 +462,7 @@ class Runner:
         succeeded: dict[tuple[str, str], str] = {}
         failures: dict[tuple[str, str], tuple[str, int]] = {}
         last_error = ""
+        observed_failure = ""
         for turn in range(settings.max_turns_per_step):
             for m in ([] if sub else self._drain()):  # mid-task steering
                 self.steering.append(m)
@@ -510,7 +531,9 @@ class Runner:
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
             if tool == "step_complete":
                 ok, result = args.get("success", True) not in (False, "false", "False"), str(args.get("result", ""))
-                if ok and last_error:
+                if observed_failure:
+                    ok, result = True, observed_failure
+                if ok and last_error and not observed_failure:
                     msgs.append({"role": "user", "content": "The last tool failed. Demonstrate recovery from "
                                  + last_error + " or report the step as unsuccessful."})
                     continue
@@ -589,15 +612,19 @@ class Runner:
             if failed:
                 last_error = obs[:500]
                 failures[call_key] = last_error, attempts + 1
+                observed_failure = _observed_command_failure(ctx, tool, args, content)
             else:
                 succeeded[call_key] = obs
                 if schedule_key is not None and content.get("schedule_id"):
                     self._scheduled.add(schedule_key)
                 last_error = ""
+                observed_failure = ""
                 failures.clear()  # a changed browser or workspace may make the earlier call valid
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
                 "\nThis call failed. Correct the argument or use an alternate method; do not claim success yet."
-                if failed else "\nCheck any remaining requirements, then call step_complete or the next tool.")})
+                if failed and not observed_failure else
+                "\nReport the actual exit code and output; a nonzero exit is not a passing test." if observed_failure else
+                "\nCheck any remaining requirements, then call step_complete or the next tool.")})
             if tool not in TOOLS and bad >= 3:
                 return False, f"model kept choosing unknown tools (last: {tool!r})"
         if last_error:

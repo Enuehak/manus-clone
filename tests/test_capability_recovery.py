@@ -46,6 +46,25 @@ def test_schedule_replay_does_not_create_a_second_schedule(monkeypatch):
     assert scheduled == ["schedule_task"]
 
 
+@pytest.mark.parametrize("instruction,ok", [
+    ("Run `pytest -q` and report the output.", True),
+    ("Run pytest -q and report the output.", True),
+    ("Fix the failing test, then run `pytest -q` and report the output.", False),
+])
+def test_reporting_requested_command_output_is_not_claiming_it_passed(monkeypatch, instruction, ok):
+    r = runner(monkeypatch, call("shell_exec", command="pytest -q"),
+               finish("It passed"), call("step_complete", success=False, result="test failed"))
+
+    async def tool(_, name, args, ctx):
+        return {"console": [{"command": "pytest -q", "exit_code": 1, "output": "AssertionError: 2 != 3"}]}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    result = asyncio.run(r._act(None, {"id": "1"}, "Run tests", instruction, []))
+    assert result[0] is ok
+    if ok:
+        assert result[1] == "pytest -q exited with code 1. Output:\nAssertionError: 2 != 3"
+
+
 class Script:
     model = "script"
 
