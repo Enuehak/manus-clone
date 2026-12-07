@@ -22,7 +22,7 @@ _HANGUL = re.compile(r"[\uac00-\ud7a3]")
 _ASK_KO = re.compile(r"(?<![\uac00-\ud7a3])(나이|몇\s*살|몇\s*년생|생일|생년월일|언제|누구|어디|얼마|몇|무엇|뭐|본명|국적|수도|인구|높이|길이|키)(?![\uac00-\ud7a3]{2})|\?|(인가요|일까요?|나요|인가)$")
 _ASK_EN = re.compile(r"(\?|^\s*(who|what|when|where|which|how (old|many|much|tall|long|far)|is|are|was|were|did|does)\b|\b(age|born|birthday|height|capital|population)\b)", re.I)
 _TASK = re.compile(r"(만들|작성|생성|코드|구현|설계|번역|요약해|정리해|분석해|비교해|웹사이트|사이트를|슬라이드|발표|보고서|이미지|그려|파일|예약|주문|보내|등록|설치|삭제|실행|변경|설정|저장|업로드|다운로드|검증|테스트|연결|"
-                   r"\b(build|create|write|make|generate|code|implement|design|translate|summari[sz]e|analy[sz]e|compare|draw|book|order|send|deploy|install)\b)", re.I)
+                   r"\b(build|create|write|make|generate|code|implement|design|translate|summari[sz]e|analy[sz]e|compare|draw|book|order|send|deploy|install|run|execute)\b)", re.I)
 _AGE_KO = re.compile(r"(?<![\uac00-\ud7a3])(나이|몇\s*살|몇\s*년생|연세)")
 _AGE_EN = re.compile(r"\b(how old|age)\b", re.I)
 
