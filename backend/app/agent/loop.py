@@ -16,7 +16,7 @@ from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from ..workers.security import redact_text
 from . import thinking
-from .reply import ACK_KO, ack_for, final_report, sanitize
+from .reply import ack_for, final_report, is_korean, keep_user_script, sanitize
 from .recovery import Budget, BudgetExceeded
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, browser, tools_for_task, run_tool, observation
 from .web import SearchBlocked
@@ -174,7 +174,7 @@ def normalize_call(d: dict) -> tuple[str, dict]:
     tool = TOOL_ALIASES.get(tool, tool)
     raw = d.get("args", d.get("arguments"))
     args = dict(raw) if isinstance(raw, dict) else (repair_json(raw) or {}) if isinstance(raw, str) else {}
-    if tool == "browser_inspect":
+    if tool == "browser_inspect" and args.get("selector"):
         tool = "browser_control"
         args["action"] = "inspect"
     slots = {"shell_exec": {"command": ("cmd",)}, "file_read": {"path": ("filename", "file_path")},
@@ -260,6 +260,7 @@ class Runner:
         self.distinct_request_timeouts = False
         self.preview_urls: dict[int, str] = {}
         self.interactive = True
+        self.request_text = ""
         self.budget = Budget(settings.agent_time_budget, settings.agent_token_budget)
         self.calls: dict[tuple[str, str], tuple[bool, str]] = {}
         self.takeover: asyncio.Event | None = None
@@ -351,6 +352,7 @@ class Runner:
         self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
         self.distinct_request_timeouts = len(limits) > 1
         self.interactive = interactive
+        self.request_text = message
         await s.emit("status_update", {"agent_status": "running"})
         user_event = {"role": "user", "content": message}
         if attachments:
@@ -369,6 +371,10 @@ class Runner:
             if rows:
                 await s.emit("agent_activity", {"kind": "memory", "count": len(rows)})
             ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
+            if is_korean(message):
+                ctx += ("\n\nLanguage: the user writes Korean. Write every message, step description, thought and "
+                        "answer in Korean. Keep names and search queries in the user's own spelling; never translate "
+                        "or transliterate them into another language.")
             if context:
                 ctx += "\n\n" + context
             preferences = agent_preferences()
@@ -444,7 +450,7 @@ class Runner:
                 idx += 1
             summary = _without_preview_links(final_report(steps, message)).rstrip()
             if self.preview_urls:
-                korean = ack_for(message) == ACK_KO
+                korean = is_korean(message)
                 label = "미리보기" if korean else "Preview"
                 lifetime = ("미리보기 주소는 샌드박스가 실행 중일 때만 열려요. 작업이 끝나면 닫혀요."
                             if korean else "Preview links work only while the sandbox is running and close when the task ends.")
@@ -652,6 +658,8 @@ class Runner:
                     return incomplete(f"model could not produce a valid tool call ({type(e).__name__})")
                 continue
             tool, args = normalize_call(d)
+            if tool == "web_search" and isinstance(args.get("query"), str):
+                args = {**args, "query": keep_user_script(args["query"], " ".join([self.request_text, *self.steering]))}
             if self.request_timeout is not None and tool in ("code_exec", "shell_exec"):
                 args = {**args, "timeout": self.request_timeout}
             if not tool:  # valid JSON but no tool chosen: a format retry, not a tool call

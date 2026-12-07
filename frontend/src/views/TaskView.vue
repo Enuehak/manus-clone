@@ -155,14 +155,14 @@ const filesList = computed(() => {
           :takeover="s.takeover" @take-control="openTakeover" @share="share" @pick-models="pickModels" />
         <div class="bottom">
           <div class="bbar">
-            <ThinkingLine v-if="running" class="thinking" :text="s.thinking || 'Thinking'" />
+            <ThinkingLine v-if="running" class="thinking" :text="t(s.thinking || 'Thinking')" />
             <PlanSteps v-if="planSteps.length" class="planner" :steps="planSteps" :default-open="false"
               title="Task progress" :current="currentStep?.description || ''"
               :elapsed="elapsed" :running="running" />
             <p v-if="s.conn === 'missing'" class="inp" role="alert">{{ t('This task has been deleted.') }}</p>
             <form v-else class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
               <ThinkingPicker :tiers="tiers" />
-              <input v-model="draft" :placeholder="running ? 'Send a message to steer the task' : 'Send message'" aria-label="Message" />
+              <input v-model="draft" :placeholder="t(running ? 'Send a message to steer the task' : 'Send message')" aria-label="Message" />
               <button v-if="running || s.takeover" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
                 <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>
               <button v-else type="submit" class="send" :class="{ on: draft.trim() }" :disabled="!draft.trim()" aria-label="Send">

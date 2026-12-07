@@ -38,9 +38,45 @@ _BLANK = re.compile(r"\n{3,}")
 _TOOL_KEYS = ("tool", "args", "arguments", "thought", "function", "tool_call", "tool_name")
 
 
+_ACKS_KO = ("네, '{q}' 바로 알아볼게요.", "'{q}' 요청 받았어요. 지금 시작할게요!", "알겠어요. '{q}'부터 확인해 볼게요.",
+            "좋아요, '{q}' 작업을 바로 진행할게요.")
+_ACKS_EN = ("Got it. Starting on '{q}' now.", "On it: '{q}'.", "Sure, working on '{q}' right away.")
+
+
+def is_korean(message: str) -> bool:
+    return bool(_HANGUL.search(str(message or "")))
+
+
 def ack_for(message: str) -> str:
-    """The instant, LLM-free acknowledgement, in the language the user just wrote in."""
-    return ACK_KO if _HANGUL.search(str(message or "")) else ACK_EN
+    """The instant, LLM-free acknowledgement: names the request, in the language the user just wrote in."""
+    ko = is_korean(message)
+    q = " ".join(_SPECIAL.sub("", str(message or "")).replace("'", "").split())
+    if not q or "`" in q or "://" in q:
+        return ACK_KO if ko else ACK_EN
+    q = q if len(q) <= 28 else q[:27].rstrip() + "…"
+    options = _ACKS_KO if ko else _ACKS_EN
+    return options[sum(map(ord, q)) % len(options)].format(q=q)
+
+
+_SCRIPTS = (("cyrillic", 0x0400, 0x052F), ("arabic", 0x0600, 0x06FF), ("hebrew", 0x0590, 0x05FF),
+            ("thai", 0x0E00, 0x0E7F), ("devanagari", 0x0900, 0x097F), ("greek", 0x0370, 0x03FF),
+            ("kana", 0x3040, 0x30FF), ("han", 0x4E00, 0x9FFF), ("hangul", 0xAC00, 0xD7A3))
+
+
+def scripts(text: str) -> set[str]:
+    found = set()
+    for ch in str(text or ""):
+        code = ord(ch)
+        found.update(name for name, lo, hi in _SCRIPTS if lo <= code <= hi)
+    return found
+
+
+def keep_user_script(query: str, message: str) -> str:
+    """A search query must not drift into a writing system the user never used (a small model
+    transliterating a Korean name into Cyrillic); fall back to the user's own words."""
+    if scripts(query) - scripts(message):
+        return " ".join(str(message).split())[:120]
+    return query
 
 
 def _balanced_object(text: str, start: int) -> tuple[str | None, int]:
