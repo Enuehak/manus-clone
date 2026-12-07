@@ -419,6 +419,17 @@ def test_preview_targets_the_port_named_in_the_preview_instruction(monkeypatch):
         assert [e["data"]["port"] for e in events(frames, "preview")] == [8789]
 
 
+def test_korean_preview_request_allows_the_port_before_the_verb(monkeypatch):
+    async def ready(self, port):
+        return port == 8789
+
+    monkeypatch.setattr(sandbox_base.LocalSandbox, "preview_ready", ready)
+    with TestClient(app) as client:
+        sid, frames, _ = run_ws(monkeypatch, message="미리보기를 8789 포트로 열어줘", thinking_mode="fast", client=client)
+        assert [e["data"]["port"] for e in events(frames, "preview")] == [8789]
+        assert sid in sandbox_base.PREVIEWS
+
+
 def test_new_preview_can_reuse_a_retained_local_port(monkeypatch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
