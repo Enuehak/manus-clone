@@ -17,12 +17,13 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from fastapi.testclient import TestClient
 
+from app.agent.loop import runners
 from app.config import settings
 from app.db import DB, get_db, set_db
+from app.llm import MockLLM
 from app.main import app
-from app.agent.loop import runners
 from app.manus_v2 import common, files, messages, outbound, pending, tasks, webhooks
-from app.sandbox.base import K8sSandbox
+from app.sandbox.base import K8sSandbox, LocalSandbox
 
 ADMIN = {"authorization": "Bearer fixture-app-token"}
 
@@ -362,6 +363,41 @@ def package(entry="hello/SKILL.md"):
     with zipfile.ZipFile(stream, "w") as archive:
         archive.writestr(entry, "---\nname: Hello\ndescription: A fixture skill\n---\nGreetings.")
     return stream.getvalue()
+
+
+def test_enabled_skill_stages_bundle_and_mentions_its_directory(local, monkeypatch):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("hello/SKILL.md", "---\nname: Hello\n---\nRead refs/data.txt.")
+        archive.writestr("hello/refs/data.txt", "bundle reference")
+    fid = upload(local, "skill.zip", stream.getvalue())
+    skill = success(post(local, "skill.upload", file_id=fid))["skill"]
+    path = f"skills/{skill['id']}/hello"
+    staged = {}
+    prompts = []
+    complete = MockLLM.complete
+
+    async def inspect(llm, dialogue):
+        prompts.append(dialogue[1]["content"])
+        return await complete(llm, dialogue)
+
+    read = LocalSandbox.read
+
+    async def record(sandbox, relative):
+        result = await read(sandbox, relative)
+        staged[relative] = result["content"]
+        return result
+
+    monkeypatch.setattr(MockLLM, "complete", inspect)
+    monkeypatch.setattr(LocalSandbox, "read", record)
+    script = json.dumps([["file_read", {"path": f"{path}/refs/data.txt"}]])
+    sid = success(post(local, "task.create", agent_profile="lite", message={
+        "content": f"MOCK_SCRIPT: {script}", "enable_skills": [skill["id"]],
+    }))["task_id"]
+    settled(local, sid)
+    assert staged.get(f"{path}/refs/data.txt") == "bundle reference"
+    assert any(f"Skill Hello (files: {path}/):" in prompt and "Read refs/data.txt." in prompt
+               for prompt in prompts)
 
 
 def test_skill_list_detail_upload(local):

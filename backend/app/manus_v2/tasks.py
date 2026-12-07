@@ -155,12 +155,13 @@ def clear_inputs(sid):
 async def prepared_turn(request, sid, data, meta):
     text, attachments, temporary, skill_ids, references = await messages.parse(data)
     try:
-        context = await asyncio.to_thread(messages.context, sid, meta, skill_ids, references, get)
+        context, bundles = await asyncio.to_thread(messages.context, sid, meta, skill_ids, references, get)
         pid = meta.get("project_id")
         project_attachments = [(f["filename"], files.filepath(f["id"]), None)
                                for f in projects.resources(pid)] if pid else []
         return {"request": request, "text": text, "context": context, "attachments": attachments,
-                "project_attachments": project_attachments, "temporary": temporary, "meta": meta}
+                "project_attachments": project_attachments, "bundles": bundles,
+                "temporary": temporary, "meta": meta}
     except BaseException:
         for path in temporary:
             path.unlink(missing_ok=True)
@@ -184,6 +185,7 @@ def launch(sid, turn):
 
     async def prepare(sandbox):
         await messages.stage(sandbox, staged)
+        await messages.stage_skills(sandbox, turn["bundles"])
 
     async def extract(llm, summary):
         return await structured.extract(llm, summary, shape)

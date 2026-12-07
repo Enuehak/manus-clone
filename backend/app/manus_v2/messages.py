@@ -5,7 +5,8 @@ import mimetypes
 import re
 import shlex
 import shutil
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 import httpx
@@ -128,6 +129,7 @@ def transcript(sid):
 
 def context(sid, meta, skill_ids, references, get_task):
     items = []
+    bundles = []
     if previous := transcript(sid):
         items.append(f"Previous task conversation:\n{previous}")
     pid = meta.get("project_id")
@@ -140,8 +142,11 @@ def context(sid, meta, skill_ids, references, get_task):
         skill = required(store.get("skill", identifier), "Skill")
         if skill["project_id"] not in (None, pid):
             raise Error("not_found", "Skill not found")
-        name, _, body = skills.metadata(files.filepath(identifier))
-        items.append(f"Skill {name}:\n{clean_text(body[:12000])}")
+        source = files.filepath(identifier)
+        name, _, body, manifest_dir = skills.metadata(source)
+        destination = PurePosixPath("skills", identifier)
+        bundles.append((source, destination))
+        items.append(f"Skill {name} (files: {destination / manifest_dir}/):\n{clean_text(body[:12000])}")
     for identifier in references:
         task = get_task(identifier)
         items.append(f"Referenced task {task['title']}:\n{transcript(task['id'])}")
@@ -149,7 +154,7 @@ def context(sid, meta, skill_ids, references, get_task):
         items.append("Non-interactive mode: do not ask the user questions; use reasonable assumptions.")
     if meta.get("locale"):
         items.append(f"Preferred locale: {meta['locale']}")
-    return "\n\n".join(items)
+    return "\n\n".join(items), bundles
 
 
 def attachment_path(index, filename):
@@ -158,23 +163,50 @@ def attachment_path(index, filename):
 
 async def stage(sandbox, attachments):
     for index, (name, source, _mime) in enumerate(attachments):
-        relative = attachment_path(index, name)
-        if isinstance(sandbox, LocalSandbox) and not isinstance(sandbox, K8sSandbox):
-            destination = Path(sandbox.workdir) / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(shutil.copyfile, source, destination)
-            continue
-        target = shlex.quote(relative)
-        prefix = shlex.quote(str(Path(relative).parent))
-        result = await sandbox.shell(f"mkdir -p {prefix} && : > {target}")
-        if result["exit_code"] != 0:
-            raise OSError("Could not prepare attachment in sandbox")
         with source.open("rb") as stream:
-            while block := stream.read(8192):
-                encoded = base64.b64encode(block).decode()
-                result = await sandbox.shell(f"printf %s {encoded} | base64 -d >> {target}")
-                if result["exit_code"] != 0:
-                    raise OSError("Could not stage attachment in sandbox")
+            await stage_file(sandbox, attachment_path(index, name), stream)
+
+
+def backend_workspace(sandbox):
+    return isinstance(sandbox, LocalSandbox) and not isinstance(sandbox, K8sSandbox)
+
+
+async def stage_directory(sandbox, relative):
+    if backend_workspace(sandbox):
+        (Path(sandbox.workdir) / relative).mkdir(parents=True, exist_ok=True)
+    elif (await sandbox.shell(f"mkdir -p {shlex.quote(str(relative))}"))["exit_code"] != 0:
+        raise OSError("Could not create directory in sandbox")
+
+
+async def stage_file(sandbox, relative, stream):
+    if backend_workspace(sandbox):
+        destination = Path(sandbox.workdir) / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("wb") as output:
+            await asyncio.to_thread(shutil.copyfileobj, stream, output)
+        return
+    target = shlex.quote(str(relative))
+    prefix = shlex.quote(str(PurePosixPath(relative).parent))
+    result = await sandbox.shell(f"mkdir -p {prefix} && : > {target}")
+    if result["exit_code"] != 0:
+        raise OSError("Could not prepare file in sandbox")
+    while block := stream.read(8192):
+        encoded = base64.b64encode(block).decode()
+        result = await sandbox.shell(f"printf %s {encoded} | base64 -d >> {target}")
+        if result["exit_code"] != 0:
+            raise OSError("Could not stage file in sandbox")
+
+
+async def stage_skills(sandbox, bundles):
+    for source, destination in bundles:
+        with zipfile.ZipFile(source) as archive:
+            for entry in skills.checked_members(archive):
+                relative = destination / entry.filename
+                if entry.is_dir():
+                    await stage_directory(sandbox, relative)
+                else:
+                    with archive.open(entry) as stream:
+                        await stage_file(sandbox, relative, stream)
 
 
 def attachments_for_event(request, manifest, *, user):
