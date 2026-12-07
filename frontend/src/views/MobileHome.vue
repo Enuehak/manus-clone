@@ -251,6 +251,7 @@ button{border:0;background:none;padding:0;color:inherit}
 .tb.rec{display:flex;align-items:center;gap:2px;padding:0 6px 0 8px}
 .rec__go{display:flex;align-items:center;gap:2px;font:inherit;color:inherit}
 .rec__x{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
+@media (max-width:370px){.tb.rec{display:none}}
 .tb.sq{width:32px;padding:0;display:flex;align-items:center;justify-content:center}
 h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;text-align:center;color:var(--fg);white-space:nowrap}
 .composer{margin:32px 16px 0;background:var(--tray);border-radius:22px}
