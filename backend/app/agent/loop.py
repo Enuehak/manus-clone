@@ -89,7 +89,8 @@ def normalize_call(d: dict) -> tuple[str, dict]:
     if tool == "step_complete" and not str(args.get("result") or "").strip():
         # '{"success: true, result": "..."}' and friends: keep the text, fall back to the thought
         text = next((v for k, v in args.items() if "result" in str(k) and isinstance(v, str) and v.strip()), "")
-        args = {"success": args.get("success", True) if isinstance(args.get("success", True), bool) else True,
+        said_no = any(re.search(r"success\W+false", str(k), re.I) for k in args)
+        args = {"success": args["success"] if isinstance(args.get("success"), bool) else not said_no,
                 "result": text or str(d.get("thought") or "")}
     return tool, args
 
@@ -289,11 +290,23 @@ class Runner:
                 if bad >= 3:
                     return False, "model could not produce a valid tool call (no tool)"
                 continue
+            named = any(d.get(k) for k in ("tool", "name", "function"))
+            if tool == "step_complete" and not named and not evidence:
+                # a bare {"result": ...} before any tool ran is a claim, not work: ask for a real call
+                bad += 1
+                msgs.append({"role": "user", "content": "No tool has run yet. Do the step with a tool first. Reply with ONE "
+                                                        'JSON object: {"thought": str, "tool": name, "args": {...}}. '
+                                                        f"Tools: {', '.join(names)}"})
+                if bad >= 3:
+                    return False, "model could not produce a valid tool call (no tool)"
+                continue
             call_key = (tool, json.dumps(args, sort_keys=True, ensure_ascii=False, default=str))
             if call_key in succeeded and tool not in ("message_notify", "step_complete"):
-                # the model is repeating a call that already worked: the step is done, stop burning turns
-                await s.emit("thinking", {"step_id": st["id"], "text": "Wrapping up this step", **tag, **depth_tag})
-                return True, sanitize(succeeded[call_key], limit=600, fallback="Done")
+                # the model is repeating a call that already worked: stop burning turns and treat it as the
+                # step's completion claim, so it goes through the same verification as step_complete
+                d = {"thought": "Wrapping up this step", "tool": "step_complete"}
+                tool, args = "step_complete", {"success": True,
+                                               "result": sanitize(succeeded.pop(call_key), limit=600, fallback="Done")}
             extra = {"detail": str(d["reasoning"])[:400]} if (deep and d.get("reasoning")) else {}
             await s.emit("thinking", {"step_id": st["id"], "text": sanitize(d.get("thought", ""), limit=200), **tag, **depth_tag, **extra})
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})

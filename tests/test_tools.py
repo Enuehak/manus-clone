@@ -713,6 +713,8 @@ def test_normalize_call_aliases_and_bare_result():
     assert loopmod.normalize_call({"tool": "step_complete", "result": "r"}) == ("step_complete", {"result": "r"})
     assert loopmod.normalize_call({"thought": "t", "tool": "step_complete", "args": {"success: true, result": "all ok"}}) == (
         "step_complete", {"success": True, "result": "all ok"})
+    assert loopmod.normalize_call({"thought": "t", "tool": "step_complete", "args": {"success: false, result": "no file"}}) == (
+        "step_complete", {"success": False, "result": "no file"})
     assert loopmod.normalize_call({"thought": "t", "tool": "step_complete", "args": {"success": False}}) == (
         "step_complete", {"success": False, "result": "t"})
     assert loopmod.normalize_call({"thought": "only"}) == ("", {})
