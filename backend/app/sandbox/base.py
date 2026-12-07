@@ -112,7 +112,7 @@ class LocalSandbox:
             raise PermissionError("path escapes workdir")
         return p
 
-    async def shell(self, command: str, timeout: int = 60) -> dict:
+    async def shell(self, command: str, timeout: int = 60, max_chars: int = 8000) -> dict:
         # A container at its process limit (RLIMIT_NPROC / an OpenShift pod's pids limit) fails the fork
         # with EAGAIN. That is usually a momentary spike, so retry briefly instead of failing the tool.
         proc, last = None, None
@@ -138,7 +138,7 @@ class LocalSandbox:
             except ProcessLookupError:
                 pass
             return {"exit_code": -1, "output": "timeout"}
-        return {"exit_code": proc.returncode, "output": out.decode(errors="replace")[-8000:]}
+        return {"exit_code": proc.returncode, "output": out.decode(errors="replace")[-max(2000, int(max_chars)):]}
 
     async def read(self, path: str) -> dict:
         with open(self._p(path)) as f:
@@ -237,10 +237,10 @@ class K8sSandbox(LocalSandbox):
         return await asyncio.to_thread(stream, self.api.connect_get_namespaced_pod_exec, self.name, self.ns,
                                        command=cmd, stderr=True, stdout=True, stdin=False, tty=False)
 
-    async def shell(self, command: str, timeout: int = 60) -> dict:
+    async def shell(self, command: str, timeout: int = 60, max_chars: int = 8000) -> dict:
         out = await self._exec(["bash", "-lc", f"cd {self.workdir} && timeout {timeout} bash -c {_q(command)}; echo __EXIT=$?"])
         code = int(out.rsplit("__EXIT=", 1)[1].strip()) if "__EXIT=" in out else -1
-        return {"exit_code": code, "output": out.rsplit("__EXIT=", 1)[0][-8000:]}
+        return {"exit_code": code, "output": out.rsplit("__EXIT=", 1)[0][-max(2000, int(max_chars)):]}
 
     async def read(self, path: str) -> dict:
         return {"content": (await self.shell(f"cat {_q(path)}"))["output"][:20000]}

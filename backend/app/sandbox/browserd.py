@@ -58,7 +58,7 @@ FORM_JS = r"""
     .filter(t => /continue with|sign in with|sign up with|log in with/i.test(t)).slice(0, 10);
   return {url: location.href, title: document.title,
           text: (document.body ? document.body.innerText : '').slice(0, 6000),
-          html_hint: (document.documentElement ? document.documentElement.innerHTML : '').slice(0, 60000),
+          html_hint: (document.documentElement ? document.documentElement.innerHTML : '').slice(0, 12000),
           fields, buttons, oauth,
           has_captcha: !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], .g-recaptcha, .cf-turnstile, [data-sitekey], [class*="captcha" i]')};
 }

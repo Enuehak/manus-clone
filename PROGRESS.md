@@ -249,6 +249,8 @@ Files: `backend/app/{share.py(신규),main.py,db.py,events.py,config.py,agent/{t
   캡차·OTP·전화·카드·OAuth 전용·이메일 없음은 **추측 없이** `needs_user_action` 이벤트(종류·URL·스크린샷·account_id)로 인계.
   발견한 API 키는 기존 `api_keys`(Fernet)에 저장, 비밀번호도 `signup_accounts`에 암호화, 응답·이벤트엔 마스킹만. OTP는
   `{resume:{account_id, code}}`로 1회 사용 후 미저장. 카탈로그가 카드 필요라 하는 항목은 브라우저를 열지도 않고 인계.
-- **검증**: `pytest -q tests` → **404 passed / 8 skipped / 0 failed** (기존 378 + 신규 26, skip은 기존 환경 갭 그대로).
+- **출력 상한**: `form_fields` 스냅샷은 JSON 한 줄이라 기본 8k 셸 상한에서 잘리면 파싱이 깨진다 → `LocalSandbox/K8sSandbox.shell(max_chars=)` 추가,
+  browser 호출만 80k로 올림(다른 도구는 8k 유지, `observation()`은 4k로 계속 절단).
+- **검증**: `pytest -q tests` → **406 passed / 8 skipped / 0 failed** (기존 378 + 신규 28, skip은 기존 환경 갭 그대로).
   FORM_JS는 quickjs로 문법 검증 + 가짜 DOM에서 실제 실행해 필드 분류·제출 버튼·약관 체크박스까지 확인(Chromium 실행은 이 컨테이너에
   시스템 라이브러리가 없어 불가 — browserd 포트 경로는 단위/가짜 DOM 검증, 실사이트 가입은 테스트하지 않음).

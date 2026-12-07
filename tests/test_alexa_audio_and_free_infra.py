@@ -433,3 +433,36 @@ def test_passwords_and_keys_are_masked_by_the_redactor():
     assert keychat.mask("gsk_" + "x" * 40).count("...") == 1
     scrubbed = free_infra.redact({"pass_enc": b"cipher", "note": "key gsk_" + "A" * 40})
     assert scrubbed["pass_enc"] == "<masked>" or "cipher" not in str(scrubbed)
+
+
+def test_sandbox_shell_can_return_more_when_a_tool_asks():
+    """A form_fields snapshot is one JSON line bigger than the 8k default; the cap must be raisable."""
+    from app.sandbox.base import LocalSandbox
+    sbx = LocalSandbox("t" + uuid.uuid4().hex[:6])
+    try:
+        big = run(sbx.shell("python3 -c \"print('x'*30000)\"", max_chars=50000))
+        small = run(sbx.shell("python3 -c \"print('x'*30000)\""))
+        assert len(big["output"]) >= 30000 and len(small["output"]) == 8000
+    finally:
+        run(sbx.stop())
+
+
+class RecordingSbx:
+    browser_port = 9339
+
+    def __init__(self):
+        self.kw = {}
+
+    async def write(self, path, content):
+        return {"content": content}
+
+    async def shell(self, command, timeout=60, max_chars=8000):
+        self.kw = {"timeout": timeout, "max_chars": max_chars}
+        return {"exit_code": 0, "output": '__MC_RESULT__{"url": "https://example.com", "title": "t"}'}
+
+
+def test_browser_form_fields_call_asks_for_a_bigger_output_cap():
+    sbx = RecordingSbx()
+    out = run(tools.browser(sbx, "form_fields", {}))
+    assert out["url"] == "https://example.com"
+    assert sbx.kw["max_chars"] >= 60000, "the default 8k cap would cut the result JSON"
