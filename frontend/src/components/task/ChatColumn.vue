@@ -27,7 +27,7 @@ const props = defineProps({
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
   readonly: { type: Boolean, default: false }  // shared replay: no retry / share actions
 })
-const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share'])
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'branch'])
 const scroller = ref(null)
 
 // ---- blocks -------------------------------------------------------------------------------
@@ -286,12 +286,13 @@ defineExpose({ scroller })
                 <span>Task completed</span>
               </span>
               <span class="mfdiv" />
-              <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2.2" y="2.2" width="9" height="11" rx="2"/><path d="M5 13.4h6.6a2 2 0 0 0 2-2V5"/></svg></button>
+              <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
               <button v-if="!readonly" class="mib" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
             </div>
             <div v-else-if="b.wait" class="notice">Waiting for your reply…</div>
             <div v-else class="mfoot">
-              <button class="mib" aria-label="Copy message" @click="copyText(b.text)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2.2" y="2.2" width="9" height="11" rx="2"/><path d="M5 13.4h6.6a2 2 0 0 0 2-2V5"/></svg></button>
+              <button class="mib" aria-label="Copy message" @click="copyText(b.text)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+              <button v-if="readonly" class="mib" aria-label="Continue in a new task" title="Continue in a new task" data-test="msg-branch" @click="emit('branch')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg></button>
               <button v-if="!readonly" class="mib" aria-label="Retry"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
             </div>
           </div>
@@ -319,11 +320,11 @@ defineExpose({ scroller })
 .msg{padding-top:12px}
 .bubble--user .md{margin-top:0}
 /* live: every link in a user message carries a 1em site icon + 4px gap (lucide "earth" as the neutral icon) */
-.bubble--user .md a::before{content:"";display:inline-block;width:1em;height:1em;margin-inline-end:4px;vertical-align:-2px;background:var(--icon-tertiary,#858481);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat}
-.agent__name{display:flex;align-items:center;gap:8px;height:26px;color:var(--text)}
-.agent__name .logo{font-size:15px;line-height:20px;color:var(--text);transform:translateY(-1px)}
-.agent__name .who{font-family:var(--font-serif);font-size:17px;line-height:26px;font-weight:700;letter-spacing:.1px}
-.agent__name .badge{font-family:var(--font-ui);font-size:12px;line-height:16px;font-weight:400;color:var(--accent);border:1px solid rgba(0,129,242,.28);border-radius:6px;padding:2px 6px}
+.bubble--user .md :deep(a)::before{content:"";display:inline-block;width:1em;height:1em;margin-inline-end:4px;vertical-align:-2px;background:var(--icon-tertiary,#858481);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat}
+.agent__name{display:flex;align-items:center;gap:8px;height:24px;margin:1px 0 1px -2px;color:var(--text)}
+.agent__name .logo{width:24px;text-align:center;font-size:15px;line-height:20px;color:var(--text);transform:translateY(-1px)}
+.agent__name .who{min-width:59px;margin-right:3px;font-family:var(--font-serif);font-size:17px;line-height:24px;font-weight:700;letter-spacing:.1px}
+.agent__name .badge{font-family:var(--font-ui);font-size:12px;line-height:16px;font-weight:400;color:var(--accent);border:1px solid rgba(0,129,242,.28);border-radius:6px;padding:0 6px;height:20px;box-sizing:border-box;display:inline-flex;align-items:center}
 .md{font-size:16px;line-height:24px;word-break:break-word;margin-top:8px}
 .md :deep(p){margin:0;padding:2px 0}
 .md :deep(p:first-child){padding-top:0}
@@ -366,7 +367,7 @@ defineExpose({ scroller })
 .openprev:hover{background:rgba(0,129,242,.09)}
 .openprev__port{font-family:var(--font-mono);font-size:12px;opacity:.75}
 /* message footer (copy / retry) — live: 28px row then 20px space */
-.mfoot{display:flex;align-items:center;gap:20px;height:28px;margin:0 0 20px;color:#c2c2c2}
+.mfoot{display:flex;align-items:center;gap:14px;height:28px;margin:0 0 20px;color:var(--icon-tertiary,#737373)}
 .mib,.pcard__btn{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:inherit;cursor:pointer}
 .mib:hover{color:var(--text-3)}
 .fall{display:flex;align-items:center;justify-content:center;gap:10px;height:56px;width:280px;background:#fff;border:1px solid var(--border);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}

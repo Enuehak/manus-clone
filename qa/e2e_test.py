@@ -122,7 +122,7 @@ def plan_steps_ticker_timer_labels(c):
     expect(pl.locator('.plan-count')).to_have_text('Step 2/2')
     t3 = pl.locator('.plan-timer').inner_text(); p.wait_for_timeout(1500)
     assert pl.locator('.plan-timer').inner_text() == t3, 'timer kept running after completion'
-    expect(pl.locator('.plan-state .check')).to_be_visible()
+    expect(pl.locator('.plan-state .plan-done')).to_be_visible()   # live: green 16px check, no disc
 
 @test
 def computer_panel_tabs_timeline_layout(c):
@@ -460,7 +460,7 @@ def share_link_creates_a_readonly_replay(c):
     errs = []
     q.on('pageerror', lambda e: errs.append(str(e)))
     q.goto(BASE + '/#/share/' + token)
-    expect(q.locator('[data-test=share-badge]')).to_have_text('Shared task')
+    expect(q.locator('[data-test=share-badge]')).to_have_text(re.compile(r'\S'))      # model pill, like the live share page
     expect(q.locator('[data-test=share-title]')).to_have_text('Mock task')
     expect(q.locator('.bubble--user')).to_contain_text('Write hello')
     q.locator('.stepgrp .step').first.click()          # finished steps fold, like the live task view
@@ -469,6 +469,10 @@ def share_link_creates_a_readonly_replay(c):
     assert q.locator('[data-test=rail]').count() == 0
     assert q.locator('.inp input').count() == 0, 'a shared view must not accept messages'
     assert q.locator('[data-test=share-btn]').count() == 0, 'a viewer cannot re-share anonymously'
+    # a finished task opens on the "replay completed" card; the header's … button brings the scrubber
+    expect(q.locator('[data-test=replay-done]')).to_be_visible()
+    expect(q.locator('[data-test=share-signin]')).to_be_visible()
+    q.locator('[data-test=share-more]').click()
     bar = q.locator('[data-test=replay-bar]'); expect(bar).to_be_visible()
     count = q.locator('[data-test=replay-count]').inner_text()
     total = int(count.split('/')[1].strip())
@@ -481,7 +485,8 @@ def share_link_creates_a_readonly_replay(c):
     expect(q.locator('[data-test=replay-count]')).to_have_text(f'0 / {total}')
     expect(q.locator('.bubble--user')).to_have_count(0)
     q.locator('[data-test=replay-live]').click()
-    expect(q.locator('[data-test=replay-count]')).to_have_text(f'{total} / {total}')
+    expect(q.locator('[data-test=replay-done]')).to_be_visible()
+    expect(q.locator('.bubble--user')).to_have_count(1)
     expect(q.locator('.notice--done')).to_be_visible()
     q.screenshot(path=f'{A.shots}/share-replay.png')
     assert not errs, errs

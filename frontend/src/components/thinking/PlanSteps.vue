@@ -73,7 +73,7 @@ function leave(el, done) {
         <svg v-if="running" class="th-spin" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-opacity=".2" stroke-width="1.5" />
           <path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5" stroke="var(--th-accent)" stroke-width="1.5" stroke-linecap="round" /></svg>
-        <span v-else-if="steps.length && doneCount() === steps.length" class="check"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.2l2 2L8 3" /></svg></span>
+        <svg v-else-if="steps.length && doneCount() === steps.length" class="plan-done" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
         <span v-else class="todo" />
       </span>
       <span class="plan-title ticker">
@@ -81,8 +81,8 @@ function leave(el, done) {
       </span>
       <span v-if="elapsed" class="plan-timer" aria-label="Elapsed time">{{ elapsed }}</span>
       <span class="plan-count" data-test="plan-count">Step {{ currentIndex() }}/{{ steps.length }}</span>
-      <svg class="th-chevron" :class="{ 'is-open': open }" width="16" height="16" viewBox="0 0 16 16" fill="none"
-        stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+      <svg class="th-chevron plan-chev" :class="{ 'is-open': open }" width="16" height="16" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
 
     <Transition :css="false" @enter="enter" @leave="leave">
@@ -129,23 +129,25 @@ function leave(el, done) {
 
 <style scoped>
 /* Live planner card (share page @1440x900): 776x62 at x=332, bg #fafafa, radius 22 22 0 0,
-   1px top border, row 20px at padding 11px 16px, current-step title at x=415 (14/20),
+   1px top border, row 20px at padding 10px 16px, thumb 30x20 at x=349, 16px state icon at x=391, current-step title at x=415 (14/20),
    "Step 4/4" 13/18 #737373 at the right. The card tucks 20px under the composer below it. */
 .plan { font-family: var(--th-font); color: var(--th-text); font-size: 14px; height: 62px; box-sizing: border-box;
   background: #fafafa; border: 1px solid rgba(0,0,0,.06); border-bottom: 0; border-radius: 22px 22px 0 0;
-  padding: 11px 16px 31px; box-shadow: 0 8px 16px rgba(0,0,0,.02); overflow: hidden; }
+  padding: 10px 16px 32px; box-shadow: 0 8px 16px rgba(0,0,0,.02); overflow: hidden; }
 .plan.is-open { height: auto; max-height: 320px; padding-bottom: 12px; overflow: auto; }
 .plan-header, .step-row {
   all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; cursor: pointer;
 }
 .plan-header { height: 20px; color: var(--th-text); font-weight: 400; font-size: 14px; line-height: 20px; gap: 8px; }
 .plan-header:focus-visible, .step-row:focus-visible { outline: 2px solid var(--th-accent); outline-offset: 2px; border-radius: 6px; }
-.plan-thumb { width: 30px; height: 20px; flex: none; border-radius: 3px; background: #fff; border: 1px solid rgba(0,0,0,.08); display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 3px; overflow: hidden; }
+.plan-thumb { width: 30px; height: 20px; margin-right: 4px; flex: none; border-radius: 3px; background: #fff; border: 1px solid rgba(0,0,0,.08); display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 3px; overflow: hidden; }
 .plan-thumb i { display: block; height: 2px; border-radius: 1px; background: #d6d6d4; }
 .plan-thumb i:first-child { width: 60%; background: #b9c6d8; }
 .plan-thumb i:nth-child(2) { width: 85%; }
 .plan-thumb i:last-child { width: 45%; }
-.plan-state { width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--th-muted); }
+.plan-done { color: var(--function-success, #3da546); }
+.plan-chev { margin-left: -4px; }
+.plan-state { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--th-muted); }
 .ticker { position: relative; flex: 1; min-width: 0; height: 20px; overflow: hidden; }
 .ticker-line { position: absolute; inset: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
 .plan-timer { color: var(--th-muted); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
