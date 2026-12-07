@@ -6,11 +6,11 @@
 //     carries a fresh screenshot.
 // The panel never pretends: when the backend has no live machine, it says so instead of showing a
 // frozen image as if it were live.
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 
 const props = defineProps({
   sessionId: { type: String, required: true },
-  frame: { type: String, default: '' },      // the screenshot the panel is already showing
+  frame: { type: String, default: '' },      // the agent's newest screenshot (empty while the timeline is scrubbed back)
 })
 const emit = defineEmits(['close'])
 
@@ -31,8 +31,13 @@ async function load() {
     info.value = await r.json()
     await nextTick()
     wrap.value?.focus?.()
+    // opened before the agent's first screenshot landed: ask the page for one instead of waiting
+    if (info.value?.mode !== 'novnc' && !frameUrl.value) send({ action: 'screenshot' })
   } catch (e) { err.value = e.message || String(e) }
 }
+// the agent keeps browsing while the user watches: its newer frames repaint the surface
+let seen = props.frame || ''
+watch(() => props.frame, f => { if (f && f !== seen) { seen = f; frameUrl.value = f } })
 onMounted(load)
 onBeforeUnmount(() => { alive = false })
 

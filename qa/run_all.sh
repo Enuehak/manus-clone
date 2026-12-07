@@ -1,9 +1,10 @@
 #!/bin/sh
 # One-shot: slowed mock backend + vite dev + vite preview, then the e2e suite. Everything dies together.
 set -e
-ROOT=/workspace/work/manus-clone-v0.2/manus-clone
-export PATH=/workspace/.tools/node/bin:$PATH
-export LD_LIBRARY_PATH=/workspace/.libs/root/usr/lib/x86_64-linux-gnu:/workspace/.libs/root/lib/x86_64-linux-gnu
+ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+# Workspace-only tool paths; harmless elsewhere.
+[ -d /workspace/.tools/node/bin ] && export PATH=/workspace/.tools/node/bin:$PATH
+[ -d /workspace/.libs/root ] && export LD_LIBRARY_PATH=/workspace/.libs/root/usr/lib/x86_64-linux-gnu:/workspace/.libs/root/lib/x86_64-linux-gnu
 export NO_PROXY='*'
 cd "$ROOT"
 mkdir -p qa/screens
@@ -16,8 +17,8 @@ BPID=$!
 (cd frontend && npx vite --host 127.0.0.1 --port 5173 --strictPort > "$ROOT/qa/vite.log" 2>&1) &
 VPID=$!
 (cd frontend && npx vite preview --host 127.0.0.1 --port 4180 --strictPort > "$ROOT/qa/preview.log" 2>&1) &
-PPID=$!
-trap 'kill $BPID $VPID $PPID $FPID 2>/dev/null' EXIT
+PVPID=$!
+trap 'kill $BPID $VPID $PVPID $FPID 2>/dev/null' EXIT
 for i in $(seq 1 40); do
   b=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:8000/api/health || true)
   d=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:5173/ || true)

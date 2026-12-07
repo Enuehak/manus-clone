@@ -38,7 +38,7 @@ watch(() => props.selectedToolId, id => {
 function toolKind(f) {
   const n = (f?.data?.name || f?.data?.tool || f?.data?.function || '').toLowerCase()
   if (/preview/.test(n)) return 'preview'             // preview_port: iframe tab
-  if (/generate_image|image_generated/.test(n)) return 'image'  // generate_image: the picture itself
+  if (/generate_image|image_generated|^image$/.test(n)) return 'image'  // generate_image: the picture itself
   if (/slide|deck|create_slides_doc/.test(n)) return 'deck'     // create_slides_doc: the deck/document
   if (/search|fetch/.test(n)) return 'web'            // web_search results / web_fetch page (WebCard)
   if (/shell|terminal|exec|bash|command/.test(n)) return 'terminal'
@@ -79,6 +79,8 @@ const docText = computed(() => {
 const base = p => String(p || '').split('/').pop()
 const verb = computed(() => {
   const f = (d.value.function || d.value.name || '').toLowerCase()
+  if (/generate_image|^image$/.test(f)) return 'Creating image'
+  if (/slide|deck/.test(f)) return d.value.args?.kind === 'doc' ? 'Writing document' : 'Building slides'
   if (/read/.test(f)) return 'Reading file'
   if (/write|edit|create/.test(f)) return 'Creating file'
   if (/shell|exec|terminal/.test(f)) return 'Running command'
@@ -170,7 +172,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <div v-if="!total" class="pc__empty" data-test="pc-empty">{{ ownerName }}'s computer is idle — the terminal, files and browser appear here as tools run.</div>
       <pre v-else-if="view === 'terminal'" class="pc__term">{{ terminalText || 'No terminal output yet.' }}</pre>
       <div v-else-if="view === 'browser'" class="pc__browser">
-        <LiveControl v-if="live" :session-id="sessionId" :frame="screenshot" @close="live = false" />
+        <LiveControl v-if="live" :session-id="sessionId" :frame="isLive ? (screenshot || '') : ''" @close="live = false" />
         <template v-else>
           <button class="pc__take" data-test="take-control" @click="live = true">
             <span class="pc__takedot" aria-hidden="true" />
