@@ -435,6 +435,30 @@ def test_input_endpoint_drives_the_live_sandbox_and_repaints():
     assert c.post(f"/api/v1/sandbox/{sbx.sid}/input", json={"action": "screenshot"}).status_code == 404
 
 
+def test_takeover_frame_only_reaches_live_input_caller(monkeypatch):
+    from types import SimpleNamespace
+    from app.agent.loop import runners
+
+    sbx = FakeSbx('{"requires_user":"verification_code","screenshot_path":".mc/shots/1.jpg"}')
+    sbx.sid = new_session()
+
+    async def read_frame(_):
+        return "/9g="
+
+    sbx.read_b64 = read_frame
+    monkeypatch.setitem(LIVE_SANDBOXES, sbx.sid, sbx)
+    monkeypatch.setitem(runners, sbx.sid, SimpleNamespace(takeover=True))
+    response = c.post(f"/api/v1/sandbox/{sbx.sid}/input", json={"action": "screenshot"})
+    assert response.json()["screenshot_url"] == "data:image/jpeg;base64,/9g="
+    token = c.post(f"/api/v1/sessions/{sbx.sid}/share").json()["token"]
+    shared = c.get(f"/api/v1/share/{token}")
+    assert shared.json()["files"] == []
+    assert "browser_frame" not in shared.text
+    ctx = Ctx(sbx.sid)
+    assert "screenshot_url" not in run(tools.browser(sbx, "inspect", {}, ctx))
+    assert ctx.events == []
+
+
 def test_browserd_understands_take_control_actions():
     src = open(os.path.join(os.path.dirname(base.__file__), "browserd.py"), encoding="utf-8").read()
     for action in ('kind == "type_text"', 'kind == "key"', 'kind == "scroll"', 'kind == "back"', 'kind == "reload"'):

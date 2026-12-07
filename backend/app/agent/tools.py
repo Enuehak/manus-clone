@@ -146,7 +146,9 @@ async def _browser_call(sbx, action: str, args: dict, ctx=None) -> dict:
         except Exception as e:
             res["screenshot_error"] = f"{type(e).__name__}: {e}"[:200]
     if shot:
-        if ctx is not None:
+        if a.get("human"):
+            res["screenshot_url"] = "data:image/jpeg;base64," + shot
+        elif ctx is not None and not res.get("requires_user"):
             await ctx.emit("browser_frame", {"tool_call_id": ctx.tool_call_id, "step_id": ctx.step_id,
                                              "subagent_id": ctx.subagent_id, "url": res.get("url"),
                                              "title": res.get("title"), "image": "data:image/jpeg;base64," + shot})
