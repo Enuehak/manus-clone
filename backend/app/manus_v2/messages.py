@@ -12,7 +12,7 @@ import httpx
 
 from ..db import get_db
 from ..models.keychat import sanitize
-from ..sandbox.base import LocalSandbox
+from ..sandbox.base import K8sSandbox, LocalSandbox
 from . import files, outbound, projects, skills, store
 from .common import Error, invalid, obj, required, string, strings
 
@@ -157,7 +157,7 @@ def attachment_path(index, filename):
 async def stage(sandbox, attachments):
     for index, (name, source, _mime) in enumerate(attachments):
         relative = attachment_path(index, name)
-        if isinstance(sandbox, LocalSandbox):
+        if isinstance(sandbox, LocalSandbox) and not isinstance(sandbox, K8sSandbox):
             destination = Path(sandbox.workdir) / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             await asyncio.to_thread(shutil.copyfile, source, destination)

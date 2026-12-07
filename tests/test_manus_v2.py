@@ -6,6 +6,7 @@ import json
 import time
 import zipfile
 from functools import partial
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import httpx
@@ -19,6 +20,7 @@ from app.config import settings
 from app.db import DB, get_db, set_db
 from app.main import app
 from app.manus_v2 import common, messages, outbound, pending, webhooks
+from app.sandbox.base import K8sSandbox
 
 ADMIN = {"authorization": "Bearer fixture-app-token"}
 
@@ -176,6 +178,24 @@ def test_task_uploaded_and_inline_attachments_are_staged(local, monkeypatch):
     assert [f["path"] for f in attachments] == ["attachments/0/source.txt", "attachments/1/inline.txt"]
     parts[-1]["file_data"] = "data:text/plain;base64,SGVsbG8h"
     failure(post(local, "task.create", message={"content": parts}), 400, "invalid_argument")
+
+
+def test_k8s_attachments_are_written_via_pod_exec(tmp_path):
+    source = tmp_path / "input.bin"
+    payload = b"\x00binary\xff"
+    source.write_bytes(payload)
+    sandbox = K8sSandbox.__new__(K8sSandbox)
+    sandbox.workdir = str(tmp_path / "pod-only-workdir")
+    sandbox._exec = AsyncMock(return_value="__EXIT=0")
+
+    asyncio.run(messages.stage(sandbox, [("input.bin", source, "application/octet-stream")]))
+
+    commands = [call.args[0][-1] for call in sandbox._exec.await_args_list]
+    assert len(commands) == 2
+    assert "mkdir -p attachments/0" in commands[0]
+    assert base64.b64encode(payload).decode() in commands[1]
+    assert "attachments/0/input.bin" in commands[1]
+    assert not (tmp_path / "pod-only-workdir").exists()
 
 
 def test_task_send_message_follow_up_and_agent_main(local):
