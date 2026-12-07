@@ -42,6 +42,7 @@ const KO = {
   'Delete': '삭제', 'Delete project': '프로젝트 삭제', 'Delete project?': '프로젝트를 삭제할까요?',
   'Delete task?': '작업을 삭제할까요?', 'Tasks in this project will not be deleted.': '프로젝트에 있는 작업은 삭제되지 않습니다.',
   'This task and its files will be removed.': '이 작업과 파일이 삭제됩니다.',
+  'This task has been deleted.': '삭제된 작업입니다.',
   'Project name': '프로젝트 이름', 'Task name': '작업 이름', 'Enter a name': '이름 입력',
   'Create': '만들기', 'Save': '저장', 'Cancel': '취소', 'Close': '닫기', 'Expand': '펼치기', 'Collapse': '접기',
   'Share': '공유', 'Share task': '작업 공유', 'Share link': '공유 링크', 'Get share link': '공유 링크 만들기',

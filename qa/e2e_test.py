@@ -813,6 +813,22 @@ def workspace_project_task_title_keeps_boundary_emoji(c):
     wait_done(p)
 
 
+@test
+def workspace_deleted_task_link_cannot_send_messages(c):
+    task = c.ctx.request.post(BASE + '/api/v1/sessions', data={'title': 'Deleted task fixture'}).json()
+    assert c.ctx.request.delete(BASE + '/api/v1/sessions/' + task['id']).status == 204
+    c.page.goto(BASE + '/#/task/' + task['id'])
+    expect(c.page.get_by_role('alert')).to_have_text('This task has been deleted.')
+    expect(c.page.get_by_role('textbox', name='Message')).to_have_count(0)
+    assert any(f.get('code') == 404 for f in c.recv)
+    assert not any(f.get('type') == 'chat' for f in c.sent)
+
+    other = c.ctx.request.post(BASE + '/api/v1/sessions', data={'title': 'Existing task fixture'}).json()
+    c.page.evaluate("id => { location.hash = '#/task/' + id }", other['id'])
+    expect(c.page.get_by_role('alert')).to_have_count(0)
+    expect(c.page.get_by_role('textbox', name='Message')).to_be_editable()
+
+
 def main():
     res = []
     with sync_playwright() as pw:
