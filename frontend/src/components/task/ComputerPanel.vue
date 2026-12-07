@@ -142,11 +142,11 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <div ref="menuRef" class="pc__pillwrap">
         <button class="pc__pill" :aria-expanded="menu" :title="ownerName + '\'s computer'" @click="menu = !menu">
           <span class="pc__pico" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><rect x="2" y="3" width="12" height="8.4" rx="1.4"/><path d="M6 14h4M8 11.4V14"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           </span>
           <span class="pc__plabel">{{ ownerName }}'s computer</span>
           <span class="pc__x" role="button" tabindex="0" aria-label="Close" @click.stop="emit('close')" @keydown.enter.stop="emit('close')">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </span>
         </button>
         <div v-if="menu" class="pc__menu" role="menu">
@@ -156,14 +156,15 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       </div>
       <span class="pc__spacer" />
       <button class="pc__ib" aria-label="Maximize" title="Maximize" @click="emit('maximize')">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9.4 2.6h4v4M13.4 2.6l-4.6 4.6M6.6 13.4h-4v-4M2.6 13.4l4.6-4.6"/></svg></button>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
       <button class="pc__ib" aria-label="Copy link" title="Copy task link" @click="copyLink">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2.4" y="2.4" width="8.6" height="10.4" rx="1.6"/><path d="M5.2 13.6h6.4a2 2 0 0 0 2-2V4.6"/></svg></button>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
     </header>
 
     <div class="pc__status" data-test="pc-status">
       <span class="pc__using">{{ ownerName }} is using</span>
       <span class="pc__tool" data-test="pc-tool">{{ viewLabel }}</span>
+      <span class="pc__sep" aria-hidden="true" />
       <span class="pc__act" data-test="pc-action">{{ current ? verb : 'Waiting for the first tool' }}</span>
       <code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
     </div>
@@ -205,9 +206,9 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 
     <div v-if="total" class="pc__tl" data-test="timeline">
       <button class="pc__tb" aria-label="Previous frame" :disabled="total < 2" @click="prev">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 3v10"/><path d="M12.6 3.6L5.8 8l6.8 4.4z"/></svg></button>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"/><path d="M3 20V4"/></svg></button>
       <button class="pc__tb" :aria-label="playing ? 'Pause' : 'Next frame'" :disabled="total < 2" @click="next">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 3v10"/><path d="M3.4 3.6L10.2 8l-6.8 4.4z"/></svg></button>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v16"/><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/></svg></button>
       <div class="pc__track" role="slider" tabindex="0" aria-label="Timeline" :aria-valuenow="curIdx + 1" aria-valuemin="1" :aria-valuemax="total" @click="onTrack" @keydown.left.prevent="prev" @keydown.right.prevent="next">
         <div class="pc__fill" :style="{ width: progress + '%' }" />
         <span class="pc__knob" :style="{ left: progress + '%' }" />
@@ -224,7 +225,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
           <ol class="pc__slist">
             <li v-for="s in stepsArr" :key="s.id" class="pc__srow" :class="'is-' + s.status">
               <span class="pc__sico">
-                <svg v-if="s.status === 'completed'" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.4l2.6 2.6L10 3.4"/></svg>
+                <svg v-if="s.status === 'completed'" class="pc__ok" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                 <svg v-else-if="s.status === 'running'" class="th-spin" width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--th-accent)" stroke-width="2" stroke-linecap="round"/></svg>
                 <span v-else class="pc__stodo" />
               </span>
@@ -236,13 +237,13 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <button class="pc__stepbar" :aria-expanded="shelf" data-test="stepbar" @click="shelf = !shelf">
         <span class="pc__sbrow">
           <span class="pc__sbico">
-            <svg v-if="stepCur && stepCur.status === 'completed'" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.4l2.6 2.6L10 3.4"/></svg>
+            <svg v-if="stepCur && stepCur.status === 'completed'" class="pc__ok" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
             <svg v-else class="th-spin" width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--th-accent)" stroke-width="2" stroke-linecap="round"/></svg>
           </span>
           <span class="pc__sblabel" data-test="stepbar-label">{{ stepCur ? stepCur.description : 'Task progress' }}</span>
         </span>
         <span class="pc__sbcount" data-test="stepbar-count">Step {{ stepIndex }}/{{ stepsArr.length }}
-          <svg class="pc__chev" :class="{ open: shelf }" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 6l4 4 4-4"/></svg>
+          <svg class="pc__chev" :class="{ open: shelf }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
         </span>
       </button>
     </template>
@@ -255,15 +256,15 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 </template>
 
 <style scoped>
-.pc{display:flex;flex-direction:column;height:100%;min-width:0;background:var(--bg);border-left:1px solid rgba(0,0,0,.06);color:var(--text);overflow:hidden}
+.pc{display:flex;flex-direction:column;height:100%;min-width:0;background:var(--bg);box-shadow:inset 1px 0 rgba(0,0,0,.03);color:var(--text);overflow:hidden}
 /* header 48px */
-.pc__head{display:flex;align-items:center;gap:4px;height:48px;padding:0 12px 0 0;flex:none}
+.pc__head{display:flex;align-items:center;gap:4px;height:48px;padding:0 12px 1px 0;box-sizing:border-box;flex:none}
 .pc__pillwrap{position:relative;display:flex;align-items:center;height:100%}
-.pc__pill{display:flex;align-items:center;gap:2px;height:32px;margin-left:12px;padding:0 5px 0 8px;border:0;border-radius:8px;background:rgba(55,53,47,.06);color:var(--text)}
+.pc__pill{display:flex;align-items:center;gap:2px;height:32px;max-width:160px;margin-left:12px;padding:0 5px 0 8px;border:0;border-radius:8px;background:rgba(55,53,47,.06);color:var(--text)}
 .pc__pill:hover{background:rgba(55,53,47,.09)}
 .pc__pico{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
-.pc__plabel{font-size:13px;line-height:19.5px;color:var(--text);white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;padding:0 4px 0 2px}
-.pc__x{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;color:var(--text-2)}
+.pc__plabel{font-size:13px;line-height:19.5px;color:var(--text);white-space:nowrap;flex:1;min-width:0;overflow:hidden;padding:0 4px 0 5px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent)}
+.pc__x{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--icon-tertiary,#737373)}
 .pc__x:hover{background:rgba(0,0,0,.06)}
 .pc__spacer{flex:1}
 .pc__ib{width:32px;height:32px;border:0;background:none;border-radius:6px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}
@@ -273,16 +274,19 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .pc__mitem:hover{background:rgba(0,0,0,.04)}
 .pc__mitem.on{background:rgba(0,129,242,.08);color:var(--accent)}
 /* status bar 56px */
-.pc__status{display:flex;align-items:center;gap:8px;height:56px;padding:12px 16px;border-bottom:1px solid rgba(0,0,0,.06);flex:none;font-size:12px;line-height:16px;color:var(--text-3);min-width:0}
+.pc__status{display:flex;align-items:center;gap:8px;height:56px;padding:11.5px 16px 12.5px;border-bottom:1px solid rgba(0,0,0,.06);flex:none;font-size:12px;line-height:16px;color:var(--text-3);min-width:0}
 .pc__using,.pc__tool{flex:none}
+.pc__sep{flex:none;width:1px;height:12px;background:rgba(0,0,0,.06)}
 .pc__act{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
-.pc__file{font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--text-3);margin-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
+.pc__file{font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--text-3);margin-left:-4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
 /* body */
 .pc__body{flex:1;min-height:0;overflow:auto}
-.pc__doc{padding:15px 86px 24px 16px;min-height:100%;box-sizing:border-box}
-.pc__doc .code{margin:0;font-family:"Droid Sans Mono","monospace",monospace;font-size:14px;line-height:19px;letter-spacing:.18px;color:#24292e;white-space:pre-wrap;word-break:break-word}
+.pc__doc{padding:15px 17px 24px 16px;min-height:100%;box-sizing:border-box}
+.pc__doc .code{margin:0;font-family:"Droid Sans Mono","monospace",monospace;font-size:14px;line-height:19px;color:#24292e;white-space:pre-wrap;word-break:break-word}
 .pc__doc :deep(.k-h){color:#005cc5;font-weight:700}
 .pc__doc :deep(.k-b){color:#24292e;font-weight:700}
+.pc__doc :deep(.k-p){color:#005cc5}
+.pc__doc :deep(.k-u){color:#005cc5;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
 .pc__term{margin:0;padding:14px 16px;font:13px/20px var(--font-mono);white-space:pre-wrap;word-break:break-word;min-height:100%;color:#24292e}
 .pc__browser{position:relative;display:flex;align-items:flex-start;justify-content:center;min-height:100%}
 .pc__shot{width:100%;height:auto;display:block}
@@ -296,12 +300,12 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .pc__iframe{width:100%;height:100%;border:0;display:block;background:#fff}
 .pc__empty{margin:auto;padding:40px;font-size:13px;line-height:20px;color:var(--text-3);text-align:center;font-family:var(--font-ui)}
 /* timeline 45px */
-.pc__tl{display:flex;align-items:center;gap:8px;height:45px;padding:12px 16px;border-bottom:1px solid rgba(0,0,0,.06);flex:none}
+.pc__tl{display:flex;align-items:center;gap:8px;height:45px;padding:12.5px 16px 11.5px;border-bottom:1px solid rgba(0,0,0,.06);flex:none}
 .pc__tb{width:24px;height:24px;border:0;background:none;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;padding:0}
 .pc__tb:disabled{opacity:.4;cursor:default}
 .pc__track{position:relative;flex:1;height:4px;border-radius:9999px;background:rgba(55,53,47,.08);cursor:pointer}
 .pc__fill{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:9999px}
-.pc__knob{position:absolute;top:50%;width:14px;height:14px;margin-left:-7px;transform:translateY(-50%);border-radius:9999px;background:var(--accent);pointer-events:none}
+.pc__knob{position:absolute;top:50%;width:14px;height:14px;margin-left:-7px;transform:translateY(-50%);border-radius:9999px;background:var(--accent);border:2px solid #fff;box-sizing:border-box;pointer-events:none}
 /* shelf */
 .pc__shelf{flex:none;background:rgba(55,53,47,.04);padding:16px 0 16px 16px;display:flex;flex-direction:column;gap:8px}
 .pc__shead{display:flex;align-items:center;justify-content:space-between;padding-right:16px}
@@ -322,6 +326,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .pc__sbico{width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--text-2)}
 .pc__sblabel{font-size:14px;line-height:20px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc__sbcount{display:flex;align-items:center;gap:4px;flex:none;font-size:12px;line-height:16px;color:var(--text-3)}
+.pc__ok{color:var(--function-success,#3da546)}
 .pc__chev{transition:transform 200ms cubic-bezier(.4,0,.2,1)}
 .pc__chev.open{transform:rotate(180deg)}
 </style>
