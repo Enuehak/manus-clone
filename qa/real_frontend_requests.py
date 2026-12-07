@@ -15,7 +15,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright, expect
 
 
 ACK = "네~ 바로 확인해서 진행해 볼게요!"
@@ -37,6 +37,8 @@ CASES = {
                ("web_search",)),
     "browser": ("browser_navigate로 https://example.com 을 열고 browser_extract로 h1 제목을 읽어 주세요.",
                 ("browser_navigate", "browser_extract")),
+    "browser-paragraph": ("browser_navigate로 https://example.com 을 열고 browser_extract로 p 문단을 읽어 주세요.",
+                          ("browser_navigate", "browser_extract")),
     "code": ("code_exec 도구로 Python 코드 `print(17*23)`를 실행해서 결과를 알려 주세요.",
              ("code_exec",)),
     "preview": (f"code_exec으로 다음 Python을 실행해 서버를 시작한 뒤 preview_port 도구로 8788 포트를 "
@@ -51,6 +53,9 @@ CASES = {
     "timeout": ("타임아웃을 검증해 주세요. 먼저 code_exec 도구로 timeout=1, language=python, "
                 "code='import time; time.sleep(5)'를 실행하세요. 실패하면 code_exec에서 "
                 "`print('QA-RECOVERED')`를 실행하고 결과를 알려 주세요.", ("code_exec",)),
+    "timeout-json": ('아래 code_exec 인자에서 timeout 값을 그대로 넣어서 실제로 1초 타임아웃을 '
+                     '확인한 뒤, code_exec으로 print("QA-RECOVERED")를 실행해 주세요. '
+                     '{"language":"python","timeout":1,"code":"import time; time.sleep(5)"}', ("code_exec",)),
     "refresh": ("shell_exec에서 `sleep 5; printf QA-REFRESH`를 실행해 출력을 알려 주세요.",
                 ("shell_exec",)),
     "steering": ("먼저 shell_exec으로 `sleep 5`를 실행한 다음 두 번째 shell_exec 호출에서 "
@@ -67,20 +72,17 @@ class OllamaFaultProxy(BaseHTTPRequestHandler):
     injected = False
 
     def do_POST(self):
-        if self.path != "/api/chat":
+        if self.path not in {"/api/chat", "/api/show"}:
             self.send_error(404)
             return
         body = self.rfile.read(int(self.headers["Content-Length"]))
         messages = json.loads(body).get("messages") or []
         retry_case = (messages and messages[0]["content"].startswith("You are a general-purpose personal assistant:")
                       and any("QA-RETRY" in m.get("content", "") for m in messages))
-        self.lock.acquire()
-        try:
+        with self.lock:
             fault = retry_case and not OllamaFaultProxy.injected
             if fault:
                 OllamaFaultProxy.injected = True
-        finally:
-            self.lock.release()
         if fault:
             status, response = 400, b'{"error":"QA transient model fault"}'
             print("Injected one HTTP 400 into QA-RETRY execution", flush=True)
@@ -113,6 +115,7 @@ async def one(browser, base, key, timeout, shots):
     preview_text = ""
     artifact_ok = False
     intervened = False
+    stopped_status = None
 
     def receive(raw):
         frame = json.loads(raw)
@@ -133,9 +136,11 @@ async def one(browser, base, key, timeout, shots):
     await page.locator("textarea").fill(prompt)
     t0 = time.monotonic()
     row["error"] = ""
+    sid = ""
     try:
         await page.keyboard.press("Enter")
         await page.wait_for_url(re.compile(r"#/task/"))
+        sid = page.url.split("#/task/", 1)[1]
         while time.monotonic() - t0 < timeout:
             rendered = await page.locator(".row--agent .md").all_inner_texts()
             row["raw_json"] |= any(RAW.search(text) for text in rendered)
@@ -147,7 +152,7 @@ async def one(browser, base, key, timeout, shots):
             if calling and not intervened:
                 if key == "refresh":
                     await page.reload()
-                    await page.get_by_text(prompt, exact=True).wait_for(timeout=5000)
+                    await expect(page.locator(".bubble--user")).to_contain_text("QA-REFRESH", timeout=5000)
                     intervened = True
                 elif key == "steering":
                     await page.locator(".inp input").fill(STEERING)
@@ -157,14 +162,14 @@ async def one(browser, base, key, timeout, shots):
                     await page.locator("button.stop").click()
                     intervened = True
             if key == "preview" and not preview_text:
-                btn = page.get_by_test_id("open-preview").last
+                btn = page.locator('[data-test="open-preview"]').last
                 if await btn.is_visible():
                     await btn.click(timeout=2500)
                     body = page.frame_locator('[data-test="pc-iframe"]').locator("body")
                     try:
-                        await body.get_by_text("QA-PREVIEW").wait_for(timeout=2500)
+                        await expect(body).to_contain_text("QA-PREVIEW", timeout=2500)
                         preview_text = await body.inner_text()
-                    except PlaywrightTimeout:
+                    except AssertionError:
                         if await body.count():
                             preview_text = await body.inner_text()
             if await page.locator(".notice--done, .notice--err").count():
@@ -180,9 +185,12 @@ async def one(browser, base, key, timeout, shots):
             if url:
                 response = await ctx.request.get(base + url)
                 artifact_ok = response.ok and len(await response.body()) > 0
+        if key == "stop":
+            response = await ctx.request.get(base + "/api/v1/sessions")
+            stopped_status = next((s.get("status") for s in await response.json() if s["id"] == sid), None)
         if shots:
             await page.screenshot(path=shots / f"{key}.png")
-    except PlaywrightTimeout as exc:
+    except (PlaywrightTimeout, AssertionError) as exc:
         row["error"] = str(exc).splitlines()[0]
     finally:
         await ctx.close()
@@ -197,7 +205,8 @@ async def one(browser, base, key, timeout, shots):
     success_run = "done" in events and bool(steps) and all(s["status"] == "completed" for s in steps.values())
     marker = {
         "shell": "QA-SHELL", "file": "QA-FILE", "browser": "Example Domain",
-        "code": "391", "timeout": "QA-RECOVERED", "refresh": "QA-REFRESH",
+        "browser-paragraph": "This domain is for use in documentation examples",
+        "code": "391", "timeout": "QA-RECOVERED", "timeout-json": "QA-RECOVERED", "refresh": "QA-REFRESH",
         "steering": "QA-NEW", "retry": "QA-RETRY",
     }.get(key)
     content = [t.get("content", {}) for t in called]
@@ -207,11 +216,19 @@ async def one(browser, base, key, timeout, shots):
     if key == "search":
         evidence = any(c.get("results") for c in content)
     if key == "preview":
-        evidence = "QA-PREVIEW" in preview_text
+        links = {
+            linked_sid
+            for f in frames
+            if f.get("event") == "message" and f["data"].get("role") == "assistant"
+            for linked_sid in re.findall(r"/api/v1/preview/([\w-]+)/", f["data"].get("content", ""))
+        }
+        row["preview_loaded"] = "QA-PREVIEW" in preview_text
+        row["stale_preview_links"] = len(links - {sid})
+        evidence = row["preview_loaded"] and not row["stale_preview_links"]
     if key in {"image", "slides", "document"}:
         kind = {"image": {"image", "diagram"}, "slides": {"slides"}, "document": {"doc"}}[key]
         evidence = artifact_ok and any(c.get("kind") in kind for c in content)
-    if key == "timeout":
+    if key in {"timeout", "timeout-json"}:
         evidence &= any(c.get("timed_out") for c in content)
     if key in {"refresh", "steering", "stop"}:
         evidence &= intervened
@@ -223,6 +240,8 @@ async def one(browser, base, key, timeout, shots):
     if key == "stop":
         success_run = any(f.get("type") == "stop_session" for f in sent) and any(
             f.get("type") == "stopped" for f in frames)
+        row["persisted_status"] = stopped_status
+        evidence &= stopped_status == "completed"
     row["evidence"] = evidence
     row["success"] = bool(row["total_s"] is not None and success_run and evidence and not errors
                           and not row["error"] and set(expected_tools) <= set(row["tools"]))
