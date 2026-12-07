@@ -500,6 +500,20 @@ def test_preview_local_proxy_roundtrip(sbx, site):
     assert c.get(f"/api/v1/preview/{sbx.sid}/{port}/").status_code == 404                           # gone after stop
 
 
+def test_ws_final_message_warns_that_preview_is_temporary(site):
+    _, port = site
+    sid = "preview-expiry-report"
+    evs = _ws_run(_script([["preview_port", {"port": port}]]), sid)
+    url = f"/api/v1/preview/{sid}/{port}/"
+    for _ in range(50):
+        if sid not in PREVIEWS:
+            break
+        time.sleep(0.02)
+    assert TestClient(app).get(url).status_code == 404
+    report = [f["data"]["content"] for f in evs if f["event"] == "message" and f["data"]["role"] == "assistant"][-1]
+    assert url in report and "only while the sandbox is running" in report
+
+
 def test_preview_upstream_down_502(sbx):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0)); dead = s.getsockname()[1]

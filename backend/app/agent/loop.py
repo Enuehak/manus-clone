@@ -238,8 +238,11 @@ class Runner:
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
             summary = _without_preview_links(final_report(steps, message)).rstrip()
             if self.preview_urls:
-                label = "미리보기" if ack_for(message) == ACK_KO else "Preview"
-                summary += "\n\n" + "\n".join(
+                korean = ack_for(message) == ACK_KO
+                label = "미리보기" if korean else "Preview"
+                lifetime = ("미리보기 주소는 샌드박스가 실행 중일 때만 열려요. 작업이 끝나면 닫혀요."
+                            if korean else "Preview links work only while the sandbox is running and close when the task ends.")
+                summary += f"\n\n{lifetime}\n\n" + "\n".join(
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
             db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
