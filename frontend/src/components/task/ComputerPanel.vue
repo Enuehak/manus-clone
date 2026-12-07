@@ -77,7 +77,7 @@ const setZoom = n => { zoom.value = Math.min(250, Math.max(50, n)) }
 const srcOf = a => a.asset || a.url || ''
 watch(() => props.selectedToolId, id => {
   if (!id) return
-  const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
+  const i = frames.value.findLastIndex(f => f.data?.tool_call_id === id)   // ids restart with every run; the cards show the latest
   if (i >= 0) { opened.value = null; stop(); index.value = i }
 }, { immediate: true })
 watch(() => props.fileToOpen, a => {

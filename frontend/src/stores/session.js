@@ -15,7 +15,7 @@ import { prefs } from './prefs.js'
 import { maskSecrets } from '../lib/secretMask.js'
 import { api, taskUrl } from './workspace.js'
 import { go, route } from '../router.js'
-const newState=(id,title='New task')=>({id,title,status:'pending',events:[],plan:[],tools:{},stepItems:{},thinking:'',
+const newState=(id,title='New task')=>({id,title,status:'pending',events:[],plan:[],tools:{},stepItems:{},stepTimes:{},thinking:'',
   subagents:{},model:null,modelId:null,tiers:null,takeover:false,takeoverReason:null,
   startedAt:null,endedAt:null,conn:'idle',seen:new Set(),addressed:new Set(),demo:false})
 // The reducer is exported so a read-only share view can rebuild a task's state locally from the
@@ -56,11 +56,16 @@ export function apply(s,ev,d){
   if(ev==='message'&&d.role==='user'){ // replace optimistic local echo
     const i=s.events.findIndex(e=>e.local&&e.event==='message'&&e.data.role==='user');if(i>=0)s.events.splice(i,1)}
   if(ev==='browser_frame'){const t=s.tools[d.tool_call_id];if(t){s.tools[d.tool_call_id]={...t,frame:d.image,frame_url:d.url,frame_title:d.title};const e=s.events.find(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id]}return} // ephemeral live screenshot, not stored as an event
-  if(ev!=='tool'||d.status==='calling'||!s.tools[d.tool_call_id]) s.events.push({event:ev,type:ev,data:d,ts})
+  // `fresh`: an assistant message that arrived live (not a replay of the log) is revealed progressively by the chat
+  const fresh=ev==='message'&&d.role!=='user'&&!s.demo&&Math.abs(Date.now()-ts)<5000
+  if(ev!=='tool'||d.status==='calling'||!s.tools[d.tool_call_id]) s.events.push({event:ev,type:ev,data:d,ts,...(fresh?{fresh:true}:{})})
   switch(ev){
     case 'title':if(d.manual||!s.manualTitle){s.title=d.title;s.manualTitle=!!d.manual}break
     case 'plan':s.plan=(d.steps||[]).map(x=>({...x}));break
-    case 'step':{const st=s.plan.find(p=>p.id===d.id);if(st)Object.assign(st,d);else s.plan.push({...d});break}
+    case 'step':{const st=s.plan.find(p=>p.id===d.id);if(st)Object.assign(st,d);else s.plan.push({...d})
+      const tm=(s.stepTimes[d.id]??={start:null,end:null})   // when the step ran: the thought block's elapsed time
+      if(d.status==='running'){tm.start=ts;tm.end=null}else if(d.status==='completed'||d.status==='failed'){tm.start??=ts;tm.end=ts}
+      break}
     case 'model_selected':{
       // follows a pasted API key: {model, model_id, provider, key_last4}; a plain run start sends {model} only.
       s.model={model:d.model||s.model?.model||'',model_id:d.model_id||s.model?.model_id||null,
@@ -76,11 +81,13 @@ export function apply(s,ev,d){
       break}
     case 'thinking':{
       if(d.subagent_id){if(d.text)worker(s,d.subagent_id).items.push({id:'th-'+d.event_id,type:'text',text:d.text});break}
-      s.thinking=d.text||'';if(d.text)items(s,d.step_id).push({id:'th-'+d.event_id,type:'text',text:d.text});break}
-    case 'tool':{const prev=s.tools[d.tool_call_id];s.tools[d.tool_call_id]={...prev,...d}
-      if(!prev){if(d.subagent_id)worker(s,d.subagent_id).items.push({id:d.tool_call_id,type:'tool'});else items(s,d.step_id).push({id:d.tool_call_id,type:'tool'})}
+      // `retry` marks a recovery (different approach, replanning, alternate model): shown as a timeline note
+      s.thinking=d.text||'';if(d.text)items(s,d.step_id).push({id:'th-'+d.event_id,type:'text',text:d.text,ts,retry:!!d.retry,detail:d.detail||'',depth:d.depth||''});break}
+    case 'tool':{const seen=s.tools[d.tool_call_id],prev=d.status==='calling'&&seen?.status==='called'?null:seen // a later run reuses the id: start clean
+      s.tools[d.tool_call_id]={...prev,...d,started_ms:prev?.started_ms??ts,ended_ms:d.status==='called'?ts:null}
+      if(!seen){if(d.subagent_id)worker(s,d.subagent_id).items.push({id:d.tool_call_id,type:'tool'});else items(s,d.step_id).push({id:d.tool_call_id,type:'tool'})}
       // keep the event in s.events pointing at merged data so ComputerPanel sees the result
-      const e=s.events.find(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id];break}
+      const e=s.events.findLast(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id];break} // last: call ids restart with every run
     case 'agent_activity':if(d.kind==='takeover'){s.takeover=true;s.takeoverReason=d.reason}break
     case 'status_update':{const a=d.agent_status;if(a)s.status=a
       if(a&&a!=='waiting'){s.takeover=false;s.takeoverReason=null}
@@ -133,4 +140,10 @@ export async function startProjectTask(text, project){
 }
 export const sendMessage=t=>{if(!store.current||store.current.conn==='missing')return;localEcho(maskSecrets(t));client?.chat(t, [], prefs.thinking, modelArg())}
 export const stopTask=()=>client?.stop()
+// Regenerate: the last request again. The server keeps one linear log, so this is a new turn (no branch).
+export function lastUserText(){
+  const ev=[...(store.current?.events||[])].reverse().find(e=>e.event==='message'&&e.data?.role==='user')
+  return ev?.data?.content??ev?.data?.text??''
+}
+export const regenerate=()=>{const t=lastUserText();if(t&&store.current?.status!=='running')sendMessage(t)}
 export function addModel(m){store.models.push(m);localStorage.setItem('models',JSON.stringify(store.models))}

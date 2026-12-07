@@ -294,6 +294,22 @@ async def workers_callback(job_id: str, request: Request):
     return {"ok": True, "job_id": job_id, "status": status}
 
 
+_BLANK_ICON = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")  # 1x1 transparent gif
+
+
+@app.get("/api/v1/favicon")
+async def site_favicon(host: str = Query("", max_length=253)):
+    """Site icon for a cited source. Always 200: a site without an icon gets a transparent pixel and the
+    chat shows its letter tile, so a missing icon is not a failed request in the page."""
+    from fastapi.responses import Response
+    from .agent import web
+    icon = await web.favicon(host)
+    body, ctype = icon or (_BLANK_ICON, "image/gif")
+    return Response(body, media_type=ctype, headers={
+        "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff",
+        "x-icon": "site" if icon else "none"})
+
+
 @app.get("/api/v1/sessions")
 def sessions():
     return [_task_summary(s) for s in get_db().list_sessions()]

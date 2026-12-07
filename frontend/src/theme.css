@@ -39,3 +39,13 @@
   --public-fast:150ms cubic-bezier(.4,0,.2,1);
 }
 *{box-sizing:border-box}body{margin:0}button{font:inherit;cursor:pointer;color:inherit}
+
+/* code block: language label + copy */
+.codeblk{margin:10px 0;border:1px solid var(--a10);border-radius:10px;overflow:hidden;background:var(--code-bg)}
+.codeblk__head{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 6px 0 12px;border-bottom:1px solid var(--a06);font-size:12px;line-height:16px;color:var(--text-3)}
+.codeblk__lang{font-family:var(--font-mono);text-transform:lowercase}
+.codeblk__copy{padding:3px 8px;border:0;border-radius:6px;background:none;color:var(--text-2);font:inherit;font-size:12px;cursor:pointer}
+.codeblk__copy:hover{background:var(--t08);color:var(--text)}
+.codeblk pre.code{margin:0;border-radius:0}
+.codeblk pre.code{background:none;padding:12px;overflow-x:auto;font-size:14px;line-height:20px}
+.codeblk pre.code code{background:none;padding:0}

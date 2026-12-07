@@ -274,3 +274,42 @@ async def web_fetch(url: str, max_chars: int = 12000) -> dict:
         raise ValueError(f"unsupported content-type {ctype}")
     mc = max(500, min(int(max_chars), 50000))
     return {"url": str(r.url), "status": r.status_code, "title": title, "text": text[:mc], "truncated": len(text) > mc}
+
+
+# ---------------------------------------------------------------- site icons for the chat's sources list
+_ICONS: dict[str, tuple[bytes, str] | None] = {}     # host -> (bytes, content-type) | None (no icon); process cache
+_HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+async def favicon(host: str) -> tuple[bytes, str] | None:
+    """`https://<host>/favicon.ico` through the same SSRF guard as web_fetch; None when there is none.
+
+    The browser asks this server instead of the site (or a third-party icon service), so a missing icon is
+    never a failed request in the page and the reader's address is not sent to every cited site.
+    """
+    host = (host or "").strip().lower().rstrip(".")
+    if not _HOST_RE.match(host):
+        return None
+    if host in _ICONS:
+        return _ICONS[host]
+    icon = None
+    try:
+        url = f"https://{host}/favicon.ico"
+        async with _client(timeout=4, follow_redirects=False) as c:
+            for _ in range(4):
+                await _check_public(url)
+                r = await c.get(url)
+                if r.is_redirect and r.headers.get("location"):
+                    url = str(r.url.join(r.headers["location"])); continue
+                break
+        ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
+        # raster icons only: an SVG could carry script, and anything else is an error page
+        if r.status_code == 200 and 0 < len(r.content) <= 200_000 and ctype in (
+                "image/x-icon", "image/vnd.microsoft.icon", "image/png", "image/gif", "image/jpeg", "image/webp"):
+            icon = (r.content, ctype)
+    except Exception:
+        icon = None
+    if len(_ICONS) > 2000:
+        _ICONS.clear()
+    _ICONS[host] = icon
+    return icon
