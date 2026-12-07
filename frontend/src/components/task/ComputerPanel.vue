@@ -50,7 +50,7 @@ const opened = ref(null)                // cleared by any tab pick, timeline mov
 const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
 const openedIsImage = computed(() => !!opened.value && (/^image\//.test(opened.value.mime || opened.value.content_type || '')
   || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
-const openedHtml = computed(() => props.phoneSheet && !!opened.value?.previewHtml && !!openedSrc.value)
+const openedHtml = computed(() => !!opened.value?.previewHtml && !!openedSrc.value)
 const openedText = ref('')
 watch(() => props.fileToOpen, a => {
   opened.value = a || null

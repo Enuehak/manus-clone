@@ -568,7 +568,15 @@ def image_generation_and_slide_deck_cards(c):
             expect(rendered).to_be_visible()
             if file == slides:
                 rendered.tap()
-                expect(frame.get_by_role('heading', name='What ships')).to_be_visible()
+                second_slide = frame.get_by_role('heading', name='What ships')
+                expect(second_slide).to_be_visible()
+                q.set_viewport_size({'width': 800, 'height': 695})
+                expect(q.locator('[data-test=pc]')).not_to_have_class(re.compile(r'\bpc--sheet\b'))
+                expect(q.locator('[data-test=pc-editor]')).to_be_hidden(timeout=2000)
+                expect(second_slide).to_be_visible()
+                q.set_viewport_size({'width': 393, 'height': 695})
+                expect(q.locator('[data-test=pc]')).to_have_class(re.compile(r'\bpc--sheet\b'))
+                expect(second_slide).to_be_visible()
             q.screenshot(path=f'{A.shots}/mobile-share-{file["name"]}.png')
             q.locator('[data-test=pc-hide]').tap()
 
