@@ -131,7 +131,9 @@ def row_tiers(row) -> dict[str, str]:
     """The saved placement on an api_keys row ({} when none was saved)."""
     keys = row.keys() if hasattr(row, "keys") else row
     saved = _loads(row["tiers"] if "tiers" in keys else None, {})
-    return {t: str(saved[t]) for t in TIERS if saved.get(t)}
+    # a model the key no longer lists (re-registered with another catalogue) is not routed to
+    listed = set(_loads(row["models"] if "models" in keys else None, []))
+    return {t: str(saved[t]) for t in TIERS if saved.get(t) and (not listed or saved[t] in listed)}
 
 
 def model_for(row, thinking_mode: str | None) -> str | None:

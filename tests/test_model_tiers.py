@@ -150,6 +150,16 @@ def test_save_validates_and_routes_by_thinking_mode():
     assert _llm_for("builtin", "deep") == (None, {})
 
 
+def test_placement_on_a_model_the_key_lost_falls_back():
+    mid = keychat.store_key(KEY, "gemini", GEMINI)["id"]
+    tiers.save(mid, {"fast": "gemini-2.0-flash-lite", "deep": "gemini-2.5-pro"})
+    assert keychat.store_key(KEY, "gemini", ["gemini-2.5-pro", "gemini-2.5-flash"])["id"] == mid   # same row
+    assert tiers.get(mid)["tiers"] == {"deep": "gemini-2.5-pro"}
+    default = get_db().x("SELECT default_model FROM api_keys WHERE id=?", (mid,))[0]["default_model"]
+    assert _llm_for(mid, "fast")[0] == "gemini/" + default
+    assert _llm_for(mid, "deep")[0] == "gemini/gemini-2.5-pro"
+
+
 def test_runner_gets_the_model_of_its_thinking_mode(monkeypatch):
     rec = keychat.store_key(KEY, "gemini", GEMINI)
     tiers.save(rec["id"], {"fast": "gemini-2.5-flash-lite", "balanced": "gemini-2.5-flash", "deep": "gemini-2.5-pro"})
