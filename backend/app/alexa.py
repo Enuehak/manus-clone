@@ -17,9 +17,15 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
+import xml.etree.ElementTree as ET
 from typing import Callable
+from xml.sax.saxutils import quoteattr
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+
+from . import tts
 
 from .config import settings
 from .db import get_db
@@ -91,6 +97,123 @@ def speech(text: str, end_session: bool = True, reprompt: str = "") -> dict:
 def empty_response() -> dict:
     """For SessionEndedRequest / System.ExceptionEncountered: Alexa ignores the body, only 200 matters."""
     return {"version": "1.0", "response": {"shouldEndSession": True}}
+
+
+def audio_speech(url: str) -> dict:
+    """outputSpeech that plays one MP3 (`url` must be HTTPS; the attribute is XML-escaped)."""
+    return {"type": "SSML", "ssml": f"<speak><audio src={quoteattr(url)}/></speak>"}
+
+
+MAX_SSML = 8000       # Alexa: outputSpeech at most 8000 characters
+MAX_AUDIO_TAGS = 5    # Alexa: at most five <audio> tags in one response
+
+
+def response_problems(resp: object) -> list[str]:
+    """Check a response body against the Alexa Skills Kit response format ([] = valid).
+
+    Covers what this skill emits: version, outputSpeech (PlainText | SSML), reprompt, shouldEndSession,
+    and for SSML: well-formed XML, a single <speak> root, <audio> with an HTTPS .mp3 src, size limits.
+    """
+    out: list[str] = []
+    if not isinstance(resp, dict):
+        return ["response must be a JSON object"]
+    if resp.get("version") != "1.0":
+        out.append('version must be "1.0"')
+    body = resp.get("response")
+    if not isinstance(body, dict):
+        return out + ["response.response must be an object"]
+    if "shouldEndSession" in body and not isinstance(body["shouldEndSession"], bool):
+        out.append("shouldEndSession must be a boolean")
+    speeches = [("outputSpeech", body.get("outputSpeech"))]
+    if "reprompt" in body:
+        rp = body["reprompt"]
+        speeches.append(("reprompt.outputSpeech", rp.get("outputSpeech") if isinstance(rp, dict) else None))
+        if body.get("shouldEndSession") is True:
+            out.append("reprompt is ignored when shouldEndSession is true")
+    for where, sp in speeches:
+        if sp is None and where == "outputSpeech":
+            continue  # an empty response is valid (SessionEndedRequest)
+        if not isinstance(sp, dict):
+            out.append(f"{where} must be an object"); continue
+        kind = sp.get("type")
+        if kind == "PlainText":
+            if not isinstance(sp.get("text"), str) or not sp["text"].strip():
+                out.append(f"{where}.text must be a non-empty string")
+            elif len(sp["text"]) > MAX_SSML:
+                out.append(f"{where}.text longer than {MAX_SSML} characters")
+        elif kind == "SSML":
+            out += [f"{where}: {p}" for p in ssml_problems(sp.get("ssml"))]
+        else:
+            out.append(f"{where}.type must be PlainText or SSML")
+    return out
+
+
+def ssml_problems(ssml: object) -> list[str]:
+    if not isinstance(ssml, str) or not ssml.strip():
+        return ["ssml must be a non-empty string"]
+    out = []
+    if len(ssml) > MAX_SSML:
+        out.append(f"ssml longer than {MAX_SSML} characters")
+    try:
+        root = ET.fromstring(ssml)
+    except ET.ParseError as e:
+        return out + [f"ssml is not well-formed XML ({e})"]
+    if root.tag != "speak":
+        out.append("ssml root must be <speak>")
+    audios = list(root.iter("audio"))
+    if len(audios) > MAX_AUDIO_TAGS:
+        out.append(f"more than {MAX_AUDIO_TAGS} <audio> tags")
+    for a in audios:
+        src = a.get("src") or ""
+        if not src.startswith("https://") and not src.startswith("soundbank://"):
+            out.append("audio src must be HTTPS")
+        elif src.startswith("https://") and not src.split("?", 1)[0].lower().endswith(".mp3"):
+            out.append("audio src must be an .mp3 file")
+    if not audios and not "".join(root.itertext()).strip():
+        out.append("ssml says nothing")
+    return out
+
+
+_HANGUL = re.compile(r"[\uac00-\ud7a3]")
+_FIXED = {v for table in STRINGS.values() for v in table.values()}
+
+
+def public_base(request: Request | None) -> str:
+    """HTTPS origin Alexa can fetch audio from: PUBLIC_BASE_URL, else the forwarded host of this request."""
+    base = str(settings.public_base_url or "").strip().rstrip("/")
+    if not base and request is not None:
+        h = request.headers
+        proto = (h.get("x-forwarded-proto") or request.url.scheme or "").split(",")[0].strip()
+        host = (h.get("x-forwarded-host") or h.get("host") or "").split(",")[0].strip()
+        if host and re.fullmatch(r"[A-Za-z0-9.\-]+(:\d+)?", host):
+            base = f"{proto}://{host}"
+    return base if base.startswith("https://") else ""
+
+
+async def with_audio(resp: dict, base: str, budget: float) -> dict:
+    """Swap a PlainText answer for an MP3 `<audio>` answer when that is possible in time.
+
+    Any failure (no HTTPS base, engine down, over budget, invalid result) leaves the PlainText answer
+    untouched, so the speaker always says something.
+    """
+    mode = str(settings.alexa_audio or "fixed").strip().lower()
+    body = resp.get("response") if isinstance(resp, dict) else None
+    sp = body.get("outputSpeech") if isinstance(body, dict) else None
+    if mode in ("off", "0", "no") or not base or not isinstance(sp, dict) or sp.get("type") != "PlainText":
+        return resp
+    text = str(sp.get("text") or "")
+    ko = bool(_HANGUL.search(text))
+    if not text or (mode != "always" and not ko) or budget <= 0.2:
+        return resp
+    if mode not in ("auto", "always") and text not in _FIXED:
+        return resp  # default: only the built-in prompts leave this server; a model answer may hold private memory
+    try:
+        aid = await asyncio.wait_for(tts.synthesize(text, "ko" if ko else "en"),
+                                     timeout=min(budget, settings.alexa_tts_timeout))
+    except Exception:
+        return resp
+    candidate = {**resp, "response": {**body, "outputSpeech": audio_speech(f"{base}/api/v1/alexa/audio/{aid}.mp3")}}
+    return candidate if not response_problems(candidate) else resp
 
 
 def to_speech(text: str, limit: int = MAX_SPEECH) -> str:
@@ -295,4 +418,20 @@ async def webhook(request: Request) -> dict:
         raise HTTPException(400, "body must be a JSON object")
     if not skill_allowed(payload, settings.alexa_skill_id):
         raise HTTPException(403, "skill id mismatch")
-    return await handle_request(payload, start_run=_start_background_run)
+    t0 = time.monotonic()
+    resp = await handle_request(payload, start_run=_start_background_run)
+    return await with_audio(resp, public_base(request), ALEXA_DEADLINE - (time.monotonic() - t0))
+
+
+ALEXA_DEADLINE = 7.5  # Alexa gives up at ~8 s; leave room for the network
+
+
+@router.get("/api/v1/alexa/audio/{name}")
+def audio(name: str):
+    """The MP3 an `<audio>` tag points at. Public (Alexa sends no token); ids are unguessable hashes."""
+    if not name.endswith(".mp3"):
+        raise HTTPException(404, "not found")
+    path = tts.audio_path(name[:-4])
+    if not path:
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "public, max-age=86400"})
