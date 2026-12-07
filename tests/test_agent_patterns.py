@@ -65,3 +65,31 @@ def test_dedup_allows_actions_on_refreshed_state(monkeypatch, calls):
     monkeypatch.setattr(loop.settings, "max_turns_per_step", 10)
     asyncio.run(runner._act(None, {"id": "1"}, "Inspect the browser and files", "", []))
     assert recorded == calls
+
+
+def test_subagent_takeover_suspends_parent_budget(monkeypatch):
+    async def run():
+        from app.agent.recovery import Budget, BudgetExceeded
+
+        runner = loop.Runner(loop.get_db().create_session(), thinking_mode="fast")
+        runner.budget = Budget(0.1, 1000)
+        waiting = asyncio.Event()
+
+        async def emit(event, data):
+            if event == "status_update" and data["agent_status"] == "waiting":
+                waiting.set()
+
+        async def finish_after_takeover():
+            await asyncio.gather(runner._take_control({"id": "1"}, 0, "captcha"))
+            await asyncio.sleep(1)
+
+        monkeypatch.setattr(runner.s, "emit", emit)
+        parent = asyncio.create_task(runner.budget.run(finish_after_takeover))
+        await asyncio.wait_for(waiting.wait(), 1)
+        await asyncio.sleep(0.15)
+        assert not parent.done()
+        runner.takeover.set()
+        with pytest.raises(BudgetExceeded, match="time budget exhausted"):
+            await asyncio.wait_for(parent, 0.5)
+
+    asyncio.run(run())

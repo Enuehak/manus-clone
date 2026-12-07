@@ -172,17 +172,16 @@ class Runner:
                 return
             self.takeover = asyncio.Event()
             self._had_takeover = True
-            started = time.monotonic()
-            await self.s.emit("agent_activity", {"kind": "takeover", "step_id": st["id"], "reason": reason})
-            await self.s.emit("status_update", {"agent_status": "waiting"})
-            get_db().update_session(self.sid, status="waiting")
-            try:
-                await asyncio.wait_for(self.takeover.wait(), timeout=600)
-            except TimeoutError:
-                raise BudgetExceeded("human confirmation timed out") from None
-            finally:
-                self.takeover = None
-            self.budget.deadline += time.monotonic() - started
+            with self.budget.pause():
+                try:
+                    await self.s.emit("agent_activity", {"kind": "takeover", "step_id": st["id"], "reason": reason})
+                    await self.s.emit("status_update", {"agent_status": "waiting"})
+                    get_db().update_session(self.sid, status="waiting")
+                    await asyncio.wait_for(self.takeover.wait(), timeout=600)
+                except TimeoutError:
+                    raise BudgetExceeded("human confirmation timed out") from None
+                finally:
+                    self.takeover = None
             self._browser_epoch += 1
             get_db().update_session(self.sid, status="running")
             await self.s.emit("status_update", {"agent_status": "running"})

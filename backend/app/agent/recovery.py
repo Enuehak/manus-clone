@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from contextlib import contextmanager
 
 
 class BudgetExceeded(Exception):
@@ -13,14 +14,36 @@ class Budget:
     def __init__(self, seconds: float, tokens: int):
         self.deadline = time.monotonic() + seconds
         self.tokens = tokens
+        self._paused_at = None
+        self._timeouts: set[asyncio.Timeout] = set()
+
+    @contextmanager
+    def pause(self):
+        self._paused_at = time.monotonic()
+        for scope in self._timeouts:
+            if not scope.expired():
+                scope.reschedule(None)
+        try:
+            yield
+        finally:
+            self.deadline += time.monotonic() - self._paused_at
+            self._paused_at = None
+            remaining = self.deadline - time.monotonic()
+            for scope in self._timeouts:
+                if not scope.expired():
+                    scope.reschedule(asyncio.get_running_loop().time() + remaining)
 
     async def run(self, call, *args):
-        remaining = self.deadline - time.monotonic()
+        remaining = self.deadline - (self._paused_at if self._paused_at is not None else time.monotonic())
         if remaining <= 0:
             raise BudgetExceeded("time budget exhausted")
         try:
-            async with asyncio.timeout(remaining) as scope:
-                return await call(*args)
+            async with asyncio.timeout(remaining if self._paused_at is None else None) as scope:
+                self._timeouts.add(scope)
+                try:
+                    return await call(*args)
+                finally:
+                    self._timeouts.remove(scope)
         except TimeoutError:
             if scope.expired():
                 raise BudgetExceeded("time budget exhausted") from None
