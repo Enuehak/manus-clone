@@ -24,7 +24,7 @@ from app.config import settings
 from app.db import DB, get_db, set_db
 from app.llm import MockLLM
 from app.main import app
-from app.manus_v2 import common, files, messages, outbound, pending, tasks, webhooks
+from app.manus_v2 import common, files, messages, outbound, pending, store, tasks, webhooks
 from app.sandbox.base import K8sSandbox, LocalSandbox
 
 ADMIN = {"authorization": "Bearer fixture-app-token"}
@@ -417,7 +417,40 @@ def test_startup_preserves_attachments_owned_by_another_database(local, monkeypa
         }))
         settled(restarted, sid)
         restarted.portal.call(finish_turn)
-        assert not list(files.storage_dir().rglob("attachment_*"))
+        assert not list(files.attachment_dir().glob("attachment_*"))
+        assert list(files.storage_dir().rglob("attachment_*")) == ([retained] if legacy else [])
+
+
+def test_both_databases_can_migrate_the_same_legacy_attachment(local, tmp_path):
+    original_db = get_db()
+    source = store.new_id("attachment")
+    legacy = files.filepath(source)
+    legacy.write_bytes(b"shared input")
+    inputs = [["input.txt", source, "text/plain"]]
+    first = original_db.create_session()
+    store.put("task_inputs", first, inputs)
+    other_db = DB(str(tmp_path / "other.db"))
+
+    try:
+        set_db(other_db)
+        second = other_db.create_session()
+        store.put("task_inputs", second, inputs)
+        set_db(original_db)
+        with TestClient(app):
+            first_copy = files.attachment_dir() / source
+            assert first_copy.read_bytes() == b"shared input"
+
+        set_db(other_db)
+        with TestClient(app) as restarted:
+            second_copy = files.attachment_dir() / source
+            assert second_copy.read_bytes() == b"shared input"
+            assert second_copy != first_copy
+            restarted.headers["x-manus-api-key"] = issue(restarted)
+            success(post(restarted, "task.delete", task_id=second))
+            assert not second_copy.exists()
+            assert first_copy.read_bytes() == legacy.read_bytes() == b"shared input"
+    finally:
+        set_db(original_db)
 
 
 def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch):

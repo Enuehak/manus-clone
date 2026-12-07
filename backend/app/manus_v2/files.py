@@ -2,7 +2,9 @@ import base64
 import hmac
 import json
 import secrets
+import shutil
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
@@ -68,7 +70,14 @@ def remove_orphaned_attachments():
     for source in retained:
         legacy = root / source
         if legacy.is_file() and not (directory / source).exists():
-            legacy.rename(attachment_filepath(source))
+            destination = attachment_filepath(source)
+            with NamedTemporaryFile(dir=directory, prefix="attachment_migration_", delete=False) as output:
+                temporary = Path(output.name)
+            try:
+                shutil.copyfile(legacy, temporary)
+                temporary.replace(destination)
+            finally:
+                temporary.unlink(missing_ok=True)
     for path in directory.glob("attachment_*"):
         if path.name not in retained:
             path.unlink(missing_ok=True)
