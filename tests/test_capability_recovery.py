@@ -294,6 +294,19 @@ def test_context_compaction_keeps_action_at_end_of_correction_after_later_tool_r
     assert sum(len(m["content"]) for m in bounded) <= 12000
 
 
+def test_context_compaction_preserves_latest_tool_result_when_anchors_fill_budget():
+    task = {"role": "user", "content": "task " * 925}
+    correction = {"role": "user", "content": "New instruction from user: " + "context " * 800 + " Verify revised.txt."}
+    old = {"role": "user", "content": "Tool result: " + "obsolete " * 50}
+    latest = {"role": "user", "content": "Tool result: " + "log " * 200 + "Final count: 567."}
+    msgs = [{"role": "system", "content": "contract"}, task, old, latest, correction]
+    bounded = loop._bounded_messages(msgs, budget=12000)
+    assert bounded[:2] == msgs[:2]
+    assert bounded[-2:] == [latest, correction]
+    assert old not in bounded
+    assert sum(len(m["content"]) for m in bounded) <= 12000
+
+
 def test_clarification_and_reasonable_default(monkeypatch, tmp_path):
     ask = runner(monkeypatch, call("message_ask_user", text="Which record: Alpha or Beta?"))
     monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(update_session=lambda *a, **kw: None))

@@ -223,28 +223,30 @@ def _bounded_messages(messages: list[dict], budget: int = 12000) -> list[dict]:
     correction = next((i for i in range(len(messages) - 1, 1, -1)
                        if messages[i]["role"] == "user" and messages[i]["content"].startswith("New instruction from user")),
                       None)
-    retained = {correction: messages[correction]} if correction is not None else {}
-    pinned_size = sum(len(m["content"]) for m in retained.values())
-    left = max(0, budget - sum(len(m["content"]) for m in head) - pinned_size - 1600)
-    tail_count = 0
+    latest_tool = next((i for i in range(len(messages) - 1, 1, -1)
+                        if messages[i]["role"] == "user" and messages[i]["content"].startswith("Tool result:")), None)
+    retained = {i: messages[i] for i in (correction, latest_tool) if i is not None}
+    left = max(0, budget - sum(len(m["content"]) for m in [*head, *retained.values()]))
+    summary_budget = min(1600, left)
+    left -= summary_budget
     for i in range(len(messages) - 1, 1, -1):
-        if i == correction:
+        if i in retained:
             continue
         m = messages[i]
-        if left <= 0 or (len(m["content"]) > left and tail_count):
+        if len(m["content"]) > left:
             break
-        retained[i] = {**m, "content": m["content"][:left]}
-        left -= len(retained[i]["content"])
-        tail_count += 1
+        retained[i] = m
+        left -= len(m["content"])
     old = [m for i, m in enumerate(messages[2:], 2) if i not in retained]
     notes = []
     for m in old:
         text = m["content"]
         if text.startswith(("Tool result:", "New instruction from user", "Verifier found")):
             notes.append(text[:260])
-    summary = {"role": "user", "content": "Earlier observations were compacted; workspace state is retained.\n"
-               + "\n".join(notes)[-1400:]}
-    return [*head, summary, *(retained[i] for i in sorted(retained))]
+    summary = "Earlier observations were compacted; workspace state is retained.\n" + "\n".join(notes)[-1400:]
+    if summary_budget >= 80:
+        head.append({"role": "user", "content": summary[:summary_budget]})
+    return [*head, *(retained[i] for i in sorted(retained))]
 
 
 class ToolCtx:
