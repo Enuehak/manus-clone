@@ -798,6 +798,21 @@ def workspace_library_and_search_desktop_and_mobile(c):
             p.wait_for_url(re.compile(r'#/task/' + sid))
 
 
+@test
+def workspace_project_task_title_keeps_boundary_emoji(c):
+    p = c.page
+    project = c.ctx.request.post(BASE + '/api/v1/projects', data={'name': 'Unicode title regression'}).json()
+    p.goto(BASE + '/#/project/' + project['id'])
+    title = 'a' * 59 + '😀'
+    p.locator('textarea').fill(title + ' rest of the prompt')
+    with p.expect_response(lambda r: r.url.endswith('/api/v1/sessions') and r.request.method == 'POST') as created:
+        p.locator('textarea').press('Enter')
+    assert created.value.status == 201
+    assert created.value.json()['title'] == title
+    p.wait_for_url(re.compile(r'#/task/' + created.value.json()['id']))
+    wait_done(p)
+
+
 def main():
     res = []
     with sync_playwright() as pw:

@@ -110,15 +110,16 @@ export function openTask(id){
 function localEcho(text){store.current.events.push({event:'message',type:'message',local:true,data:{role:'user',content:text},ts:Date.now()})}
 // after a key is registered the session has its own model_id (API_CONTRACT §"chat API keys"); send it back
 const modelArg=()=>store.current?.modelId||null
+const shortTitle=text=>Array.from(text).slice(0,60).join('')
 export function startTask(text, existingId){
   const id=existingId||(crypto.randomUUID?.()||String(Date.now()))
   const shown=maskSecrets(text)
-  openTask(id);store.current.title=shown.slice(0,60);store.current.status='running';store.current.startedAt=Date.now()
+  openTask(id);store.current.title=shortTitle(shown);store.current.status='running';store.current.startedAt=Date.now()
   localEcho(shown);client?.chat(text, [], prefs.thinking, null) // queued until the server answers `joined`
   return id
 }
 export async function startProjectTask(text, project){
-  const task=await api('sessions','POST',{title:maskSecrets(text).slice(0,60),project_id:project.id})
+  const task=await api('sessions','POST',{title:shortTitle(maskSecrets(text)),project_id:project.id})
   go(taskUrl(startTask(text,task.id)))
 }
 export const sendMessage=t=>{localEcho(maskSecrets(t));client?.chat(t, [], prefs.thinking, modelArg())}
