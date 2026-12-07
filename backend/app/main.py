@@ -485,6 +485,9 @@ async def sandbox_vnc(sid: str):
     async with personal.computer_use_lock:
         if not personal.computer_use_enabled():
             raise HTTPException(403, "Computer Use is disabled")
+        runner = runners.get(sid)
+        if runner and runner.takeover:
+            return {"mode": "screenshot", "reason": "", "input_url": f"/api/v1/sandbox/{sid}/input"}
         return await sbx.vnc_info()
 
 
@@ -511,9 +514,30 @@ async def sandbox_input(sid: str, body: InputBody):
         raise HTTPException(403, "Computer Use is disabled")
     args = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
-        return await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None))
+        runner = runners.get(sid)
+        gate = runner.takeover if runner else None
+        result = await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None), takeover=bool(gate))
+        if gate and (reason := result.get("requires_user")):
+            await runner.update_takeover_reason(gate, reason)
+        return result
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e)[:400])
+
+
+@app.post("/api/v1/sandbox/{sid}/resume")
+async def sandbox_resume(sid: str):
+    sbx, runner = LIVE_SANDBOXES.get(sid), runners.get(sid)
+    if not sbx or not runner:
+        raise HTTPException(404, "no live sandbox for this session")
+    if not personal.computer_use_enabled():
+        raise HTTPException(403, "Computer Use is disabled")
+    try:
+        ready = await runner.resume_browser(sbx)
+    except RuntimeError:
+        raise HTTPException(409, "could not verify the live browser state") from None
+    if not ready:
+        raise HTTPException(409, "human verification is still pending or no takeover is active")
+    return {"ok": True}
 
 
 @app.get("/api/v1/sessions/{sid}/events")

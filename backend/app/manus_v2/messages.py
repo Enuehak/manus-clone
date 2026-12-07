@@ -83,7 +83,7 @@ async def parse(data):
             if source == "file_id":
                 upload = files.uploaded(value)
                 name = files.filename(string(part, "filename", upload["filename"]))
-                path = files.filepath(store.new_id("attachment"))
+                path = files.attachment_filepath(store.new_id("attachment"))
                 temporary.append(path)
                 with files.filepath(upload["id"]).open("rb") as input_file:
                     files.check_storage(upload["bytes"], purge_expired=True)
@@ -95,7 +95,7 @@ async def parse(data):
                     outbound.checked_url(value, https_only=False)
                 fallback = Path(urlsplit(value).path).name if source == "file_url" else ""
                 name = files.filename(string(part, "filename", fallback or "attachment.bin"))
-                path = files.filepath(store.new_id("attachment"))
+                path = files.attachment_filepath(store.new_id("attachment"))
                 temporary.append(path)
                 if source == "file_url":
                     await remote_file(value, path)

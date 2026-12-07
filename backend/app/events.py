@@ -18,6 +18,7 @@ EVENT_TYPES = {
     "terminal_update", "file_update",
     # extensions
     "thinking",        # per-step one-line status text ("Checking installed packages")
+    "agent_activity",
     "intent",          # intent expansion result
     "subagent",        # parallel worker lifecycle
     "sandbox",         # sandbox lifecycle (+ vnc_url)

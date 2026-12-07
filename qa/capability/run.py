@@ -16,6 +16,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from checkpoint import completed, record
 from tasks import BROWSER, SOURCES, TASKS
 
 
@@ -85,10 +86,13 @@ class Quota:
         self.model = model
         self.calls = self.retries = self.errors = 0
         self.last_error = ""
+        self.blocked = ""
         self.next_call = 0.0
         litellm.acompletion = self.complete
 
     async def complete(self, **kwargs):
+        if self.blocked:
+            raise RuntimeError(self.blocked)
         kwargs["num_retries"] = 0
         kwargs["temperature"] = 0
         if self.model == "groq":
@@ -106,6 +110,16 @@ class Quota:
                 status = getattr(e, "status_code", None)
                 self.errors += 1
                 self.last_error = f"HTTP {status}" if status else type(e).__name__
+                if status in (401, 403, 404):
+                    self.blocked = self.last_error
+                if status == 429:
+                    details = str(e).casefold()
+                    if re.search(r"\b(?:rpd|tpd)\b|per[ _-]?day|daily quota|daily limit", details):
+                        self.blocked = "HTTP 429 (daily quota)"
+                    elif attempt == 2:
+                        self.blocked = "HTTP 429 (retryable quota)"
+                if self.blocked:
+                    raise RuntimeError(self.blocked) from None
                 if status != 429 or attempt == 2:
                     # LiteLLM exceptions can include complete upstream URLs and prompts.
                     raise RuntimeError(self.last_error) from None
@@ -214,6 +228,7 @@ async def run(args, site, storage):
     from app.events import streams
     from app.sandbox.base import LocalSandbox
     quota = Quota(args.model)
+    seen = completed(args.output, "task")
     selected = TASKS if args.suite == "general" else BROWSER
     if args.only:
         selected = [t for t in selected if t.id in args.only]
@@ -221,6 +236,8 @@ async def run(args, site, storage):
         raise SystemExit("no matching tasks")
     with args.output.open("a", encoding="utf-8", buffering=1) as output:
         for task in selected:
+            if task.id in seen:
+                continue
             db = DB(str(Path(storage) / f"{uuid4().hex}.db"))
             set_db(db)
             sid = db.create_session()
@@ -284,10 +301,9 @@ async def run(args, site, storage):
                            "tool failure: " + ", ".join(sorted({t["function"] for t in failed})) if failed else
                            "one or more steps failed" if any(e["status"] == "failed" for e in steps) else
                            "artifact or browser state did not match"))
-            print(json.dumps(row, ensure_ascii=False), file=output)
-            print(json.dumps(row, ensure_ascii=False), flush=True)
             streams.drop(sid)
             Fixture.records.pop(key)
+            record(output, row, quota)
 
 
 def main():

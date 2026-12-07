@@ -149,7 +149,7 @@ def clear_queue(sid):
 
 def clear_inputs(sid):
     for _, source, _ in store.take("task_inputs", sid) or ():
-        files.filepath(source).unlink(missing_ok=True)
+        (files.attachment_dir() / source).unlink(missing_ok=True)
 
 
 async def prepared_turn(request, sid, data, meta):
@@ -175,7 +175,7 @@ def launch(sid, turn):
     shape = meta.get("structured_output_schema")
     start_seq = get_db().max_seq(sid)
     previous = store.get("task_inputs", sid) or []
-    staged = ([(name, files.filepath(source), mime) for name, source, mime in previous]
+    staged = ([(name, files.retained_attachment_filepath(source), mime) for name, source, mime in previous]
               + turn["attachments"] + turn["project_attachments"])
     rows = [{"filename": name, "path": messages.attachment_path(i, name), "mime_type": mime}
             for i, (name, _path, mime) in enumerate(staged)]

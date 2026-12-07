@@ -686,10 +686,10 @@ def test_ws_all_search_providers_failed_reports_korean_reason_in_final_chat(mock
 def test_ws_empty_search_allows_a_broader_query(mock_http, monkeypatch):
     monkeypatch.delenv("SEARXNG_URL", raising=False)
     mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(
-        200, text=DDG_HTML if r.content == b"q=Python&kl=wt-wt" else "<html>No results</html>")
+        200, text=DDG_HTML if r.content == b"q=Routes&kl=wt-wt" else "<html>No results</html>")
     mock_http["GET en.wikipedia.org/w/rest.php/v1/search/page"] = lambda r: httpx.Response(200, json={"pages": []})
     evs = _ws_run(_script([["web_search", {"query": "obscure Python query"}],
-                          ["web_search", {"query": "Python"}]]), "search-broadened")
+                          ["web_search", {"query": "Routes"}]]), "search-broadened")
     results = [f["data"]["content"] for f in evs if f["event"] == "tool" and f["data"]["status"] == "called"]
     assert len(results) == 2
     assert results[0]["results"] == [] and not results[0].get("search_exhausted")
@@ -985,3 +985,18 @@ def test_relevant_memory_drops_unrelated_task_results():
     assert loopmod.relevant_memory("anything", None) == []
     acme = [{"kind": "task_result", "content": "Acme report: saved as out.pdf"}]
     assert loopmod.relevant_memory("Update Acme", acme) == acme
+
+
+def test_auto_search_skips_engines_that_answer_with_unrelated_pages(mock_http, monkeypatch):
+    monkeypatch.delenv("SEARXNG_URL", raising=False)
+    rss = "<rss><channel><item><title>Savings for teens</title><link>https://bank.example/a</link></item></channel></rss>"
+    naver = ('<a href="https://search.naver.com/x">네이버 통합검색 바로가기</a>'
+             '<a href="https://namu.wiki/w/liz">리즈(IVE) - 나무위키</a>'
+             '<a href="https://namu.wiki/w/liz">아이브 리즈는 2004년 11월 21일생이다.</a>')
+    mock_http["GET search.naver.com/search.naver"] = lambda r: httpx.Response(200, text=naver)
+    mock_http["GET news.google.com/rss/search"] = lambda r: httpx.Response(200, text=rss)
+    r = run(run_tool(None, "web_search", {"query": "아이브 리즈 나이"}))
+    assert r["engine"] == "naver"
+    assert r["results"] == [{"title": "리즈(IVE) - 나무위키", "url": "https://namu.wiki/w/liz",
+                             "snippet": "아이브 리즈는 2004년 11월 21일생이다."}]
+    assert web.relevant("아이브 리즈 나이", web.parse_rss(rss, 5)) == []

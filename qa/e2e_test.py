@@ -6,11 +6,14 @@ web_search runs the real parser against the local fixture; browser_navigate/web_
 Prints PASS/FAIL per test and a summary; exit code = number of failures."""
 import json, os, re, sys, time, traceback, argparse
 from datetime import datetime, timedelta
+from urllib.parse import quote
+
 from playwright.sync_api import sync_playwright, expect
 
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localhost:5173'); ap.add_argument('--preview', default='http://localhost:4180')
 ap.add_argument('-k', default=''); ap.add_argument('--shots', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screens')); A = ap.parse_args()
 BASE = A.base
+WRITE_HELLO_ACK = "On it: 'Write hello'."
 TESTS = []
 def test(f): TESTS.append(f); return f
 
@@ -77,7 +80,7 @@ def task_creation_sends_v2_frames_in_order(c):
 @test
 def streaming_messages_title_thinking(c):
     p = c.page; start_task(p, 'Write hello')
-    expect(p.locator('.row--agent .md').first).to_contain_text('Got it', timeout=5000)  # bug (1)
+    expect(p.locator('.row--agent .md').first).to_have_text(WRITE_HELLO_ACK, timeout=5000)  # bug (1)
     expect(p.locator('[data-test=task-title]')).to_have_text('Mock task', timeout=10000)
     expect(p.locator('.row--agent .md', has_text='Plan ready.')).to_be_visible()
     tl = p.locator('.thinking-line .th-shimmer'); expect(tl).to_be_visible()
@@ -88,7 +91,7 @@ def streaming_messages_title_thinking(c):
     p.wait_for_timeout(300)
     p.screenshot(path=f'{A.shots}/task-midrun.png')
     wait_done(p)
-    assert p.locator('.row--agent .md', has_text='Got it').count() == 1, 'duplicate ack'
+    assert p.locator('.row--agent .md', has_text=WRITE_HELLO_ACK).count() == 1, 'duplicate ack'
     assert p.locator('.bubble--user').count() == 1, 'user message duplicated'
     assert p.locator('.bubble--user.pending').count() == 0, 'optimistic echo never reconciled'
     p.screenshot(path=f'{A.shots}/task-done.png')
@@ -195,7 +198,7 @@ def resume_after_reload(c):
     expect(p.locator('[data-test=task-title]')).to_have_text('Mock task')
     expect(p.locator('.tool-chip').first).to_be_visible()
     wait_done(p)
-    assert p.locator('.row--agent .md', has_text='Got it').count() == 1
+    assert p.locator('.row--agent .md', has_text=WRITE_HELLO_ACK).count() == 1
     assert p.locator('.tool-chip').count() == 0, 'completed step groups should fold'
     p.locator('.stepgrp .step').first.click()   # unfold step 1: exactly its 2 tools, no duplicates from replay+live
     expect(p.locator('.tool-chip')).to_have_count(2)
@@ -868,6 +871,7 @@ def model_picker_on_a_phone(c):
     ctx = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, device_scale_factor=3, is_mobile=True,
                                     has_touch=True, locale='ko-KR', color_scheme='dark')
     try:
+        assert ctx.request.post(BASE + '/api/session').ok
         p = ctx.new_page(); errs = []
         p.on('pageerror', lambda e: errs.append(str(e)))
         p.goto(BASE + '/#/'); p.fill('textarea', 'register this api key ' + GEMINI_FAKE[:-4] + 'p3Wd'); p.locator('button.send').tap()
@@ -890,6 +894,63 @@ def model_picker_on_a_phone(c):
         assert not errs, errs
     finally:
         ctx.close()
+
+
+@test
+def manual_verification_code_pauses_until_submitted(c):
+    p = c.page
+    p.add_init_script("Object.defineProperty(navigator, 'language', {get: () => 'ko-KR'})")
+    fixture = """<form onsubmit="event.preventDefault(); this.replaceWith('Verification complete')">
+      <input autofocus required pattern="[0-9]{6}" autocomplete="one-time-code" aria-label="Verification code">
+      <button>Verify</button></form>"""
+    sid = start_task(p, script(['browser_navigate', {'url': 'data:text/html,' + quote(fixture)}],
+                               ['browser_extract', {}]))
+    card = p.locator('[data-test=activity-takeover]')
+    expect(card).to_contain_text('인증코드 직접 입력', timeout=30000)
+    card.get_by_role('button', name='제어권 가져오기').click()
+    expect(p.locator('[data-test=live-frame]')).to_be_visible()
+    finish = p.get_by_role('button', name='인증 완료', exact=True)
+    resume = lambda r: r.url.endswith(f'/sandbox/{sid}/resume')
+    with p.expect_response(resume) as early:
+        finish.click()
+    assert early.value.status == 409
+    expect(p.get_by_role('alert')).to_contain_text('아직 사용자 인증이 필요')
+    p.screenshot(path=f'{A.shots}/manual-verification-ko.png')
+
+    field = p.locator('[data-test=live-type]')
+    expect(field).to_have_attribute('type', 'password')
+    field.fill('135790')
+    with p.expect_response(lambda r: r.url.endswith(f'/sandbox/{sid}/input')
+                           and r.request.post_data_json.get('action') == 'key') as submitted:
+        field.press('Enter')
+    assert submitted.value.ok
+    with p.expect_response(resume) as completed:
+        finish.click()
+    assert completed.value.ok
+    expect(p.locator('[data-test=live-control]')).to_have_count(0)
+    wait_done(p)
+    assert any(f.get('event') == 'tool' and
+               f.get('data', {}).get('content', {}).get('text') == 'Verification complete' for f in c.recv)
+
+
+@test
+def captcha_takeover_updates_to_framed_verification_code(c):
+    p = c.page
+    p.add_init_script("Object.defineProperty(navigator, 'language', {get: () => 'ko-KR'})")
+    fixture = """<button autofocus data-captcha onclick="this.remove(); document.getElementById('frame').hidden = false">Continue</button>
+      <iframe id="frame" hidden srcdoc='<form><input autocomplete="one-time-code"></form>'></iframe>"""
+    sid = start_task(p, script(['browser_navigate', {'url': 'data:text/html,' + quote(fixture)}]))
+    card = p.locator('[data-test=activity-takeover]')
+    expect(card).to_contain_text('CAPTCHA', timeout=30000)
+    card.get_by_role('button', name='제어권 가져오기').click()
+    expect(p.locator('[data-test=live-frame]')).to_be_visible()
+    expect(p.locator('[data-test=live-type]')).to_have_attribute('type', 'password')
+    p.locator('[data-test=live-surface]').press('Enter')
+    expect(p.locator('[data-test=activity-takeover]').last).to_contain_text('인증코드 직접 입력')
+    with p.expect_response(lambda r: r.url.endswith(f'/sandbox/{sid}/resume')) as early:
+        p.get_by_role('button', name='인증 완료', exact=True).click()
+    assert early.value.status == 409
+    p.screenshot(path=f'{A.shots}/framed-verification-ko.png')
 
 
 @test
@@ -1008,11 +1069,13 @@ def mobile_share_replay_and_computer_sheet(c):
 
 
 def workspace_browser(c, mobile=False):
-    return c.ctx.browser.new_context(
+    ctx = c.ctx.browser.new_context(
         viewport={'width': 393, 'height': 695} if mobile else {'width': 1440, 'height': 900},
         device_scale_factor=3 if mobile else 1, is_mobile=mobile, has_touch=mobile,
         locale='ko-KR', color_scheme='dark',
     )
+    assert ctx.request.post(BASE + '/api/session').ok
+    return ctx
 
 
 def workspace_shot(p, layout, state):
@@ -1235,6 +1298,7 @@ def personal_pair(c, view, exercise):
                                         has_touch=mobile, locale='ko-KR', color_scheme='dark',
                                         permissions=['clipboard-read', 'clipboard-write'])
         try:
+            assert ctx.request.post(BASE + '/api/session').ok
             page = ctx.new_page()
             page.on('pageerror', lambda e: c.errors.append(str(e)))
             dialog = open_personal(page, view, mobile)
@@ -1518,7 +1582,12 @@ def main():
             c = Ctx(b); t0 = time.time()
             try:
                 t(c)
-                errs = [e for e in c.errors if 'WebSocket' not in e and not (t.__name__ == 'model_settings' and 'status of 400' in e)]  # the 400 is the expected key rejection
+                expected_status = {
+                    'model_settings': 400,
+                    'manual_verification_code_pauses_until_submitted': 409,
+                    'captcha_takeover_updates_to_framed_verification_code': 409,
+                }.get(t.__name__)
+                errs = [e for e in c.errors if 'WebSocket' not in e and f'status of {expected_status}' not in e]
                 assert not errs, f'console errors: {errs}'
                 res.append((t.__name__, 'PASS', '')); print(f'PASS {t.__name__} ({time.time()-t0:.1f}s)', flush=True)
             except Exception as e:
