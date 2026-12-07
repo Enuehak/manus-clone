@@ -76,7 +76,8 @@ const addSchedule = () => action(async () => {
   const delay = firstRun.value ? Math.ceil((new Date(firstRun.value).getTime() - Date.now()) / 1000) : 0
   if (delay < 0) { error.value = 'Choose a future time.'; return }
   if (!prompt.value.trim()) { error.value = 'Enter task instructions.'; return }
-  await api(scheduleApi, 'POST', { prompt: prompt.value.trim(), interval_seconds: interval.value, delay_seconds: delay })
+  await api(scheduleApi, 'POST', { prompt: prompt.value.trim(), interval_seconds: interval.value, delay_seconds: delay,
+    model_id: localStorage.getItem('model_id') })
   prompt.value = ''; firstRun.value = ''; interval.value = 0
   await load()
 })

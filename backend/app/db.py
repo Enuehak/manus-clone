@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS memories(
   id TEXT PRIMARY KEY, kind TEXT, content TEXT, session_id TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS schedules(
   id TEXT PRIMARY KEY, prompt TEXT, interval_seconds INTEGER, next_run REAL, enabled INTEGER DEFAULT 1,
-  last_session_id TEXT, created REAL);
+  last_session_id TEXT, created REAL, model_id TEXT);
 CREATE TABLE IF NOT EXISTS personal_settings(
   key TEXT PRIMARY KEY, value BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS personal_skills(
@@ -60,6 +60,8 @@ class DB:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(SCHEMA)
+        if not any(row["name"] == "model_id" for row in self._conn.execute("PRAGMA table_info(schedules)")):
+            self._conn.execute("ALTER TABLE schedules ADD COLUMN model_id TEXT")
         self.fts = True
         try:
             self._conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, id UNINDEXED)")

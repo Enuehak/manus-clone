@@ -4,12 +4,13 @@ interval_seconds=0 -> one-shot (disabled after it fires). Loop runs inside the s
 from __future__ import annotations
 import asyncio, os, time, uuid
 from .db import get_db
-from .models.keychat import sanitize
+from .models.keychat import llm_for, sanitize
 
 MIN_INTERVAL = 60
 
 
-def add_schedule(prompt: str, interval_seconds: int = 0, delay_seconds: int = 0, origin_session: str = "") -> dict:
+def add_schedule(prompt: str, interval_seconds: int = 0, delay_seconds: int = 0, origin_session: str = "",
+                 *, model_id: str | None = None) -> dict:
     prompt = sanitize(prompt)
     if not prompt.strip():
         raise ValueError("prompt required")
@@ -17,8 +18,11 @@ def add_schedule(prompt: str, interval_seconds: int = 0, delay_seconds: int = 0,
         raise ValueError(f"interval_seconds must be >= {MIN_INTERVAL}")
     sid = uuid.uuid4().hex[:12]
     nxt = time.time() + max(0, delay_seconds)
-    get_db().x("INSERT INTO schedules(id,prompt,interval_seconds,next_run,enabled,last_session_id,created) VALUES(?,?,?,?,1,?,?)",
-               (sid, prompt, int(interval_seconds), nxt, None, time.time()))
+    db = get_db()
+    if model_id is None and origin_session:
+        model_id = (db.get_session(origin_session) or {}).get("model_id")
+    db.x("INSERT INTO schedules(id,prompt,interval_seconds,next_run,enabled,created,model_id) VALUES(?,?,?,?,1,?,?)",
+         (sid, prompt, int(interval_seconds), nxt, time.time(), model_id))
     return {"schedule_id": sid, "prompt": prompt, "interval_seconds": int(interval_seconds), "next_run": int(nxt)}
 
 
@@ -49,12 +53,13 @@ async def tick(now: float | None = None) -> list[str]:
         rows = db.x("UPDATE schedules SET last_session_id=?, "
                     "next_run=CASE WHEN interval_seconds>0 THEN ?+interval_seconds ELSE next_run END, "
                     "enabled=CASE WHEN interval_seconds>0 THEN enabled ELSE 0 END "
-                    "WHERE id=? AND enabled=1 AND next_run<=? RETURNING prompt", (sess, now, r["id"], now))
+                    "WHERE id=? AND enabled=1 AND next_run<=? RETURNING prompt,model_id", (sess, now, r["id"], now))
         if not rows:
             continue
-        prompt = rows[0]["prompt"]
-        db.create_session(title=f"Scheduled: {prompt[:30]}", sid=sess)
-        run = runners[sess] = Runner(sess)
+        prompt, model_id = rows[0]["prompt"], rows[0]["model_id"]
+        db.create_session(title=f"Scheduled: {prompt[:30]}", model_id=model_id, sid=sess)
+        model, kwargs = llm_for(model_id)
+        run = runners[sess] = Runner(sess, model, kwargs)
         run.task = asyncio.create_task(run.run(prompt))
         started.append(sess)
     return started

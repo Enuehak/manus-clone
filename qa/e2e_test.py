@@ -778,7 +778,10 @@ def personal_automation_create_and_pause(c):
         dialog.get_by_label('작업 지시').fill(title)
         dialog.get_by_label('첫 실행').fill((datetime.now() + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'))
         dialog.get_by_label('반복').select_option('86400')
-        dialog.get_by_role('button', name='예약 작업 만들기').click()
+        page.evaluate("localStorage.setItem('model_id', 'fixture-model-id')")
+        with page.expect_request(lambda request: request.url.endswith('/api/v1/schedules') and request.method == 'POST') as created:
+            dialog.get_by_role('button', name='예약 작업 만들기').click()
+        assert created.value.post_data_json['model_id'] == 'fixture-model-id'
         switch = dialog.get_by_role('switch', name=title)
         expect(switch).to_have_attribute('aria-checked', 'true')
         for state in ('false', 'true', 'false'):

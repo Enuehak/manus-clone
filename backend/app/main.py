@@ -9,7 +9,8 @@ from .events import streams, envelope, parse_event_id
 from .agent.loop import Runner, ToolCtx, runners
 from .models.providers import detect, verify, BadKey
 from .models import keychat
-from . import crypto, scheduler, alexa, personal, share as sharemod
+from .models.keychat import llm_for as _llm_for
+from . import scheduler, alexa, personal, share as sharemod
 from .sandbox.base import PREVIEWS, LIVE_SANDBOXES
 from .agent.tools import live_input
 from .workers import distributed as dw
@@ -70,6 +71,7 @@ class AddSchedule(BaseModel):
     prompt: str
     interval_seconds: int = 0
     delay_seconds: int = 0
+    model_id: str | None = None
 
 
 @app.get("/api/v1/schedules")
@@ -80,7 +82,7 @@ def schedules_list():
 @app.post("/api/v1/schedules")
 def schedules_add(body: AddSchedule):
     try:
-        return scheduler.add_schedule(body.prompt, body.interval_seconds, body.delay_seconds)
+        return scheduler.add_schedule(body.prompt, body.interval_seconds, body.delay_seconds, model_id=body.model_id)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -367,17 +369,6 @@ async def add_model(body: AddModel):
 def list_models():
     rows = get_db().x("SELECT id,provider,key_last4,default_model,verified_at FROM api_keys")
     return [{"id": "builtin", "provider": "ollama", "default_model": settings.default_model, "label": "Local · basic"}] + [dict(r) for r in rows]
-
-
-def _llm_for(model_id: str | None):
-    if not model_id or model_id == "builtin":
-        return None, {}
-    r = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
-    if not r:
-        return None, {}
-    r = r[0]
-    return keychat.llm_model_name(r["provider"], r["default_model"]), {
-        "api_key": crypto.dec(r["key_enc"]), "api_base": r["base_url"]}
 
 
 async def _pump(ws: WebSocket, sid: str, last: int):

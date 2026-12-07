@@ -124,6 +124,17 @@ def llm_model_name(provider: str, model: str | None) -> str | None:
     return f"{prefix}/{model}"
 
 
+def llm_for(model_id: str | None):
+    if not model_id or model_id == "builtin":
+        return None, {}
+    rows = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
+    if not rows:
+        return None, {}
+    row = rows[0]
+    return llm_model_name(row["provider"], row["default_model"]), {
+        "api_key": dec(row["key_enc"]), "api_base": row["base_url"]}
+
+
 async def llm_provider_hint(key: str, llm=None) -> str | None:
     """Ask the built-in model for a provider guess. Prefix + length only; any failure -> None."""
     try:

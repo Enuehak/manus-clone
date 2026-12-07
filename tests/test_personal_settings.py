@@ -127,6 +127,36 @@ def test_pause_wins_before_schedule_dispatch_claim(personal, monkeypatch):
     assert database.list_sessions() == []
 
 
+def test_schedule_runs_with_selected_model(personal, monkeypatch):
+    from app.agent import loop
+
+    c, database = personal
+    record = keychat.store_key("fixture-only", "anthropic", model="fixture-model", db=database)
+    captured = []
+
+    class StubRunner:
+        def __init__(self, sid, model, options):
+            captured.append((sid, model, options))
+
+        async def run(self, prompt):
+            assert prompt == "Scheduled fixture"
+
+    monkeypatch.setattr(loop, "Runner", StubRunner)
+    monkeypatch.setattr(loop, "runners", {})
+    response = c.post("/api/v1/schedules", json={"prompt": "Scheduled fixture", "model_id": record["id"]})
+    assert response.status_code == 200
+    assert c.get("/api/v1/schedules").json()[0]["model_id"] == record["id"]
+
+    async def dispatch():
+        started = await scheduler.tick()
+        await asyncio.gather(*(loop.runners[sid].task for sid in started))
+        return started[0]
+
+    sid = asyncio.run(dispatch())
+    assert database.get_session(sid)["model_id"] == record["id"]
+    assert captured == [(sid, "anthropic/fixture-model", {"api_key": "fixture-only", "api_base": None})]
+
+
 def test_computer_use_setting_gates_live_control(personal, monkeypatch):
     c, _ = personal
 
