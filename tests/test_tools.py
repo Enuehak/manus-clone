@@ -1000,3 +1000,35 @@ def test_auto_search_skips_engines_that_answer_with_unrelated_pages(mock_http, m
     assert r["results"] == [{"title": "리즈(IVE) - 나무위키", "url": "https://namu.wiki/w/liz",
                              "snippet": "아이브 리즈는 2004년 11월 21일생이다."}]
     assert web.relevant("아이브 리즈 나이", web.parse_rss(rss, 5)) == []
+
+
+def test_web_search_uses_real_browser_google_first(monkeypatch):
+    import app.agent.tools as toolsmod
+    calls = []
+
+    async def fake_browser(sbx, action, args, ctx=None):
+        calls.append((action, args))
+        if action == "serp":
+            return {"blocked": False, "results": [
+                {"title": "리즈 (IVE) - 나무위키", "url": "https://namu.wiki/w/liz", "snippet": "2004년 11월 21일생"},
+                {"title": "Savings for teens", "url": "https://bank.example/a", "snippet": ""}]}
+        return {"url": args.get("url")}
+    monkeypatch.setattr(toolsmod, "browser", fake_browser)
+    r = run(run_tool(object(), "web_search", {"query": "아이브 리즈 나이"}))
+    assert r["engine"] == "google (browser)"
+    assert r["results"][0] == {"title": "리즈 (IVE) - 나무위키", "url": "https://namu.wiki/w/liz", "snippet": "2004년 11월 21일생"}
+    assert calls[0][0] == "navigate" and calls[0][1]["url"].startswith("https://www.google.com/search?hl=ko&q=")
+
+
+def test_web_search_blocked_browser_falls_back_to_http_then_github(mock_http, monkeypatch):
+    import app.agent.tools as toolsmod
+    monkeypatch.delenv("SEARXNG_URL", raising=False)
+
+    async def blocked(sbx, action, args, ctx=None):
+        return {"blocked": True, "results": []} if action == "serp" else {}
+    monkeypatch.setattr(toolsmod, "browser", blocked)
+    mock_http["GET api.github.com/search/repositories"] = lambda r: httpx.Response(200, json={"items": [
+        {"full_name": "openshift/router", "html_url": "https://github.com/openshift/router", "description": "routes"}]})
+    r = run(run_tool(object(), "web_search", {"query": "openshift router"}))
+    assert r["engine"] == "github-repositories"
+    assert r["results"][0]["url"] == "https://github.com/openshift/router"

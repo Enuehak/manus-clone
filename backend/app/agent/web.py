@@ -214,6 +214,27 @@ async def web_search(query: str, max_results: int = 8, source: str = "auto") -> 
     raise SearchBlocked("웹 검색에 실패했어요. " + reasons)
 
 
+async def github_search(query: str, max_results: int = 8) -> dict:
+    """Last resort when every web engine is blocked: GitHub's public search API (repositories, then issues)."""
+    n = max(1, min(int(max_results), 20))
+    async with httpx.AsyncClient(transport=_transport, timeout=10,
+                                 headers={"user-agent": UA, "accept": "application/vnd.github+json"}) as c:
+        for kind in ("repositories", "issues"):
+            try:
+                r = await c.get(f"https://api.github.com/search/{kind}", params={"q": query, "per_page": n})
+            except httpx.HTTPError:
+                continue
+            if not r.is_success:
+                continue
+            items = r.json().get("items", [])
+            results = [{"title": x.get("full_name") or x.get("title", ""), "url": x.get("html_url", ""),
+                        "snippet": (x.get("description") or x.get("body") or "")[:300]} for x in items]
+            results = [x for x in results if x["url"].startswith("https://")][:n]
+            if results:
+                return {"query": query, "results": results, "engine": f"github-{kind}"}
+    return {"query": query, "results": [], "error": "GitHub 검색에서도 결과를 찾지 못했어요."}
+
+
 class _Text(HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "head", "template"}
     BLOCK = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section", "article", "header", "footer", "pre"}

@@ -187,6 +187,26 @@ def serve():
                 text = page.inner_text("body")
             if text is not None:
                 out["text"] = text[:int(a.get("max_chars", 8000))]
+        elif kind == "serp":  # a search results page opened in the real browser -> [{title,url,snippet}]
+            text = page.inner_text("body")[:4000].lower()
+            out["blocked"] = ("/sorry/" in page.url or "unusual traffic" in text or "비정상적인 트래픽" in text
+                              or "captcha" in text)
+            out["results"] = [] if out["blocked"] else page.evaluate(r"""limit => {
+                const seen = new Set(), res = [];
+                for (const h of document.querySelectorAll('a h3, li.b_algo h2 a, h2 a, a.link_tit, a.title_link')) {
+                    const a = h.closest('a') || h;
+                    let url = a.href || '';
+                    try { const u = new URL(url); if (u.pathname === '/url' && u.searchParams.get('q')) url = u.searchParams.get('q'); } catch (e) { continue; }
+                    if (!/^https?:/.test(url) || seen.has(url) || /google\.|bing\.com\/(ck|search)|naver\.com\/(search|my)/.test(new URL(url).host + new URL(url).pathname)) continue;
+                    const title = (h.innerText || '').trim();
+                    if (!title) continue;
+                    const box = a.closest('div.g, div.MjjYud, div[data-hveid], li.b_algo, li.bx, div.total_wrap') || a.parentElement;
+                    const snippet = (box ? box.innerText : '').replace(title, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+                    seen.add(url); res.push({title, url, snippet});
+                    if (res.length >= limit) break;
+                }
+                return res;
+            }""", int(a.get("limit", 10)))
         elif kind == "wait":
             selection = target(a)
             if selection is None:

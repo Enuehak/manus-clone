@@ -318,6 +318,53 @@ def schedule_task(args: dict, sid: str = "") -> dict:
                         int(args.get("delay_seconds", 0) or 0), origin_session=sid)
 
 
+_BROWSER_ENGINES = (("google", "https://www.google.com/search?hl={hl}&q={q}"),
+                    ("bing", "https://www.bing.com/search?setlang={hl}&q={q}"))
+
+
+async def browser_search(sbx, query: str, limit: int, ctx=None) -> dict | None:
+    """Search like a person: open the engine's results page in the sandbox's real browser (the user sees it in
+    the computer panel) and read the result links. None when every engine is blocked or answers off-topic."""
+    hl = "ko" if web._HANGUL.search(query) else "en"
+    for engine, url in _BROWSER_ENGINES:
+        try:
+            await browser(sbx, "navigate", {"url": url.format(hl=hl, q=_quote(query))}, ctx)
+            page = await browser(sbx, "serp", {"limit": limit * 3}, ctx)
+        except Exception:
+            continue
+        if page.get("blocked") or page.get("requires_user"):
+            continue
+        if results := web.relevant(query, page.get("results") or []):
+            return {"query": query, "results": results[:limit], "engine": f"{engine} (browser)"}
+    return None
+
+
+async def web_search_chain(sbx, query: str, limit=8, source=None, ctx=None) -> dict:
+    """Real browser (Google, then Bing) -> keyless HTTP engines (Naver, Google News, DDG, Wikipedia...) -> GitHub."""
+    if not query.strip():
+        raise ValueError("empty query")
+    limit = max(1, min(int(limit or 8), 20))
+    if sbx is not None and source in (None, "", "auto", "google", "browser"):
+        if found := await browser_search(sbx, query, limit, ctx):
+            return found
+    if source == "github":
+        return await web.github_search(query, limit)
+    try:
+        found = await (web.web_search(query, limit, source) if source else web.web_search(query, limit))
+    except web.SearchBlocked as e:
+        found = {"query": query, "results": [], "error": str(e)}
+    if found.get("results") or (source and source not in ("auto", "google", "browser")):
+        if not found.get("results") and found.get("error", "").startswith("웹 검색에 실패"):
+            raise web.SearchBlocked(found["error"])
+        return found
+    hub = await web.github_search(query, limit)
+    if hub.get("results"):
+        return hub
+    if found.get("error", "").startswith("웹 검색에 실패"):
+        raise web.SearchBlocked(found["error"] + " " + hub.get("error", ""))
+    return found
+
+
 async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
     if name == "shell_exec":
         r = await sbx.shell(str(args.get("command", "")), timeout=_exec_timeout(args, 60))
@@ -330,8 +377,7 @@ async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
     if name == "code_exec":
         return await code_exec(sbx, args)
     if name == "web_search":
-        query, limit = str(args.get("query", "")), args.get("max_results", 8)
-        return await (web.web_search(query, limit, args["source"]) if args.get("source") else web.web_search(query, limit))
+        return await web_search_chain(sbx, str(args.get("query", "")), args.get("max_results", 8), args.get("source"), ctx)
     if name == "web_fetch":
         return await web.web_fetch(str(args.get("url", "")), args.get("max_chars", 12000))
     if name == "browser_control":
