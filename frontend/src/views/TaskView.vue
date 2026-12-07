@@ -179,7 +179,7 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .send,.stop{width:32px;height:32px;border-radius:9999px;border:0;color:#fff;flex:none;display:inline-flex;align-items:center;justify-content:center}
 .send{background:var(--fill-tsp);color:var(--text-4);cursor:default}
 .send.on{background:var(--btn-black);color:var(--on-black);cursor:pointer}
-.stop{background:var(--btn-black)}
+.stop{background:var(--btn-black);color:var(--on-black)}
 /* computer half */
 .computer{position:relative;min-width:0;height:100%;overflow:hidden}
 .pc-enter-active,.pc-leave-active{transition:opacity var(--dur-panel) var(--ease-panel)}
