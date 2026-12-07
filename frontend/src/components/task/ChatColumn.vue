@@ -386,9 +386,9 @@ defineExpose({ scroller })
 .md--card{margin-top:0;font-size:16px;line-height:24px;zoom:.75;width:714.7px}
 .md--card :deep(.ph){color:var(--text-3)}
 .md--card :deep(p),.md--card :deep(p:first-child){margin:1px 0;padding:3px 0}
-.md--card :deep(> :first-child){margin-top:0}
+.md--card :deep(p:first-child){margin-top:0}
 .md--card :deep(hr){height:13px;margin:1px 0;border:0;background:linear-gradient(rgba(0,0,0,.06),rgba(0,0,0,.06)) 0 6px/100% 1px no-repeat}
-.md--card :deep(h1),.md--card :deep(h2),.md--card :deep(h3){margin:22.4px 0 1px;padding:3px 0;letter-spacing:0}
+.md--card :deep(h1),.md--card :deep(h2),.md--card :deep(h3){margin:22.4px 0 1px;padding:4px 0 2px;letter-spacing:0}
 .pcard__fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(rgba(255,255,255,0),#fff 80%)}
 .imgs{display:flex;gap:8px;margin-top:8px}.img{display:block;width:204px;height:204px;border-radius:8px;overflow:hidden;background:#fff;border:1px solid var(--border)}
 .img img{width:100%;height:100%;object-fit:cover;display:block}
