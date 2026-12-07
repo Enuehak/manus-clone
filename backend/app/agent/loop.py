@@ -13,7 +13,7 @@ from ..llm import get_llm
 from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from . import thinking
-from .reply import ack_for, final_report, sanitize
+from .reply import ACK_KO, ack_for, final_report, sanitize
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, tools_for_task, run_tool, observation
 
 INTENT_SYS = ("INTENT. Expand the user's request into what they actually need: goals, constraints, edge_cases, "
@@ -85,9 +85,9 @@ _REQUEST_TIMEOUT = re.compile(
     re.I,
 )
 _PREVIEW_LINK = re.compile(
-    r"(?:https?://[^/\s<>]+)?/api/v1/preview/[A-Za-z0-9_-]+/[0-9]+/?"
+    r"(?:https?://[^/\s<>()`\[\]]+)?/api/v1/preview/[A-Za-z0-9_-]+/[0-9]+(?:/[^\s<>\"'\x60)\]]*)?"
     r"|https://sbx-[a-z0-9-]{1,12}-[0-9a-f]{4}-p[0-9]+(?:-[a-z0-9-]+)?"
-    r"(?:\.[a-z0-9-]+)+/[^\s<>\"'\x60)\]]*"
+    r"(?:\.[a-z0-9-]+)+(?:/[^\s<>\"'\x60)\]]*)?(?![a-z0-9.-])"
 )
 _STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "file", "files", "folder", "working",
          "write", "read", "make", "create", "list", "show", "tell", "print", "run", "use", "text", "line", "back",
@@ -97,6 +97,10 @@ _STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "f
 def _words(text: object) -> set[str]:
     raw = "".join(c.lower() if c.isalnum() else " " for c in str(text or "")).split()
     return {w for w in raw if len(w) > 2 and w not in _STOP}
+
+
+def _without_preview_links(text: str) -> str:
+    return _PREVIEW_LINK.sub("", text).replace("[expired preview]", "")
 
 
 def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
@@ -117,7 +121,7 @@ def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
         if not keep(m):
             continue
         if m.get("kind") == "task_result":
-            m = {**m, "content": _PREVIEW_LINK.sub("[expired preview]", m["content"])}
+            m = {**m, "content": _without_preview_links(m["content"])}
         out.append(m)
     return out
 
@@ -157,6 +161,7 @@ class Runner:
         self.task: asyncio.Task | None = None
         self.cleaning_up = False
         self.request_timeout: int | None = None
+        self.preview_urls: dict[int, str] = {}
 
     def _plan_ev(self, steps: list[dict]) -> dict:
         return {"steps": steps, "thinking_mode": self.thinking.name}
@@ -229,7 +234,11 @@ class Runner:
                 st.update(status="completed" if res[0] else "failed", result=res[1])
                 history.append(f"Step {st['id']} ({st['description']}): {res[1]}")
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
-            summary = final_report(steps, message)
+            summary = _without_preview_links(final_report(steps, message)).rstrip()
+            if self.preview_urls:
+                label = "미리보기" if ack_for(message) == ACK_KO else "Preview"
+                summary += "\n\n" + "\n".join(
+                    f"- {label} ({port}): [{url}]({url})" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
             db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
             await s.emit("done", {})
@@ -403,6 +412,8 @@ class Runner:
                     content = await self._subagents(sbx, st, args.get("tasks") or [], ctx, cid)
                 else:
                     content = await run_tool(sbx, tool, args, ToolCtx(s, self.sid, cid, st["id"], subagent_id))
+                if tool == "preview_port" and content.get("url"):
+                    self.preview_urls[content["port"]] = content["url"]
                 obs = observation(content)
             except Exception as e:
                 content, obs = {"error": str(e)}, f"ERROR: {e}"

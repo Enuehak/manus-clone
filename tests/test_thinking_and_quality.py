@@ -326,8 +326,8 @@ def test_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatc
     external = "https://example.org/documentation"
     get_db().add_memory("task_result", f"Preview startup: Port 8788 at {stale}; docs at {external}")
     _, _, llm = run_ws(monkeypatch, message="Preview startup port 8788", thinking_mode="fast")
-    assert any("[expired preview]" in prompt and external in prompt for prompt in llm.users)
-    assert all(stale not in prompt for prompt in llm.users)
+    assert any(external in prompt for prompt in llm.users)
+    assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
 
 
 def test_openshift_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatch):
@@ -339,8 +339,29 @@ def test_openshift_preview_links_in_prior_task_memory_are_not_sent_to_the_model(
     external = "https://docs.apps.example.org/manual"
     get_db().add_memory("task_result", f"OpenShift preview routes: [{configured}]({assigned}); docs at {external}")
     _, _, llm = run_ws(monkeypatch, message="OpenShift preview routes", thinking_mode="fast")
-    assert any(prompt.count("[expired preview]") >= 2 and external in prompt for prompt in llm.users)
-    assert all(configured not in prompt and assigned not in prompt for prompt in llm.users)
+    assert any(external in prompt for prompt in llm.users)
+    assert all(configured not in prompt and assigned not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
+
+
+def test_final_preview_report_shows_only_current_tool_url(monkeypatch):
+    stale = "/api/v1/preview/old-session/8788/"
+    sid = "fresh-preview"
+    current = f"/api/v1/preview/{sid}/8788/"
+    get_db().add_memory("task_result", f"Preview startup: Old preview {stale} [expired preview]")
+
+    class PreviewLLM(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = f"The old address was {stale} [expired preview]."
+            return reply
+
+    _, frames, llm = run_ws(monkeypatch, message="Preview startup 8788", thinking_mode="fast", sid=sid,
+                           llm=PreviewLLM(first_tool=("preview_port", {"port": 8788})))
+    report = [e["data"]["content"] for e in events(frames, "message") if e["data"]["role"] == "assistant"][-1]
+    assert current in report
+    assert stale not in report and "[expired preview]" not in report
+    assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
 
 
 def test_model_switch_keeps_the_session_context(monkeypatch):
