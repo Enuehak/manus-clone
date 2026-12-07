@@ -3,10 +3,11 @@ import base64
 import hashlib
 import io
 import json
+import stat
 import time
 import zipfile
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
@@ -442,6 +443,36 @@ def test_enabled_skill_stages_bundle_and_mentions_its_directory(local, monkeypat
     assert staged.get(f"{path}/refs/data.txt") == "bundle reference"
     assert any(f"Skill Hello (files: {path}/):" in prompt and "Read refs/data.txt." in prompt
                for prompt in prompts)
+
+
+@pytest.mark.parametrize("sandbox_type", [LocalSandbox, K8sSandbox])
+def test_skill_bundle_preserves_file_permissions(tmp_path, sandbox_type):
+    source = tmp_path / "skill.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("SKILL.md", "---\nname: Hello\n---\nGreetings.")
+        for name, mode in (("run script.sh", 0o4751), ("refs/data.txt", 0o640)):
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = (stat.S_IFREG | mode) << 16
+            archive.writestr(entry, "fixture")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    sandbox = sandbox_type.__new__(sandbox_type)
+    sandbox.workdir = str(workspace)
+
+    async def pod_exec(command):
+        process = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE)
+        output, _ = await process.communicate()
+        return output.decode()
+
+    if sandbox_type is K8sSandbox:
+        sandbox._exec = pod_exec
+
+    destination = PurePosixPath("skills/hello")
+    asyncio.run(messages.stage_skills(sandbox, [(source, destination)]))
+    assert stat.S_IMODE((workspace / destination / "run script.sh").stat().st_mode) == 0o751
+    assert stat.S_IMODE((workspace / destination / "refs/data.txt").stat().st_mode) == 0o640
 
 
 def test_skill_list_detail_upload(local):

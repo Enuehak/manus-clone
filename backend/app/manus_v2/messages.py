@@ -213,6 +213,14 @@ async def stage_skills(sandbox, bundles):
                 else:
                     with archive.open(entry) as stream:
                         await stage_file(sandbox, relative, stream)
+                    if entry.create_system == 3 and (unix_mode := entry.external_attr >> 16):
+                        mode = unix_mode & 0o777
+                        if backend_workspace(sandbox):
+                            (Path(sandbox.workdir) / relative).chmod(mode)
+                        else:
+                            result = await sandbox.shell(f"chmod {mode:03o} -- {shlex.quote(str(relative))}")
+                            if result["exit_code"] != 0:
+                                raise OSError("Could not set skill file permissions in sandbox")
 
 
 def attachments_for_event(request, manifest, *, user):
