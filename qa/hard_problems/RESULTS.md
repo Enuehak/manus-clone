@@ -1,12 +1,12 @@
-# 어려운 과제 평가: R1 체크포인트
+# 어려운 과제 평가: R1
 
 기준선은 통합 브랜치와 기존 에이전트 역량 변경을 병합한 `821cc15`, 비교 대상은 심층 모드를 변경한 `71aefd9`입니다. 같은 20개 과제, 모델별 동일한 계획·실행 모델과 샘플링 설정, 과제당 300초 벤치마크 제한을 사용했습니다. 변경 후 심층 모드에는 별도로 32회 요청 / 240초 제품 한도가 적용됩니다.
 
-**아래는 체크포인트이며 로컬 전후 20문항 완주 결과가 아닙니다. 실모델 지연 시간 비회귀를 입증하지 못했습니다.** 기준선은 제품 수정 전에 시작했고, 같은 커밋의 별도 작업 트리에서 계속 실행했습니다.
+**로컬 20개 과제는 전후 모두 채점했습니다. 이 결과로 실모델 지연 시간 비회귀를 입증할 수 없습니다.** 기준선은 제품 수정 전에 시작했고, 같은 커밋의 별도 작업 트리에서 계속 실행했습니다.
 
 | 심층 모드 모델 | 기준선 | 변경 후 | 동일 문항 비교 |
 |---|---:|---:|---|
-| Ollama `lfm3:1.7b` | 0/6 성공 (14 미측정) | 0/7 성공 (13 미측정) | 0/6 → 0/6 |
+| Ollama `lfm3:1.7b` | 1/20 성공 | 1/20 성공 | 1/20 → 1/20 |
 | Gemini Flash Lite Latest | 20 미측정 | 20 미측정 | 양쪽 첫 문항 HTTP 429 일일 한도 |
 | Groq GPT OSS 120B | 20 미측정 | 20 미측정 | 양쪽 첫 문항 HTTP 429 일일 한도 |
 
@@ -20,20 +20,20 @@
 | schedule | 실패 / 300.036 / 9 (HTTP 500) | 실패 / 240.066 / 11 (HTTP 500) |
 | merge-intervals | 실패 / 237.613 / 11 (HTTP 500) | 실패 / 240.095 / 10 (HTTP 500) |
 | bounded-change | 실패 / 300.072 / 8 (benchmark deadline) | 실패 / 240.075 / 10 (answer missing or incorrect) |
-| topological-order | 미측정 | 실패 / 240.114 / 9 (HTTP 500) |
-| shortest-grid | 미측정 | 미측정 |
-| rolling-median | 미측정 | 미측정 |
-| fix-rle | 미측정 | 미측정 |
-| fix-rotation | 미측정 | 미측정 |
-| fix-totals | 미측정 | 미측정 |
-| latest-ledger | 미측정 | 미측정 |
-| ledger-median | 미측정 | 미측정 |
-| weighted-sla | 미측정 | 미측정 |
-| signed-sources | 미측정 | 미측정 |
-| source-overlap | 미측정 | 미측정 |
-| source-policy | 미측정 | 미측정 |
-| korean-ledger | 미측정 | 미측정 |
-| korean-priorities | 미측정 | 미측정 |
+| topological-order | 실패 / 300.074 / 12 (HTTP 500) | 실패 / 240.114 / 9 (HTTP 500) |
+| shortest-grid | 실패 / 300.171 / 12 (HTTP 500) | 실패 / 240.077 / 11 (HTTP 500) |
+| rolling-median | 실패 / 141.835 / 11 (HTTP 500) | 실패 / 240.122 / 12 (answer missing or incorrect) |
+| fix-rle | 실패 / 300.157 / 17 (HTTP 500) | 실패 / 240.121 / 12 (HTTP 500) |
+| fix-rotation | 실패 / 300.068 / 10 (benchmark deadline) | 실패 / 240.088 / 8 (HTTP 500) |
+| fix-totals | 실패 / 300.066 / 10 (benchmark deadline) | 실패 / 240.070 / 10 (HTTP 500) |
+| latest-ledger | 실패 / 128.531 / 9 (HTTP 500) | 실패 / 240.120 / 8 (HTTP 500) |
+| ledger-median | 실패 / 300.023 / 23 (HTTP 500) | 실패 / 240.099 / 18 (HTTP 500) |
+| weighted-sla | 실패 / 300.035 / 13 (HTTP 500) | 실패 / 240.052 / 17 (HTTP 500) |
+| signed-sources | 성공 / 210.190 / 30 | 성공 / 218.859 / 32 |
+| source-overlap | 실패 / 114.443 / 22 (HTTP 500) | 실패 / 64.351 / 10 (HTTP 500) |
+| source-policy | 실패 / 135.123 / 11 (필수 산출물 없음) | 실패 / 240.040 / 14 (HTTP 500) |
+| korean-ledger | 실패 / 300.012 / 23 (HTTP 500) | 실패 / 240.087 / 17 (HTTP 500) |
+| korean-priorities | 실패 / 300.047 / 34 (HTTP 500) | 실패 / 117.856 / 11 (HTTP 500) |
 
 ## Fast / Balanced 지연 시간
 
