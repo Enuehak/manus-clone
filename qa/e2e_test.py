@@ -8,7 +8,7 @@ import json, os, re, sys, time, traceback, argparse
 from playwright.sync_api import sync_playwright, expect
 
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localhost:5173'); ap.add_argument('--preview', default='http://localhost:4180')
-ap.add_argument('-k', default=''); ap.add_argument('--shots', default='/workspace/work/manus-clone/qa/screens'); A = ap.parse_args()
+ap.add_argument('-k', default=''); ap.add_argument('--shots', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screens')); A = ap.parse_args()
 BASE = A.base
 TESTS = []
 def test(f): TESTS.append(f); return f
@@ -524,7 +524,8 @@ def image_generation_and_slide_deck_cards(c):
     # the deck itself is a real page with both slides
     deck = p.evaluate("u=>fetch(u).then(r=>r.text())", card.get_attribute('href'))
     assert deck.count('<section class="slide') == 2 and 'Team workspaces' in deck
-    # its chip selects the panel's Image tab
+    # its chip selects the panel's Image tab (the finished step is folded, like every completed step)
+    p.locator('.stepgrp .step').first.click()
     p.locator('.tool-chip', has_text='Creating image').click()
     expect(p.locator('[data-test=pc-tool]')).to_have_text('Image')
     expect(p.locator('[data-test=pc-image-img]')).to_be_visible()

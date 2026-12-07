@@ -38,7 +38,7 @@ watch(() => props.selectedToolId, id => {
 function toolKind(f) {
   const n = (f?.data?.name || f?.data?.tool || f?.data?.function || '').toLowerCase()
   if (/preview/.test(n)) return 'preview'             // preview_port: iframe tab
-  if (/generate_image|image_generated/.test(n)) return 'image'  // generate_image: the picture itself
+  if (/generate_image|image_generated|^image$/.test(n)) return 'image'  // generate_image: the picture itself
   if (/slide|deck|create_slides_doc/.test(n)) return 'deck'     // create_slides_doc: the deck/document
   if (/search|fetch/.test(n)) return 'web'            // web_search results / web_fetch page (WebCard)
   if (/shell|terminal|exec|bash|command/.test(n)) return 'terminal'
@@ -79,6 +79,8 @@ const docText = computed(() => {
 const base = p => String(p || '').split('/').pop()
 const verb = computed(() => {
   const f = (d.value.function || d.value.name || '').toLowerCase()
+  if (/generate_image|^image$/.test(f)) return 'Creating image'
+  if (/slide|deck/.test(f)) return d.value.args?.kind === 'doc' ? 'Writing document' : 'Building slides'
   if (/read/.test(f)) return 'Reading file'
   if (/write|edit|create/.test(f)) return 'Creating file'
   if (/shell|exec|terminal/.test(f)) return 'Running command'
