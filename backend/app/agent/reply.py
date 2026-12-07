@@ -128,21 +128,27 @@ def summary(history: list[str], done: str = "Done.") -> str:
 def final_report(steps: list[dict], message: str = "") -> str:
     """The closing message, in the user's language: what each step produced, and plainly which ones did not finish."""
     ko = bool(_HANGUL.search(str(message or "")))
-    ok_lines, bad_lines = [], []
+    ok_lines, bad_lines, replaced = [], [], []
     for st in steps or []:
         desc = sanitize(st.get("description"), limit=200)
         res = sanitize(st.get("result"), limit=1200)
         if st.get("status") == "completed":
             ok_lines.append(f"- {res or desc}" if (res or desc) else "")
+        elif st.get("replanned"):
+            replaced.append(f"- {desc}: {res}" if desc else f"- {res}")
         else:
             why = res or ("끝내지 못했어요" if ko else "not finished")
             bad_lines.append(f"- {desc}: {why}" if desc else f"- {why}")
     ok_lines = [x for x in ok_lines if x]
+    if not bad_lines and replaced:
+        head = "다른 방법으로 다시 진행했어요." if ko else "Completed using a revised plan."
+        hurdle = "처음에 막힌 단계:" if ko else "Earlier failed attempts:"
+        return "\n".join([head, *ok_lines, "", hurdle, *replaced])
     if not bad_lines:
         head = "다 끝냈어요! 결과는 이래요." if ko else "Done. Here is what I did:"
         return head if not ok_lines else head + "\n" + "\n".join(ok_lines)
     head = "끝까지 해 봤는데, 마무리하지 못한 단계가 있어요." if ko else "Done, but some steps did not finish:"
-    out = [head] + bad_lines
+    out = [head] + bad_lines + replaced
     if ok_lines:
         out += ["", "완료한 것:" if ko else "Completed:"] + ok_lines
     return "\n".join(out)

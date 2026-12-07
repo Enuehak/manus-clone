@@ -19,6 +19,7 @@ TOOLS = {
     "browser_type": "Type into a browser field. args: {selector, text, submit?: bool}",
     "browser_extract": "Get visible text of the page or an element. args: {selector?}",
     "browser_screenshot": "Take a browser screenshot. args: {}",
+    "browser_control": "Inspect visible control labels/selectors, switch tabs, operate a form or scroll. args: {action: inspect|tabs|tab|key|scroll|select|upload|wait, index?: zero-based tab, selector?: CSS/Playwright locator, key?: str, dy?: pixels, value?: option value, path?: workspace file}",
     "preview_port": "Make a web server you started (listening on 0.0.0.0:<port>) viewable by the user. args: {port}",
     "spawn_subagents": "Split independent work across parallel workers; results are merged. args: {tasks: [str, ...]}",
     "schedule_task": "Schedule a task to run later or repeatedly. args: {prompt, delay_seconds?, interval_seconds?}",
@@ -33,7 +34,7 @@ TOOLKIT = {"shell_exec": "shell", "file_read": "file", "file_write": "file", "me
            "message_ask_user": "message", "step_complete": "plan", "code_exec": "code",
            "web_search": "search", "web_fetch": "fetch", "preview_port": "preview",
            "spawn_subagents": "subagent", "schedule_task": "schedule",
-           **{f"browser_{a}": "browser" for a in ("navigate", "click", "type", "extract", "screenshot")}}
+           **{f"browser_{a}": "browser" for a in ("navigate", "click", "type", "extract", "screenshot", "control")}}
 SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_user", "schedule_task")]
 
 # --- tool routing -------------------------------------------------------------------------------
@@ -43,20 +44,20 @@ SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_
 ESSENTIAL_TOOLS = ("shell_exec", "file_read", "file_write", "step_complete")
 TOOL_GROUPS: dict[str, tuple[str, ...]] = {
     "browser": ("web", "browse", "website", "click", "screenshot", "chromium", "page", "login", "form", "웹",
-                "사이트", "브라우저", "클릭", "캡처", "로그인", "신청"),
+                "사이트", "브라우저", "브라저", "클릭", "쿨릭", "누르", "눌러", "입력", "캡처", "로그인", "신청"),
     "code": ("python", "node", "script", "code", "코드", "스크립트", "계산", "파싱"),
-    "search": ("search", "find out", "look up", "google", "검색", "찾아", "조사"),
-    "fetch": ("fetch", "download", "crawl", "http", "가져와", "내려받"),
-    "preview": ("port", "server", "serve", "preview", "localhost", "포트", "서버", "배포"),
+    "search": ("search", "find out", "look up", "google", "검색", "검섹", "웹검", "찾아", "조사"),
+    "fetch": ("fetch", "download", "crawl", "http", "본문", "텍스트", "가져와", "내려받"),
+    "preview": ("port", "server", "serve", "preview", "localhost", "포트", "서버", "미리보기", "미리보긔", "배포"),
     "subagent": ("parallel", "sub-agents", "subagents", "split the work", "동시", "병렬", "나눠"),
     "schedule": ("schedule", "every day", "daily", "remind", "매일", "예약", "반복", "알려줘"),
     "image": ("image", "picture", "photo", "illustration", "poster", "draw", "chart", "graph", "diagram",
-              "그림", "이지", "사진", "포스터", "차트", "그래프", "도표", "도해"),
+              "그림", "이지", "이미지", "짤", "사진", "포스터", "차트", "그래프", "도표", "도해"),
     "deck": ("slide", "deck", "presentation", "powerpoint", "ppt", "document", "report", "one-pager",
-             "발표", "슬라이드", "프레젠테이션", "문서", "보고서"),
+             "발표", "슬라이드", "슬라읻", "프레젠테이션", "문서", "보고서"),
 }
 GROUP_TOOLS: dict[str, tuple[str, ...]] = {
-    "browser": ("browser_navigate", "browser_click", "browser_type", "browser_extract", "browser_screenshot"),
+    "browser": ("browser_navigate", "browser_click", "browser_type", "browser_extract", "browser_control", "browser_screenshot"),
     "code": ("code_exec",), "search": ("web_search",), "fetch": ("web_fetch",),
     "preview": ("preview_port",), "subagent": ("spawn_subagents",), "schedule": ("schedule_task",),
     "image": ("generate_image",), "deck": ("create_slides_doc",),
@@ -68,6 +69,13 @@ def tools_for_task(task: str, subagent: bool = False, limit: int = 9) -> list[st
     text = str(task or "").lower()
     banned = {"message_ask_user", "spawn_subagents", "schedule_task"} if subagent else set()
     picked = [t for t in ESSENTIAL_TOOLS if t not in banned]
+    if any(w in text for w in ("tab", "popup", "scroll", "upload", "checkbox", "dropdown", "modal", "wait",
+                               "form", "selector", "탭", "팝업", "스크롤", "업로드", "콤보", "모달", "드롭다운")):
+        picked.append("browser_control")
+    if any(w in text for w in ("본문", "페이지의 텍스트", "page text", "web_fetch", "text-only")):
+        picked.append("web_fetch")
+    if any(w in text for w in TOOL_GROUPS["search"]):
+        picked.append("web_search")
     for group, words in TOOL_GROUPS.items():
         if not any(w in text for w in words):
             continue
@@ -129,8 +137,16 @@ async def _browser_call(sbx, action: str, args: dict, ctx=None) -> dict:
     await _ensure_browserd(sbx)
     a = {"action": action, **{k: v for k, v in args.items() if k != "action"}}
     port = getattr(sbx, "browser_port", 9339)
-    r = await sbx.shell(f"MC_BROWSER_PORT={port} python3 .mc/browserd.py call {_q(json.dumps(a))}", timeout=90)
-    marked = [l for l in r["output"].splitlines() if l.startswith("__MC_RESULT__")]
+    command = f"MC_BROWSER_PORT={port} python3 .mc/browserd.py call {_q(json.dumps(a))}"
+    result_path = ".mc/browser-inspect-result" if action == "inspect" else None
+    r = await sbx.shell(command + (f" > {result_path}" if result_path else ""), timeout=90)
+    output = r["output"]
+    if result_path and r["exit_code"] == 0:
+        try:
+            output = base64.b64decode(await sbx.read_b64(result_path)).decode()
+        except (OSError, ValueError) as e:
+            raise RuntimeError("could not read browser inspection result") from e
+    marked = [l for l in output.splitlines() if l.startswith("__MC_RESULT__")]
     try:
         res = json.loads(marked[-1][len("__MC_RESULT__"):])
     except (ValueError, IndexError):
@@ -301,6 +317,11 @@ async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
         return await web.web_search(str(args.get("query", "")), args.get("max_results", 8))
     if name == "web_fetch":
         return await web.web_fetch(str(args.get("url", "")), args.get("max_chars", 12000))
+    if name == "browser_control":
+        action = args.get("action")
+        if action not in ("inspect", "tabs", "tab", "key", "scroll", "select", "upload", "wait"):
+            raise ValueError("browser_control action must be inspect, tabs, tab, key, scroll, select, upload or wait")
+        return await browser(sbx, action, args, ctx)
     if name.startswith("browser_") and name in TOOLS:
         return await browser(sbx, name[len("browser_"):], args, ctx)
     if name == "preview_port":

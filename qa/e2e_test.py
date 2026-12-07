@@ -69,6 +69,7 @@ def task_creation_sends_v2_frames_in_order(c):
     assert types[:2] == ['join_session', 'chat'], types
     for f in c.sent[:2]: assert f['version'] == 2 and f['session_id'] == sid, f
     assert c.sent[1]['message'] == 'Write hello'
+    assert 'model_id' not in c.sent[1], c.sent[1]
     assert c.sent[1].get('thinking_mode') == 'fast'   # composer Thinking selector default
     assert any(f.get('type') == 'joined' for f in c.recv) and any(f.get('type') == 'ack' for f in c.recv)
 
@@ -221,11 +222,15 @@ def model_settings(c):
     expect(p.locator('[data-test=model-error]')).to_be_visible(timeout=20000)  # no real key: backend rejects
     assert p.evaluate("localStorage.getItem('models')") in (None, '[]'), 'raw key persisted?'
     assert 'sk-ant' not in (p.evaluate("JSON.stringify(localStorage)")), 'key leaked to localStorage'
-    expect(p.locator('[data-test=model-row] input').first).to_be_checked()   # builtin is the default
+    expect(p.locator('[data-test=automatic-model]')).to_be_checked()
     p.evaluate("localStorage.setItem('model_id','nonexistent')"); p.reload()
     expect(p.locator('[data-test=model-row] input').first).not_to_be_checked()
     p.locator('[data-test=model-row] input').first.check()
     assert p.evaluate("localStorage.getItem('model_id')") == 'builtin'
+    start_task(p, 'Write hello')
+    expect(p.locator('.bubble--user')).to_contain_text('Write hello')
+    expect(p.locator('.row--agent .md').first).to_be_visible()
+    assert [f for f in c.sent if f.get('type') == 'chat'][-1]['model_id'] == 'builtin'
 
 @test
 def sidebar_lists_tasks(c):

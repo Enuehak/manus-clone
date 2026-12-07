@@ -352,7 +352,11 @@ def list_models():
 
 
 def _llm_for(model_id: str | None):
-    if not model_id or model_id == "builtin":
+    if model_id == "builtin":
+        model = settings.default_model
+        return (model if model == "mock" or model.startswith(("ollama/", "ollama_chat/"))
+                else "ollama_chat/lfm3:1.7b"), {}
+    if not model_id:
         return None, {}
     r = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
     if not r:
@@ -385,6 +389,7 @@ async def _pump(ws: WebSocket, sid: str, last: int):
 def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None) -> Runner:
     model, kw = _llm_for(model_id)
     r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
+    r.wait_for_clarification = True
     r.task = asyncio.create_task(r.run(text))
     return r
 
@@ -468,8 +473,9 @@ async def chat_ws(ws: WebSocket):
                                     m.get("thinking_mode"), busy)
             elif t == "stop_session":
                 r = runners.get(sid)
-                if r and r.task:
+                if r and r.task and not r.task.done() and not r.cleaning_up:
                     r.task.cancel()
+                    get_db().update_session(sid, status="completed")
                     await streams.get(sid).emit("done", {}); await streams.get(sid).emit("status_update", {"agent_status": "completed"})
                 await ws.send_json({"type": "stopped", "session_id": sid})
             elif t == "leave_session":

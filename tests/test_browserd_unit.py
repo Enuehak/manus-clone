@@ -19,12 +19,21 @@ import pytest
 BROWSERD = os.path.join(os.path.dirname(__file__), "..", "backend", "app", "sandbox", "browserd.py")
 
 
+class PlaywrightError(RuntimeError):
+    pass
+
+
 class FakePage:
     def __init__(self):
         self.url = "about:blank"
         self.calls = []
         self.timeout = None
-        self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)))
+        self.closed = False
+        self.context = SimpleNamespace(pages=[self])
+        self.viewport_size = {"width": 1280, "height": 800}
+        self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)),
+                                     move=lambda x, y: self.calls.append(("mouse.move", x, y)),
+                                     wheel=lambda x, y: self.calls.append(("mouse.wheel", x, y)))
 
     def set_default_timeout(self, ms):
         self.timeout = ms
@@ -40,6 +49,15 @@ class FakePage:
         self.calls.append(("click", selector))
         if selector == "#missing":
             raise TimeoutError("selector #missing not found")
+        if selector == "#close-popup":
+            parent = FakePage()
+            parent.url = "https://fixture.test/parent"
+            self.closed = True
+            self.context.pages = [parent]
+            raise PlaywrightError("Target page has been closed")
+
+    def is_closed(self):
+        return self.closed
 
     def fill(self, selector, text):
         self.calls.append(("fill", selector, text))
@@ -59,6 +77,16 @@ class FakePage:
     def title(self):
         return "Fake title"
 
+    def locator(self, selector):
+        def select(value):
+            self.calls.append(("select", selector, value))
+            return [value]
+
+        return SimpleNamespace(select_option=select, set_input_files=lambda path: self.calls.append(
+            ("upload", selector, path)),
+            scroll_into_view_if_needed=lambda: self.calls.append(("scroll_into_view", selector)),
+            bounding_box=lambda: {"x": 20, "y": 720, "width": 400, "height": 300})
+
     def screenshot(self, path=None, type=None, quality=None):
         self.calls.append(("screenshot", type, quality))
         with open(path, "wb") as f:
@@ -70,6 +98,7 @@ def load_browserd(monkeypatch):
     page = FakePage()
     launched = {}
     fake = types.ModuleType("playwright.sync_api")
+    fake.Error = PlaywrightError
 
     class Chromium:
         def launch(self, **kw):
@@ -120,6 +149,21 @@ def test_navigate_prefixes_a_missing_scheme_only(daemon):
     assert ("goto", "data:text/html,<b>hi</b>", "domcontentloaded") in daemon.page.calls
 
 
+def test_control_select_and_workspace_upload(daemon):
+    assert daemon.bd._post({"action": "select", "selector": "#delivery", "value": "express"})["selected"] == ["express"]
+    path = daemon.dir / "dispatch.txt"
+    path.write_text("fixture")
+    daemon.bd._post({"action": "upload", "selector": "#attachment", "path": path.name})
+    assert ("upload", "#attachment", str(path)) in daemon.page.calls
+    blocked = daemon.bd._post({"action": "upload", "selector": "#attachment", "path": "/etc/hostname"})
+    assert "existing workspace file" in blocked["error"]
+
+
+def test_click_that_closes_popup_returns_to_parent(daemon):
+    out = daemon.bd._post({"action": "click", "selector": "#close-popup"})
+    assert out["tab_closed"] and out["url"] == "https://fixture.test/parent"
+
+
 def test_click_by_selector_and_by_coordinates(daemon):
     daemon.bd._post({"action": "click", "selector": "#go"})
     assert ("click", "#go") in daemon.page.calls
@@ -132,6 +176,14 @@ def test_type_fills_and_submits(daemon):
     r = daemon.bd._post({"action": "type", "selector": "#q", "text": "abc", "submit": True})
     assert ("fill", "#q", "abc") in daemon.page.calls and ("press", "#q", "Enter") in daemon.page.calls
     assert r["url"] == "https://example.com/echo?q=abc"
+
+
+def test_selector_scroll_aims_at_visible_part_of_tall_panel(daemon):
+    daemon.page.calls.clear()
+    r = daemon.bd._post({"action": "scroll", "selector": "#panel", "dy": 360})
+    assert "error" not in r
+    assert daemon.page.calls[:3] == [
+        ("scroll_into_view", "#panel"), ("mouse.move", 220, 760), ("mouse.wheel", 0, 360)]
 
 
 def test_extract_defaults_to_body_and_truncates(daemon):

@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+from threading import Event
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
@@ -22,6 +23,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app import crypto, main
+from app.agent import loop
 from app.agent.loop import runners
 from app.config import settings
 from app.db import get_db
@@ -246,8 +248,24 @@ def test_models_list_and_llm_for_read_the_encrypted_row():
     model, kw = main._llm_for(rec["id"])
     assert model == "anthropic/claude-test"
     assert kw["api_key"].endswith("q" * 30) and kw["api_base"] is None   # decrypted on the way to LiteLLM
-    assert main._llm_for("builtin") == (None, {}) and main._llm_for(None) == (None, {})
+    assert main._llm_for("builtin")[0] and main._llm_for(None) == (None, {})
     assert main._llm_for("no-such-row") == (None, {})
+
+
+def test_explicit_local_never_selects_managed_models(monkeypatch):
+    from app.agent.loop import Runner
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq")
+    monkeypatch.delenv("DEFAULT_MODEL", raising=False)
+    monkeypatch.setattr(main.settings, "default_model", "ollama_chat/lfm3:1.7b")
+    model, kw = main._llm_for("builtin")
+    local = Runner("local", model, kw)
+    assert local.llm.model == "ollama_chat/lfm3:1.7b"
+    assert local.planner is local.llm
+    managed = Runner("managed", *main._llm_for(None))
+    assert managed.planner.model.startswith("gemini/")
+    assert managed.llm.model.startswith("groq/")
 
 
 # ================================================================ workers REST
@@ -363,7 +381,7 @@ def test_ws_stop_session_cancels_the_runner_and_leaves():
             return False
 
     task = Task()
-    runners["ws-stop"] = SimpleNamespace(task=task)
+    runners["ws-stop"] = SimpleNamespace(task=task, cleaning_up=False)
     try:
         with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
             ws.send_json({"version": 2, "type": "join_session", "session_id": "ws-stop", "id": "r1"})
@@ -380,6 +398,7 @@ def test_ws_stop_session_cancels_the_runner_and_leaves():
             assert "done" in names
             status = [e["data"]["agent_status"] for e in evs if e["event"] == "status_update"]
             assert status == ["completed"]
+            assert get_db().get_session("ws-stop")["status"] == "completed"
             ws.send_json({"type": "leave_session", "session_id": "ws-stop"})
             left = []
             for _ in range(6):                              # event frames can still be in flight
@@ -395,6 +414,54 @@ def test_ws_stop_session_without_a_runner_still_answers():
     with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
         ws.send_json({"version": 2, "type": "stop_session", "session_id": "ws-idle"})
         assert ws.receive_json() == {"type": "stopped", "session_id": "ws-idle"}
+
+
+def test_ws_stop_session_keeps_the_status_of_an_already_finished_runner():
+    runners["ws-finished"] = SimpleNamespace(task=SimpleNamespace(done=lambda: True))
+    get_db().create_session(sid="ws-finished")
+    get_db().update_session("ws-finished", status="error")
+    try:
+        with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
+            ws.send_json({"version": 2, "type": "stop_session", "session_id": "ws-finished"})
+            assert ws.receive_json() == {"type": "stopped", "session_id": "ws-finished"}
+        assert get_db().get_session("ws-finished")["status"] == "error"
+        assert not get_db().events_after("ws-finished", 0)
+    finally:
+        runners.pop("ws-finished", None)
+
+
+def test_ws_stop_session_preserves_error_during_sandbox_cleanup(monkeypatch):
+    sid = "ws-error-cleanup"
+    cleanup_started, release_cleanup = Event(), Event()
+
+    class Sandbox:
+        async def start(self):
+            raise RuntimeError("sandbox unavailable")
+
+        async def stop(self):
+            cleanup_started.set()
+            await asyncio.to_thread(release_cleanup.wait, 5)
+
+    monkeypatch.setattr(loop, "make_sandbox", lambda sid: Sandbox())
+    try:
+        with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
+            ws.send_json({"version": 2, "type": "chat", "session_id": sid, "message": "Start a task"})
+            assert ws.receive_json()["type"] == "ack"
+            assert cleanup_started.wait(5)
+            assert get_db().get_session(sid)["status"] == "error"
+            assert not runners[sid].task.done()
+            ws.send_json({"version": 2, "type": "stop_session", "session_id": sid})
+            while (frame := ws.receive_json())["type"] != "stopped":
+                pass
+            assert frame["session_id"] == sid
+            assert runners[sid].task.cancelling() == 0
+            assert get_db().get_session(sid)["status"] == "error"
+            events = get_db().events_after(sid, 0)
+            assert [e["data"]["agent_status"] for e in events if e["event"] == "status_update"] == ["running", "error"]
+            assert not any(e["event"] == "done" for e in events)
+    finally:
+        release_cleanup.set()
+        runners.pop(sid, None)
 
 
 def test_ws_chat_while_a_task_runs_is_steered_not_restarted():

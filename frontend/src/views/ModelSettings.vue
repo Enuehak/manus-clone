@@ -4,7 +4,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { detectProvider } from '../lib/provider.js'
 const key=ref(''),model=ref(''),base=ref(''),busy=ref(false),err=ref(''),ok=ref('')
-const models=ref([]),selected=ref(localStorage.getItem('model_id')||'builtin')
+const models=ref([]),selected=ref(localStorage.getItem('model_id')||'')
 const provider=computed(()=>detectProvider(key.value))
 async function load(){try{const r=await fetch('/api/models');if(!r.ok)throw new Error('HTTP '+r.status);models.value=await r.json()}catch(e){err.value='Could not load models: '+e.message}}
 async function save(){
@@ -18,13 +18,17 @@ async function save(){
     ok.value=`Added ${j.provider} key ending ${j.key_last4}`;key.value='';model.value='';base.value='';await load()
   }catch(e){err.value=e.message}finally{busy.value=false}
 }
-const pick=id=>{selected.value=id;localStorage.setItem('model_id',id)}
+const pick=id=>{selected.value=id;if(id)localStorage.setItem('model_id',id);else localStorage.removeItem('model_id')}
 onMounted(load)
 </script>
 <template>
   <section class="set"><h2>Models</h2>
     <h3>Use for new tasks</h3>
     <ul class="models">
+      <li :class="{on:!selected}">
+        <label><input type="radio" name="model" :checked="!selected" @change="pick('')" data-test="automatic-model"/>
+          <span>Automatic · server default</span></label>
+      </li>
       <li v-for="m in models" :key="m.id" :class="{on:selected===m.id}" data-test="model-row">
         <label><input type="radio" name="model" :checked="selected===m.id" @change="pick(m.id)"/>
           <span>{{m.label||m.provider}} · {{m.default_model}}</span><code v-if="m.key_last4">…{{m.key_last4}}</code></label>

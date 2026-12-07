@@ -410,6 +410,28 @@ def test_browser_driver_garbage_output_raises():
         run(tools.browser(Fake(), "navigate", {"url": "x"}, Ctx()))
 
 
+def test_large_browser_inspection_does_not_lose_the_result_to_shell_retention():
+    import base64
+
+    payload = {"controls": [{"label": "選択", "options": ["あ" * 70] * 15}] * 30}
+    result_line = "__MC_RESULT__" + json.dumps(payload)
+    assert len(result_line) > 8000
+
+    class Fake:
+        browser_port, _browserd_ok = 4242, True
+
+        async def shell(self, command, timeout=60):
+            if command.endswith(" > .mc/browser-inspect-result"):
+                return {"exit_code": 0, "output": ""}
+            return {"exit_code": 0, "output": result_line[-8000:]}
+
+        async def read_b64(self, path):
+            assert path == ".mc/browser-inspect-result"
+            return base64.b64encode(result_line.encode())
+
+    assert run(tools.browser(Fake(), "inspect", {}, None)) == payload
+
+
 def test_browser_args_are_single_quoted_json():
     seen = {}
 
