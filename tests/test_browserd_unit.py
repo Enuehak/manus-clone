@@ -30,7 +30,10 @@ class FakePage:
         self.timeout = None
         self.closed = False
         self.context = SimpleNamespace(pages=[self])
-        self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)))
+        self.viewport_size = {"width": 1280, "height": 800}
+        self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)),
+                                     move=lambda x, y: self.calls.append(("mouse.move", x, y)),
+                                     wheel=lambda x, y: self.calls.append(("mouse.wheel", x, y)))
 
     def set_default_timeout(self, ms):
         self.timeout = ms
@@ -80,7 +83,9 @@ class FakePage:
             return [value]
 
         return SimpleNamespace(select_option=select, set_input_files=lambda path: self.calls.append(
-            ("upload", selector, path)))
+            ("upload", selector, path)),
+            scroll_into_view_if_needed=lambda: self.calls.append(("scroll_into_view", selector)),
+            bounding_box=lambda: {"x": 20, "y": 720, "width": 400, "height": 300})
 
     def screenshot(self, path=None, type=None, quality=None):
         self.calls.append(("screenshot", type, quality))
@@ -171,6 +176,14 @@ def test_type_fills_and_submits(daemon):
     r = daemon.bd._post({"action": "type", "selector": "#q", "text": "abc", "submit": True})
     assert ("fill", "#q", "abc") in daemon.page.calls and ("press", "#q", "Enter") in daemon.page.calls
     assert r["url"] == "https://example.com/echo?q=abc"
+
+
+def test_selector_scroll_aims_at_visible_part_of_tall_panel(daemon):
+    daemon.page.calls.clear()
+    r = daemon.bd._post({"action": "scroll", "selector": "#panel", "dy": 360})
+    assert "error" not in r
+    assert daemon.page.calls[:3] == [
+        ("scroll_into_view", "#panel"), ("mouse.move", 220, 760), ("mouse.wheel", 0, 360)]
 
 
 def test_extract_defaults_to_body_and_truncates(daemon):

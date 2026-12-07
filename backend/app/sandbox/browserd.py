@@ -60,10 +60,18 @@ def serve():
             page.keyboard.press(str(a.get("key") or "Enter"))
         elif kind == "scroll":
             if a.get("selector"):
-                box = page.locator(a["selector"]).bounding_box()
+                locator = page.locator(a["selector"])
+                locator.scroll_into_view_if_needed()
+                box = locator.bounding_box()
                 if not box:
                     raise ValueError("scroll target is not visible")
-                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                viewport = page.viewport_size
+                left, top = max(0, box["x"]), max(0, box["y"])
+                right = min(viewport["width"], box["x"] + box["width"])
+                bottom = min(viewport["height"], box["y"] + box["height"])
+                if right <= left or bottom <= top:
+                    raise ValueError("scroll target is outside the viewport")
+                page.mouse.move((left + right) / 2, (top + bottom) / 2)
             else:
                 page.mouse.move(float(a.get("x", 640)), float(a.get("y", 400)))
             page.mouse.wheel(0, float(a.get("dy", 400)))
