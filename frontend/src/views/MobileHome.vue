@@ -213,7 +213,7 @@ const navFill = p => { drawer.value = false; fill(p) }
             <button class="li" :aria-label="t('More')"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></button>
             <button class="li" :aria-label="t('Filter')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.500 5h13M5 9h8M7.500 13h3"/></svg></button>
             <button class="li" :aria-label="t('New task')" @click="drawer = false; go('/')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.new"/></svg></button></p>
-          <a v-for="x in store.tasks" :key="x.id" :class="['dr', 'task', { on: route.id === x.id }]" :href="'#/task/' + x.id" @click.prevent="openTask(x.id)"><span>{{ x.title }}</span></a>
+          <a v-for="x in store.tasks" :key="x.id" :class="['dr', 'task', { on: route.id === x.id }]" :href="'#/task/' + x.id" @click.prevent="openTask(x.id)"><span>{{ x.title }}</span><i class="tm" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></i></a>
           <p v-if="!store.tasks.length" class="empty">{{ t('No tasks yet') }}</p>
         </div>
         <button class="credit" data-test="invite" @click="settings">
@@ -309,8 +309,8 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 /* drawer */
 .shade{position:fixed;inset:0;background:var(--shade);z-index:40}
 .drawer{position:fixed;left:0;top:0;bottom:0;width:300px;max-width:86vw;display:flex;flex-direction:column;background:var(--drawer);border-right:1px solid var(--line);z-index:41;padding:0 0 2px}
-.dh{height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px 0 12px;margin-bottom:7px}
-.brand{display:flex;align-items:center;gap:8px;color:var(--fg);text-decoration:none}
+.dh{height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 9px 0 10px;margin-bottom:7px}
+.brand{display:flex;align-items:center;gap:5.3px;color:var(--fg);text-decoration:none}
 .logo{display:flex;width:28px;height:28px}.logo :deep(svg){width:100%;height:100%}
 .word{display:flex;margin-left:1px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -318,18 +318,20 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .di{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:8px}
 .dr{flex:none;height:37px;display:flex;align-items:center;gap:7px;margin:0 8px;padding:0 9px;border-radius:8px;font-size:14px;line-height:20px;color:var(--fg);text-decoration:none;text-align:left}
 .dr svg{flex:none;color:var(--fg2)}
-.dr.task span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr.task{padding-left:8px;margin-top:2px}
+.dr.task span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tm{flex:none;display:flex;margin-right:-1px;color:var(--fg2)}
 .dr.on{background:var(--hover)}
 .scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
 .lbl{display:flex;align-items:center;gap:2px;margin:10px 0 4px;padding:0 10px 0 16px;height:28px;font-size:13px;line-height:28px;color:var(--fg3)}
 .li{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:6px}
-.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 12px 0 10px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:var(--hover);color:var(--fg);text-align:left}
+.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 7px 0 7px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.045);color:var(--fg);text-align:left}
 .credit span{flex:1;min-width:0;display:flex;flex-direction:column}
 .credit b{font-size:14px;line-height:20px;font-weight:400}
 .credit small{font-size:12px;line-height:16px;color:var(--fg3)}
 .credit svg{flex:none;color:var(--fg2)}
 .empty{margin:0;padding:6px 17px;font-size:14px;color:var(--fg3)}
-.acct{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 10px 0 12px}
+.acct{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 8px 0 12px}
 .me{display:flex;align-items:center;gap:9px;color:var(--fg);text-decoration:none;font-size:14px}
 .me i{width:28px;height:28px;border-radius:50%;background:#3da546;color:#fff;font-style:normal;font-size:11px;line-height:28px;text-align:center;font-weight:500}
 .pop-enter-active,.pop-leave-active{transition:opacity 150ms cubic-bezier(.4,0,.2,1),transform 150ms cubic-bezier(.4,0,.2,1)}

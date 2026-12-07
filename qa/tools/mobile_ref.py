@@ -11,6 +11,7 @@ TOP, H = 177, 2085        # px rows of the page area in the reference (59pt brow
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--ref', required=True); ap.add_argument('--state', default='home')
+ap.add_argument('--task', action='append', default=[], help='seed a task title into the drawer list (repeatable)')
 ap.add_argument('--url', default='http://127.0.0.1:5173/'); ap.add_argument('--out', default='/tmp/mobile-ref')
 a = ap.parse_args()
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -18,6 +19,8 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     c = b.new_context(viewport={'width': 393, 'height': 695}, device_scale_factor=3, is_mobile=True, has_touch=True,
                       color_scheme='dark', locale='ko-KR')
+    if a.task:
+        c.add_init_script('localStorage.setItem("tasks",' + json.dumps(json.dumps([{'id': f'ref-{i}', 'title': t, 'status': 'completed'} for i, t in enumerate(a.task)])) + ')')
     pg = c.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(a.url); pg.wait_for_selector('[data-test=mobile-home]'); pg.wait_for_timeout(800)
