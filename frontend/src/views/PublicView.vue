@@ -20,7 +20,7 @@ const navLinks = [
   ['Events', '/events'], ['Business', '/team'], ['Pricing', '/pricing'],
 ]
 const prompts = [
-  ['M4 8h16v13H4zM4 8l3-5h10l3 5M8 12h8', 'Create slides'],
+  ['M4 8l2-3h12l2 3m-13-5h10m-12 7.5h14a2 2 0 0 1 2 2V21H3v-8.5a2 2 0 0 1 2-2Z', 'Create slides'],
   ['M3 4h18v16H3zM3 8h18m-11 4-2 2 2 2m4-4 2 2-2 2', 'Build a website'],
   ['M8 7h8c3 0 5 4 5 7 0 3-2 4-4 2l-2-2H9l-2 2c-2 2-4 1-4-2 0-3 2-7 5-7zm-2 4h4m-2-2v4m7-2h.1m3 0h.1', 'Create a game', true],
   ['M3 5h18v14H3zm7 4 5 3-5 3z', 'Video', true], ['M12 3l9 9-9 9-9-9z', 'Design'],
@@ -69,7 +69,7 @@ function startFromPricing() {
         </div>
       </div>
       <a class="public-announcement" href="https://manus.im/blog/introducing-manus-2-0">{{ t('Introducing Manus 2.0') }}
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5m-4.25-4.25L12.5 8l-4.25 4.25"/></svg>
       </a>
     </header>
 

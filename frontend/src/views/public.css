@@ -7,7 +7,7 @@
 .public-site button:focus-visible,.public-site a:focus-visible,.public-auth input:focus-visible{outline:2px solid #0081f2;outline-offset:2px}
 .public-header{background:var(--public-bg);position:relative;z-index:1}
 .public-header__row{height:56px;max-width:1080px;padding:0 24px;margin:auto;display:flex;align-items:center;justify-content:space-between;position:relative}
-.public-brand{display:flex;gap:8px;align-items:center;opacity:.84}
+.public-brand{display:flex;gap:7px;align-items:center;opacity:.84}
 .public-brand img:first-child{width:24px;height:24px}
 .public-brand img:last-child{width:66px;height:auto}
 .public-nav{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap}
@@ -22,7 +22,7 @@
 .public-locale{display:flex;align-items:center;gap:12px;font-size:14px;margin-right:8px;height:32px}
 .public-locale svg:last-child{color:var(--public-secondary)}
 .public-nav-toggle{display:none;place-items:center;padding:0;min-width:32px;height:32px;border:0;background:none}
-.public-announcement{height:44px;background:#f0f0ef;display:flex;gap:8px;align-items:center;justify-content:center;font-size:14px;line-height:20px;transition:background 300ms ease}
+.public-announcement{height:44px;background:#f0f0ef;display:flex;gap:4px;align-items:center;justify-content:center;font-size:14px;line-height:20px;transition:background 300ms ease}
 .public-site--pricing .public-announcement{background:#f7f7f7}
 .public-announcement:hover{background:#ebebea}
 .public-announcement svg{color:var(--public-secondary)}
@@ -31,10 +31,10 @@
   display:grid;place-items:center;position:relative;margin:auto;width:240px;height:135px;padding:0;overflow:hidden;
   border:none;border-radius:12px;color:#fff;line-height:22px;text-align:center;
   background:
-    radial-gradient(53% 43% at 44% 137% in srgb,#a2aeb3,#a2aeb385 40%,transparent 87%),
-    radial-gradient(120% 117% at -23% 116% in srgb,#bbdcff 32%,#bbdcffa1 48%,transparent 74%),
-    radial-gradient(48% 53% at 103% 116% in srgb,#808de1 31%,#808de1a3 45%,transparent 85%),
-    radial-gradient(86% 116% at 76% 103% in srgb,#465ca4 32%,#465ca49e 46%,transparent 65%),
+    radial-gradient(53% 43% at 44% 137% in srgb,#a2aeb3,#a2aeb385 40%,#a2aeb322 70%,transparent 93%),
+    radial-gradient(120% 117% at -23% 116% in srgb,#bbdcff 24%,#bbdcfff0 32%,#bbdcffa1 48%,#bbdcff28 67%,#bbdcff0c 77%,transparent 85%),
+    radial-gradient(48% 53% at 103% 116% in srgb,#808de1 31%,#808de1a3 45%,#808de120 72%,transparent 91%),
+    radial-gradient(86% 116% at 76% 103% in srgb,#465ca4 24%,#465ca4ec 32%,#465ca49e 46%,#465ca42a 60%,#465ca40c 68%,transparent 75%),
     #030303;
 }
 .public-trailer span{font-size:14px;line-height:22px;font-weight:500}
@@ -96,6 +96,7 @@
 .public-plan li svg{flex:none}
 .public-plan li .public-plan__info{margin-left:-3px;font-size:14px;color:var(--public-muted)}
 .public-plan--max li svg{color:#0081f2}
+.public-plan--max li:last-child{margin-top:-2px}
 .public-pricing__further{margin:64px auto 0;max-width:1050px}
 .public-pricing__further h2{margin:40px 0 12px}
 .public-pricing__further button{margin-top:16px}
@@ -190,6 +191,7 @@
 
 @media(max-width:767px){
   .public-header__row{padding:0 20px 0 24px}
+  .public-announcement{gap:8px}
   .public-header__actions{gap:8px}
   .public-nav-toggle{display:grid}
   .public-header__start{display:none}
@@ -199,6 +201,7 @@
   .public-landing h1{font-size:28px;line-height:42px;margin-bottom:28px}
   .public-compose textarea{font-size:15px}
   .public-prompts:not(.public-prompts--expanded) button:not(:first-child):not(:last-child){display:none}
+  .public-prompts button{gap:8px}
   .public-pricing{padding-inline:32px}
   .public-pricing h1{font-size:32px;line-height:40px}
   .public-billing{margin-top:40px}
