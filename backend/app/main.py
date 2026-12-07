@@ -312,9 +312,10 @@ async def sandbox_vnc(sid: str):
     sbx = LIVE_SANDBOXES.get(sid)
     if not sbx:
         raise HTTPException(404, "no live sandbox for this session (a computer exists only while the task runs)")
-    if not personal.computer_use_enabled():
-        raise HTTPException(403, "Computer Use is disabled")
-    return await sbx.vnc_info()
+    async with personal.computer_use_lock:
+        if not personal.computer_use_enabled():
+            raise HTTPException(403, "Computer Use is disabled")
+        return await sbx.vnc_info()
 
 
 class InputBody(BaseModel):

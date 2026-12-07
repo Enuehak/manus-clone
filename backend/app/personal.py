@@ -1,6 +1,7 @@
 """Persistent settings for the app's single local account."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import secrets
@@ -13,9 +14,11 @@ from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from . import crypto
 from .db import get_db
+from .sandbox.base import K8sSandbox, LIVE_SANDBOXES
 
 router = APIRouter(prefix="/api/v1/settings")
 REFERRAL_CREDITS = 2500
+computer_use_lock = asyncio.Lock()
 
 
 def read_setting(key: str, default=None):
@@ -60,9 +63,17 @@ def preferences():
 
 
 @router.patch("")
-def update_preferences(body: Preferences):
-    for key, value in body.model_dump(exclude_none=True).items():
-        write_setting(key, value.strip() if isinstance(value, str) else int(value))
+async def update_preferences(body: Preferences):
+    async with computer_use_lock:
+        for key, value in body.model_dump(exclude_none=True).items():
+            write_setting(key, value.strip() if isinstance(value, str) else int(value))
+        if body.computer_use is False:
+            results = await asyncio.gather(
+                *(sbx.revoke_vnc() for sbx in LIVE_SANDBOXES.values() if isinstance(sbx, K8sSandbox)),
+                return_exceptions=True,
+            )
+            if any(isinstance(result, Exception) for result in results):
+                raise HTTPException(503, "Could not revoke all Computer Use connections; retry disabling it")
     return preferences()
 
 
