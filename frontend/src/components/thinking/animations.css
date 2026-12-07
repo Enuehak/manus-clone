@@ -17,6 +17,12 @@
   --dur-collapse: 160ms;
   --dur-body: 200ms;          /* step-group body height/opacity */
   --dur-ticker: 280ms;        /* current-task ticker swap */
+  /* measured on the live share page with qa/tools/motion_probe.py (see qa/motion-report.md) */
+  --dur-panel: 200ms;         /* computer panel open/close: column width + opacity */
+  --ease-panel: ease-out;
+  --dur-mask: 200ms;          /* dialog backdrop fade, ease */
+  --dur-dialog: 240ms;        /* dialog fade, --ease-out-quint */
+  --dur-hover: 150ms;         /* button/link colour change, --ease-tw */
 }
 
 @keyframes th-shimmer {
@@ -74,3 +80,11 @@
   animation: th-shimmer var(--dur-shimmer) linear infinite, th-fade-in var(--dur-status-fade) ease-in both;
 }
 @media (prefers-reduced-motion: reduce) { .th-shimmer.th-fade-in { animation: th-fade-in 100ms ease-in both; } }
+
+/* Buttons and links change colour over 150 ms like the live page (zero specificity: any component rule wins). */
+:where(button, a, [role=button]) { transition: color var(--dur-hover) var(--ease-tw), background-color var(--dur-hover) var(--ease-tw), border-color var(--dur-hover) var(--ease-tw); }
+@media (prefers-reduced-motion: reduce) {
+  :where(button, a, [role=button]) { transition: none; }
+  .task, .share, .pc-enter-active, .pc-leave-active { transition: none !important; }
+  .filesdialog, .fd { animation: none !important; }
+}

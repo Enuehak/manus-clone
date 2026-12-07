@@ -32,7 +32,7 @@ const current = computed(() => frames.value[curIdx.value] || null)
 watch(() => props.selectedToolId, id => {
   if (!id) return
   const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
-  if (i >= 0) { stop(); index.value = i }
+  if (i >= 0) { opened.value = null; stop(); index.value = i }
 })
 
 function toolKind(f) {
@@ -48,7 +48,24 @@ function toolKind(f) {
   return f?.data?.content?.screenshot_url ? 'browser' : 'terminal'
 }
 const mode = ref('auto')                  // auto follows the running tool; a manual pick sticks
-const view = computed(() => (mode.value === 'auto' ? (current.value ? toolKind(current.value) : 'editor') : mode.value))
+// A file opened from the chat takes the panel over (image -> picture, anything else -> editor) until a tool or tab is picked.
+const opened = ref(null)                // cleared by any tab pick, timeline move or tool selection
+const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
+const openedIsImage = computed(() => !!opened.value && (/^image\//.test(opened.value.mime || opened.value.content_type || '')
+  || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
+const openedText = ref('')
+watch(() => props.fileToOpen, a => {
+  opened.value = a || null
+  openedText.value = ''
+  if (!a) return
+  stop(); mode.value = 'auto'
+  if (!openedIsImage.value && openedSrc.value) {
+    fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
+  }
+}, { immediate: true })
+const view = computed(() => (mode.value !== 'auto' ? mode.value
+  : opened.value ? (openedIsImage.value ? 'image' : 'editor')
+  : current.value ? toolKind(current.value) : 'editor'))
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
 const d = computed(() => current.value?.data || {})
 // The preview tab loads the last port the agent exposed (`preview` event) or the selected preview tool's url.
@@ -70,12 +87,13 @@ const url = computed(() => d.value.content?.url || d.value.frame_url || d.value.
 const filePath = computed(() => d.value.args?.path || d.value.args?.file || '')
 const fileContent = computed(() => d.value.content?.content ?? d.value.content?.error ?? d.value.args?.content ?? '')
 const docText = computed(() => {
-  if (props.fileToOpen) {
-    const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(props.fileToOpen.filename))
-    if (t) return t.data.content.content
+  if (opened.value) {
+    const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(opened.value.filename))
+    return t ? t.data.content.content : openedText.value
   }
   return fileContent.value
 })
+const madeSrc = computed(() => (opened.value ? openedSrc.value : d.value.content?.url || ''))
 const base = p => String(p || '').split('/').pop()
 const verb = computed(() => {
   const f = (d.value.function || d.value.name || '').toLowerCase()
@@ -89,7 +107,8 @@ const verb = computed(() => {
   if (!current.value) return 'Idle'
   return 'Working'
 })
-const monoName = computed(() => (view.value === 'editor' ? base(filePath.value)
+const monoName = computed(() => (opened.value ? (opened.value.title || opened.value.filename)
+  : view.value === 'editor' ? base(filePath.value)
   : view.value === 'browser' ? url.value
   : view.value === 'preview' ? previewUrl.value
   : view.value === 'web' ? (d.value.args?.query || d.value.args?.url || '')
@@ -106,14 +125,14 @@ const shelf = ref(false)
 
 // view menu on the tab pill
 const menu = ref(false)
-const pick = m => { mode.value = m; menu.value = false }
+const pick = m => { opened.value = null; mode.value = m; menu.value = false }
 const menuRef = ref(null)
 const away = e => { if (menu.value && menuRef.value && !menuRef.value.contains(e.target)) menu.value = false }
 onMounted(() => document.addEventListener('mousedown', away))
 onBeforeUnmount(() => { document.removeEventListener('mousedown', away); stop() })
 
-function seek(i) { stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
-function jumpToLive() { stop(); index.value = -1 }
+function seek(i) { opened.value = null; stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
+function jumpToLive() { opened.value = null; stop(); index.value = -1 }
 function stop() { playing.value = false; clearInterval(timer); timer = null }
 function play() {
   if (!total.value) return
@@ -130,7 +149,6 @@ const onTrack = e => {
   const p = Math.max(0, Math.min(1, (e.clientX - el.left) / el.width))
   if (p > 0.985) jumpToLive(); else seek(Math.round(p * (total.value - 1)))
 }
-const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
 // take control of the live machine (kubernetes noVNC, or the screenshot+input fallback)
 const live = ref(false)
 watch(() => view.value, v => { if (v !== 'browser') live.value = false })
@@ -157,7 +175,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <span class="pc__spacer" />
       <button class="pc__ib" aria-label="Maximize" title="Maximize" @click="emit('maximize')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
-      <button class="pc__ib" aria-label="Copy link" title="Copy task link" @click="copyLink">
+      <button class="pc__ib" aria-label="Hide panel" title="Hide panel" data-test="pc-hide" @click="emit('close')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
     </header>
 
@@ -192,7 +210,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         <div v-else class="pc__empty">No preview yet — the agent exposes a port with preview_port.</div>
       </div>
       <div v-else-if="view === 'image'" class="pc__img" data-test="pc-image">
-        <img v-if="d.content?.url" :src="d.content.url" :alt="d.content.title || 'Generated image'" class="pc__made" data-test="pc-image-img" />
+        <img v-if="madeSrc" :src="madeSrc" :alt="(opened ? opened.filename : d.content?.title) || 'Generated image'" class="pc__made" data-test="pc-image-img" />
         <div v-else class="pc__empty">No image yet.</div>
       </div>
       <div v-else-if="view === 'deck'" class="pc__prev" data-test="pc-deck">
