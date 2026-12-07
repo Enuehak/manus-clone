@@ -172,7 +172,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <div v-if="!total" class="pc__empty" data-test="pc-empty">{{ ownerName }}'s computer is idle — the terminal, files and browser appear here as tools run.</div>
       <pre v-else-if="view === 'terminal'" class="pc__term">{{ terminalText || 'No terminal output yet.' }}</pre>
       <div v-else-if="view === 'browser'" class="pc__browser">
-        <LiveControl v-if="live" :session-id="sessionId" :frame="screenshot" @close="live = false" />
+        <LiveControl v-if="live" :session-id="sessionId" :frame="isLive ? (screenshot || '') : ''" @close="live = false" />
         <template v-else>
           <button class="pc__take" data-test="take-control" @click="live = true">
             <span class="pc__takedot" aria-hidden="true" />

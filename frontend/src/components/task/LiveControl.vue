@@ -10,7 +10,7 @@ import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 
 const props = defineProps({
   sessionId: { type: String, required: true },
-  frame: { type: String, default: '' },      // the screenshot the panel is already showing
+  frame: { type: String, default: '' },      // the agent's newest screenshot (empty while the timeline is scrubbed back)
 })
 const emit = defineEmits(['close'])
 
@@ -36,7 +36,8 @@ async function load() {
   } catch (e) { err.value = e.message || String(e) }
 }
 // the agent keeps browsing while the user watches: its newer frames repaint the surface
-watch(() => props.frame, f => { if (f) frameUrl.value = f })
+let seen = props.frame || ''
+watch(() => props.frame, f => { if (f && f !== seen) { seen = f; frameUrl.value = f } })
 onMounted(load)
 onBeforeUnmount(() => { alive = false })
 
