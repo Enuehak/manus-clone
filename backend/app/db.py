@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS lessons(
 CREATE TABLE IF NOT EXISTS bug_records(
   fingerprint TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, location TEXT NOT NULL,
   impact INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'new',
-  updated REAL NOT NULL, pr_url TEXT, trusted INTEGER NOT NULL DEFAULT 1);
+  updated REAL NOT NULL, pr_url TEXT, trusted INTEGER NOT NULL DEFAULT 1,
+  pr_checked REAL NOT NULL DEFAULT 0, closed_fix_prs INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS improvement_attempts(
   id TEXT PRIMARY KEY, started REAL NOT NULL, finished REAL, status TEXT NOT NULL,
   target TEXT, before_score TEXT, after_score TEXT, proposal TEXT);
@@ -88,13 +89,14 @@ class DB:
                     "deleted": "INTEGER NOT NULL DEFAULT 0",
                 },
                 "files": {"kind": "TEXT NOT NULL DEFAULT 'artifact'", "favorite": "INTEGER NOT NULL DEFAULT 0"},
-                "bug_records": {"trusted": "INTEGER NOT NULL DEFAULT 1"},
+                "bug_records": {"trusted": "INTEGER NOT NULL DEFAULT 1", "pr_checked": "REAL NOT NULL DEFAULT 0",
+                                "closed_fix_prs": "INTEGER NOT NULL DEFAULT 0"},
             }.items():
                 existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
                 for name, ddl in columns.items():
                     if name not in existing:
                         self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
-                        if table == "bug_records":
+                        if name == "trusted":
                             self._conn.execute("UPDATE bug_records SET trusted=0 WHERE source='frontend'")
                         if name == "kind":
                             self._conn.execute(

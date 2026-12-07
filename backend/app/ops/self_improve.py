@@ -30,6 +30,7 @@ MAX_FILES = 5
 MAX_LINES = 200
 DAILY_LIMIT = 2
 FAILURE_LIMIT = 3
+MAX_FIX_PRS = 3
 INTERVAL = 3600
 DENIED = re.compile(r"secret|security|auth|credential|crypto|keychat|api.?key|\bkeys?\b|token|password|worker|sandbox|self.improv|^\.", re.I)
 SKIP = re.compile(r"\b(?:skip\w*|xfail|filterwarnings|pytest_collection_modifyitems|pytest_ignore_collect)\b")
@@ -315,14 +316,41 @@ class GitHub:
                     return pull["html_url"], "pr_automerge_unavailable"
             return pull["html_url"], "pr"
 
-    def merged(self, url):
+    def pull_state(self, url):
         match = re.fullmatch(rf"https://github\.com/{re.escape(self.repo)}/pull/(\d+)", url)
         if not match:
-            return False
-        with httpx.Client(timeout=15, trust_env=False) as client:
-            result = client.get(f"https://api.github.com/repos/{self.repo}/pulls/{match[1]}/merge",
-                                headers={"Authorization": f"Bearer {self.token}"})
-        return result.status_code == 204
+            return None
+        try:
+            with httpx.Client(timeout=15, trust_env=False) as client:
+                result = client.get(f"https://api.github.com/repos/{self.repo}/pulls/{match[1]}",
+                                    headers={"Authorization": f"Bearer {self.token}"})
+                result.raise_for_status()
+                pull = result.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        if isinstance(pull, dict) and pull.get("state") == "closed":
+            if pull.get("merged") is True:
+                return "merged"
+            if pull.get("merged") is False:
+                return "closed"
+        return None
+
+
+async def reconcile_fix_prs(db, publisher, now):
+    rows = db.x("UPDATE bug_records SET pr_checked=? WHERE fingerprint IN "
+                "(SELECT fingerprint FROM bug_records WHERE status='fix_pr' AND pr_url IS NOT NULL "
+                "AND pr_checked<=? ORDER BY pr_checked,updated LIMIT 10) RETURNING fingerprint,pr_url",
+                (now, now - INTERVAL))
+    for row in rows:
+        state = await asyncio.to_thread(publisher.pull_state, row["pr_url"])
+        if state == "merged":
+            db.x("UPDATE bug_records SET status='resolved' WHERE fingerprint=? AND status='fix_pr' AND pr_url=?",
+                 (row["fingerprint"], row["pr_url"]))
+        elif state == "closed":
+            db.x("UPDATE bug_records SET closed_fix_prs=closed_fix_prs+1,pr_url=NULL,"
+                 "status=CASE WHEN closed_fix_prs+1>=? THEN 'blocked' ELSE 'reproduced' END "
+                 "WHERE fingerprint=? AND status='fix_pr' AND pr_url=?",
+                 (MAX_FIX_PRS, row["fingerprint"], row["pr_url"]))
 
 
 async def attempt(attempt_id, remote, base, editor, checks, publisher, *,
@@ -396,7 +424,8 @@ async def attempt(attempt_id, remote, base, editor, checks, publisher, *,
         url, status = await asyncio.to_thread(publisher.publish, repo, remote, base,
                                               f"manus-improve/{attempt_id}", before, after, automerge)
         if bug:
-            db.x("UPDATE bug_records SET status='fix_pr',pr_url=? WHERE fingerprint=?", (url, bug["fingerprint"]))
+            db.x("UPDATE bug_records SET status='fix_pr',pr_url=?,pr_checked=0 WHERE fingerprint=?",
+                 (url, bug["fingerprint"]))
         return status, url
 
 
@@ -407,6 +436,12 @@ async def tick():
     db = get_db()
     db.x("UPDATE improvement_attempts SET status='interrupted',finished=? WHERE status='running' AND started<?",
          (now, now - 3600))
+    repo = os.environ.get("SELF_IMPROVE_REPOSITORY", "")
+    if REPO.fullmatch(repo) and db.x("SELECT 1 FROM bug_records WHERE status='fix_pr' AND pr_url IS NOT NULL "
+                                   "AND pr_checked<=? LIMIT 1", (now - INTERVAL,)):
+        token = github_token()
+        if token:
+            await reconcile_fix_prs(db, GitHub(repo, token), now)
     aid = uuid.uuid4().hex[:16]
     # Reserve the attempt atomically across scheduler instances; recent adverse outcomes trip the breaker.
     reserved = db.x("INSERT INTO improvement_attempts(id,started,status) SELECT ?,?,'running' "
@@ -423,16 +458,11 @@ async def tick():
     status = "interrupted"
     bug = None
     try:
-        repo = os.environ.get("SELF_IMPROVE_REPOSITORY", "")
         base = os.environ.get("SELF_IMPROVE_BASE", "")
         if not REPO.fullmatch(repo) or not BRANCH.fullmatch(base) or ".." in base:
             raise Reject("repository_configuration_required")
         token = github_token()
         publisher = GitHub(repo, token) if token else None
-        if publisher:
-            for row in db.x("SELECT fingerprint,pr_url FROM bug_records WHERE status='fix_pr' ORDER BY updated DESC LIMIT 10"):
-                if row["pr_url"] and await asyncio.to_thread(publisher.merged, row["pr_url"]):
-                    db.x("UPDATE bug_records SET status='resolved' WHERE fingerprint=?", (row["fingerprint"],))
         bugs = db.x("SELECT * FROM bug_records WHERE trusted=1 AND status IN ('new','reproduced') "
                     "AND NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE target=fingerprint AND status='patch') "
                     "ORDER BY impact DESC,occurrences DESC,updated DESC LIMIT 1")

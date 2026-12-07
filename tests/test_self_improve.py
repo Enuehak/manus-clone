@@ -7,6 +7,7 @@ import subprocess
 from types import SimpleNamespace
 import sys
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -293,3 +294,42 @@ def test_guard_rejections_block_bugs_without_tripping_breaker(db, monkeypatch):
     assert len(attempts) == improve.FAILURE_LIMIT + 1
     assert {row["status"] for row in attempts} == {"protected_target"}
     assert len({row["target"] for row in attempts}) == len(attempts)
+
+
+def test_fix_pr_reconciliation_and_retry_cap_even_when_breaker_is_open(db, monkeypatch):
+    monkeypatch.setenv("SELF_IMPROVE_ENABLED", "1")
+    monkeypatch.setenv("SELF_IMPROVE_REPOSITORY", "fixture/repo")
+    monkeypatch.setattr(improve, "github_token", lambda: "test-token")
+    now = 86400 * 100
+    monkeypatch.setattr(improve.time, "time", lambda: now)
+    closed = {"state": "closed", "merged": False}
+    states = {"1": {"state": "closed", "merged": True}, "2": closed,
+              "3": {"state": "open", "merged": False}, "5": closed}
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.path)
+        number = request.url.path.rsplit("/", 1)[1]
+        return httpx.Response(200, json=states[number]) if number in states else httpx.Response(503)
+
+    client = httpx.Client
+    monkeypatch.setattr(improve.httpx, "Client",
+                        lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs))
+    for number in range(1, 6):
+        db.x("INSERT INTO bug_records(fingerprint,source,kind,location,impact,updated,status,pr_url,closed_fix_prs) "
+             "VALUES (?,'task','step_failed','none',0,?,'fix_pr',?,?)",
+             (str(number), now, f"https://github.com/fixture/repo/pull/{number}",
+              improve.MAX_FIX_PRS - 1 if number == 5 else 0))
+    for i in range(improve.FAILURE_LIMIT):
+        db.x("INSERT INTO improvement_attempts(id,started,status) VALUES(?,?,'checks_failed')",
+             (str(i), now - 2 * improve.INTERVAL - i))
+    asyncio.run(improve.tick())
+    asyncio.run(improve.tick())
+    assert len(requests) == 5
+    rows = {row["fingerprint"]: row for row in bugs.list_bugs()["bugs"]}
+    assert [rows[str(i)]["status"] for i in range(1, 6)] == [
+        "resolved", "reproduced", "fix_pr", "fix_pr", "blocked",
+    ]
+    assert rows["2"]["closed_fix_prs"] == 1 and rows["2"]["pr_url"] is None
+    assert rows["5"]["closed_fix_prs"] == improve.MAX_FIX_PRS
+    assert len(improve.history()["attempts"]) == improve.FAILURE_LIMIT
