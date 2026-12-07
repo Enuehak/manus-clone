@@ -254,7 +254,7 @@ button{border:0;background:none;padding:0;color:inherit}
 .tb.rec{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:2px;padding:0 7px 0 10px}
 .rec__go{min-width:0;display:flex;align-items:center;gap:2px;font:inherit;color:inherit}
 .rec__go svg,.rec__x{flex:none}
-.rec__go span{min-width:0;overflow:hidden;text-overflow:ellipsis;letter-spacing:.25px}
+.rec__go span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rec__x{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
 @media (max-width:370px){.tb.rec{display:none}}
 .tb.sq{width:32px;padding:0;display:flex;align-items:center;justify-content:center}
@@ -289,7 +289,7 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .tip{position:relative}
 .tip.pic{padding-right:140px}
 .tip.pic .tt{position:relative;top:2px}
-.tip>.pic{position:absolute;right:32px;top:16px;width:96px;height:70px;pointer-events:none}
+.tip>.pic{position:absolute;right:32px;top:16px;width:96px;height:78px;pointer-events:none}
 .art{position:relative;flex:none;width:92px;height:64px;border-radius:8px;border:2px solid #111;background:linear-gradient(160deg,#8fb4e8,#c9dcf3 60%,#a9c4ea);overflow:hidden}
 .art i{position:absolute;display:block}
 .art i:nth-child(1){left:22px;top:16px;width:46px;height:28px;border-radius:4px;background:#2b2b2b}
