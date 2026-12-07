@@ -4,6 +4,10 @@
 // keeps the measured one-row look.
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { prefs, THINKING } from '../../stores/prefs.js'
+import { tierState, shortModel } from '../../stores/tiers.js'
+// tiers: {fast,balanced,deep} -> model id for this chat's key; without it, the key new tasks use.
+const props = defineProps({ tiers: { type: Object, default: null } })
+const modelOf = id => shortModel((props.tiers || (tierState.modelId ? tierState.tiers : null) || {})[id])
 const open = ref(false)
 const root = ref(null)
 const pick = id => { prefs.thinking = id; open.value = false }
@@ -26,7 +30,7 @@ onBeforeUnmount(() => { document.removeEventListener('mousedown', away); documen
         <p class="tp__title">Thinking</p>
         <button v-for="t in THINKING" :key="t.id" type="button" role="menuitemradio" :aria-checked="prefs.thinking === t.id"
           class="tp__opt" :class="{ on: prefs.thinking === t.id }" :data-thinking="t.id" @click="pick(t.id)">
-          <span class="tp__txt"><b>{{ t.label }}:</b> {{ t.desc }}</span>
+          <span class="tp__txt"><b>{{ t.label }}:</b> {{ t.desc }}<span v-if="modelOf(t.id)" class="tp__model" data-test="thinking-model">{{ modelOf(t.id) }}</span></span>
           <svg v-if="prefs.thinking === t.id" class="tp__check" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.4l3.2 3.2L13 4.8"/></svg>
         </button>
       </div>
@@ -45,6 +49,7 @@ onBeforeUnmount(() => { document.removeEventListener('mousedown', away); documen
 .tp__opt.on{background:var(--ac06)}
 .tp__txt{flex:1;min-width:0}
 .tp__txt b{font-weight:600}
+.tp__model{display:block;font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tp__check{color:var(--accent);flex:none}
 .tp-fade-enter-active,.tp-fade-leave-active{transition:opacity 120ms ease,transform 120ms ease}
 .tp-fade-enter-from,.tp-fade-leave-to{opacity:0;transform:translateY(4px)}

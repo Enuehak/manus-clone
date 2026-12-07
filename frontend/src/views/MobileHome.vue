@@ -7,6 +7,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { store, startTask } from '../stores/session.js'
 import { prefs, THINKING } from '../stores/prefs.js'
+import { tierModel, shortModel } from '../stores/tiers.js'
 import { route, go } from '../router.js'
 import { t } from '../lib/i18n.js'
 import { homeDraft } from '../lib/draft.js'
@@ -28,6 +29,7 @@ const modelOf = id => MODEL[id] || { name: 'Manus 2.0' }
 const depthLabel = computed(() => modelOf((THINKING.find(x => x.id === prefs.thinking) || THINKING[0]).id).name)
 const recover = ref(localStorage.getItem('mh.recover') !== '0')
 const dropRecover = () => { recover.value = false; localStorage.setItem('mh.recover', '0') }
+const tierName = id => shortModel(tierModel(id))   // the model placed on this depth for the user's own key, if any
 const pickDepth = id => { prefs.thinking = id; menu.value = false }
 const settings = () => { menu.value = false; drawer.value = false; go('/settings/models') }
 const openTask = id => { drawer.value = false; go('/task/' + id) }
@@ -126,7 +128,7 @@ const navFill = p => { drawer.value = false; fill(p) }
     <Transition name="pop">
       <div v-if="menu" class="mmenu" role="menu" data-test="model-menu">
         <button v-for="d in depths" :key="d.id" class="mi" role="menuitemradio" :aria-checked="prefs.thinking === d.id" :data-thinking="d.id" @click="pickDepth(d.id)">
-          <span class="mt"><b>{{ modelOf(d.id).name }}<i v-if="modelOf(d.id).pro">Pro</i></b><span>{{ t(d.desc) }}</span></span>
+          <span class="mt"><b>{{ modelOf(d.id).name }}<i v-if="modelOf(d.id).pro">Pro</i></b><span>{{ t(d.desc) }}</span><em v-if="tierName(d.id)" data-test="tier-model">{{ tierName(d.id) }}</em></span>
           <svg v-if="prefs.thinking === d.id" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.500l3.5 3.5 7.5-8"/></svg>
         </button>
         <hr/>
@@ -308,6 +310,7 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg);letter-spacing:-.4px}
 .mt b i{font-style:normal;font-size:12px;font-weight:600;letter-spacing:0;position:relative;top:-1px;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--tray)}
 .mt>span{max-width:218px;font-size:12px;line-height:16px;color:var(--fg3);letter-spacing:.3px;position:relative;top:-1px}
+.mt>em{font-style:normal;font-family:var(--font-mono);font-size:11px;line-height:16px;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mmenu hr{border:0;border-top:1px solid var(--line);margin:3.6px 16px 3.7px}
 .mi.flex .mt>span{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* drawer */

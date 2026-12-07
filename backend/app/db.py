@@ -52,6 +52,9 @@ class DB:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(SCHEMA)
+        # api_keys.tiers: JSON {fast, balanced, deep} -> model id (models/tiers.py); added to older files in place
+        if "tiers" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(api_keys)")}:
+            self._conn.execute("ALTER TABLE api_keys ADD COLUMN tiers TEXT")
         self.fts = True
         try:
             self._conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, id UNINDEXED)")

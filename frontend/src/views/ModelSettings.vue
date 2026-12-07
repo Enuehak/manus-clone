@@ -3,6 +3,9 @@
 // The raw key is never stored in the browser. Selected model id is kept in localStorage('model_id') and sent with each chat.
 import { ref, computed, onMounted } from 'vue'
 import { detectProvider } from '../lib/provider.js'
+import { openPickerFor, syncActive, picker, TIER_IDS } from '../stores/tiers.js'
+import { t } from '../lib/i18n.js'
+import { watch } from 'vue'
 const key=ref(''),model=ref(''),base=ref(''),busy=ref(false),err=ref(''),ok=ref('')
 const models=ref([]),selected=ref(localStorage.getItem('model_id')||'builtin')
 const provider=computed(()=>detectProvider(key.value))
@@ -18,7 +21,10 @@ async function save(){
     ok.value=`Added ${j.provider} key ending ${j.key_last4}`;key.value='';model.value='';base.value='';await load()
   }catch(e){err.value=e.message}finally{busy.value=false}
 }
-const pick=id=>{selected.value=id;localStorage.setItem('model_id',id)}
+const pick=id=>{selected.value=id;localStorage.setItem('model_id',id);syncActive(id)}
+// "Models by thinking level": the same picker the chat opens; the list is re-read when it closes.
+const LABEL={fast:'Fast',balanced:'Balanced',deep:'Deep'}
+watch(()=>picker.choice,v=>{if(!v){selected.value=localStorage.getItem('model_id')||'builtin';load()}})
 onMounted(load)
 </script>
 <template>
@@ -28,6 +34,10 @@ onMounted(load)
       <li v-for="m in models" :key="m.id" :class="{on:selected===m.id}" data-test="model-row">
         <label><input type="radio" name="model" :checked="selected===m.id" @change="pick(m.id)"/>
           <span>{{m.label||m.provider}} · {{m.default_model}}</span><code v-if="m.key_last4">…{{m.key_last4}}</code></label>
+        <div v-if="m.id!=='builtin'" class="tiers" data-test="model-tiers">
+          <span v-for="id in TIER_IDS" :key="id" class="tier" :data-tier="id"><b>{{t(LABEL[id])}}</b>{{(m.tiers&&m.tiers[id])||m.default_model}}</span>
+          <button type="button" class="tbtn" data-test="edit-tiers" @click="openPickerFor(m.id)">{{t('Models by thinking level')}}</button>
+        </div>
       </li>
     </ul>
     <h3>Add a model</h3>
@@ -47,6 +57,9 @@ label{display:flex;flex-direction:column;gap:6px;font-size:14px}input{border:1px
 .models{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .models label{flex-direction:row;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:var(--card);cursor:pointer}
 .models li.on label{border-color:var(--accent)}.models input{width:auto}
+.tiers{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 12px 2px;font-size:12px;line-height:18px;color:var(--text-3)}
+.tier{min-width:0;font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tier b{font-family:var(--font-ui);font-weight:500;margin-right:6px;color:var(--text-2)}
+.tbtn{margin-left:auto;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);font-size:12px;color:var(--text)}
 .det{margin:0;font-size:14px;color:var(--accent)}.btn{align-self:flex-start;background:var(--text);color:var(--on-black);border:0;border-radius:10px;padding:9px 16px}.btn:disabled{opacity:.4}
 .err{margin:0;color:#e5484d;font-size:14px}.okmsg{margin:0;color:var(--ok);font-size:14px}
 </style>
