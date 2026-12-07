@@ -507,7 +507,7 @@ def image_generation_and_slide_deck_cards(c):
     """generate_image -> `image_generated` -> a real image card (SVG that loads) + the panel's Image tab;
     create_slides_doc -> `artifact` -> a deck preview card with the slide count."""
     p = c.page
-    start_task(p, script(['generate_image', {'prompt': 'revenue by channel', 'title': 'Revenue by channel',
+    sid = start_task(p, script(['generate_image', {'prompt': 'revenue by channel', 'title': 'Revenue by channel',
                                             'data': {'labels': ['Web', 'App', 'Shop'], 'values': [120, 84, 45]}}],
                          ['create_slides_doc', {'title': 'Q4 Plan',
                                                 'content': '## Where we are\n- 12k users\n- 4% paid\n\n## What ships\n- App v2\n- Team workspaces'}]))
@@ -537,6 +537,44 @@ def image_generation_and_slide_deck_cards(c):
     expect(p.locator('[data-test=pc-tool]')).to_have_text('Image')
     expect(p.locator('[data-test=pc-image-img]')).to_be_visible()
     p.screenshot(path=f'{A.shots}/task-image-deck.png')
+
+    token = p.evaluate("sid => fetch('/api/v1/sessions/'+sid+'/share', {method: 'POST'}).then(r=>r.json()).then(j=>j.token)",
+                       sid)
+    share_api = f'/api/v1/share/{token}'
+    payload = p.evaluate('url => fetch(url).then(r=>r.json())', share_api)
+    image = next(f for f in payload['files'] if f['mime'].startswith('image/'))
+    assert len(payload['files']) == 2
+    assert not any(e['data'].get('attachments') for e in payload['events'])
+    mobile = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, is_mobile=True, has_touch=True, locale='ko-KR')
+    try:
+        q = mobile.new_page()
+        def open_files():
+            q.goto(BASE + '/#/share/' + token)
+            expect(q.locator('[data-test=replay-done]')).to_be_visible()
+            q.locator('[data-test=share-more]').tap()
+            q.locator('[data-test=share-header]').get_by_role('button', name='모든 파일 보기', exact=True).tap()
+            dialog = q.locator('[data-test=files-dialog]')
+            expect(dialog).to_be_visible()
+            return dialog
+
+        dialog = open_files()
+        assert dialog.locator('.fdrow').count() == 2, dialog.inner_text()
+        dialog.locator('.fdrow', has_text=image['name']).tap()
+        opened = q.locator('[data-test=pc-image-img]')
+        expect(opened).to_be_visible()
+        q.wait_for_function("() => document.querySelector('[data-test=pc-image-img]')?.naturalWidth > 0")
+
+        # A file repeated as a message attachment keeps its label and appears only once.
+        payload['events'].append({'event': 'agent_message', 'data': {'attachments': [
+            {'filename': image['name'], 'asset': image['url'], 'title': 'Attached chart', 'type': 'image'}
+        ]}})
+        q.route('**' + share_api, lambda route: route.fulfill(json=payload))
+        q.goto('about:blank')
+        dialog = open_files()
+        assert dialog.locator('.fdrow').count() == 2, dialog.inner_text()
+        expect(dialog.locator('.fdrow', has_text='Attached chart')).to_be_visible()
+    finally:
+        mobile.close()
 
 
 @test

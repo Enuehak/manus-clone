@@ -122,9 +122,11 @@ const selectTool = id => { chosenTool.value = id; openFile.value = null; openCom
 const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so clicking the same file again reopens it
    chosenTool.value = null; filesShown.value = null; openComputer() }
 const filesShown = ref(null)   // attachments listed by "View all files in this task" (a page-wide dialog, as on the live share page)
-const attachments = computed(() => {
-  const files = s.value.events.flatMap(e => e.data?.attachments || [])
-  return [...new Map(files.map(f => [f.asset || f.filename, f])).values()]
+const fileKey = f => f.asset || f.url || f.filename
+const shareFiles = computed(() => {
+  const generated = (payload.value?.files || []).map(f => ({ filename: f.name, url: f.url, mime: f.mime }))
+  const attachments = s.value.events.flatMap(e => e.data?.attachments || [])
+  return [...new Map([...generated, ...attachments].map(f => [fileKey(f), f])).values()]
 })
 const fdEl = ref(null)
 let fdBack = null
@@ -253,7 +255,7 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
             <div class="more-backdrop" aria-hidden="true" @click="dismissMore" />
             <div class="more-menu" @keydown.escape.stop="dismissMore">
               <button @click="copyLink(); dismissMore()">{{ t('Copy link') }}</button>
-              <button @click="dismissMore(); filesShown = attachments">{{ t('View all files') }}</button>
+              <button @click="dismissMore(); filesShown = shareFiles">{{ t('View all files') }}</button>
             </div>
           </template>
         </div>
@@ -325,7 +327,7 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
     <div v-if="filesShown" class="filesdialog" data-test="files-dialog" @click.self="filesShown = null">
       <div ref="fdEl" class="fd" role="dialog" aria-modal="true" aria-label="Files in this task" @keydown="fdKey">
         <header><b>Files in this task</b><button aria-label="Close" @click="filesShown = null">✕</button></header>
-        <button v-for="f in filesShown" :key="f.filename" class="fdrow" @click="openInPanel(f)">
+        <button v-for="f in filesShown" :key="fileKey(f)" class="fdrow" @click="openInPanel(f)">
           <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }}</span>
         </button>
         <p v-if="!filesShown.length" class="fdempty">No files yet.</p>
