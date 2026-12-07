@@ -94,7 +94,8 @@ _PREVIEW_LINK = re.compile(
     r"(?:\.[a-z0-9-]+)+(?:/[^\s<>\"'\x60)\]]*)?(?![a-z0-9.-])"
 )
 _PREVIEW_REQUEST = re.compile(
-    r"""(?<![A-Za-z0-9_"'])preview_port(?![A-Za-z0-9_"'])|\b(?:open|expose|show)\b[^.\n]*\bpreview\b|미리보기""",
+    r"""(?<![A-Za-z0-9_"'])preview_port(?![A-Za-z0-9_"'])|\b(?:open|expose|show)\b[^.\n]*\bpreview\b"""
+    r"|미리보기(?:를|로)?\s*(?:열어|띄워|보여|공개해|노출해)",
     re.I,
 )
 _PREVIEW_PORT = re.compile(r"(?:\bport\s*)(\d{1,5})\b|(\d{1,5})\s*포트", re.I)

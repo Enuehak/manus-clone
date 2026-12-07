@@ -419,6 +419,21 @@ def test_preview_targets_the_port_named_in_the_preview_instruction(monkeypatch):
         assert [e["data"]["port"] for e in events(frames, "preview")] == [8789]
 
 
+def test_korean_preview_question_preserves_the_explanation(monkeypatch):
+    explanation = "미리보기는 실행 중인 서버를 화면에 보여 줍니다."
+
+    class ExplainPreview(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = explanation
+            return reply
+
+    _, frames, _ = run_ws(monkeypatch, message="미리보기는 어떻게 작동하나요?", thinking_mode="fast", llm=ExplainPreview())
+    assert not events(frames, "preview")
+    assert explanation in events(frames, "message")[-1]["data"]["content"]
+
+
 def test_preview_does_not_report_an_unserved_port(monkeypatch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
