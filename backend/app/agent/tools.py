@@ -2,7 +2,7 @@
 that becomes the `tool` event's `content` (status=called). `ctx` (optional) gives tools the session id and emit()
 for side-channel events (browser_frame, preview). spawn_subagents is handled in loop.py (needs the LLM)."""
 from __future__ import annotations
-import base64, json, os, subprocess, sys, time, uuid
+import base64, json, os, shutil, subprocess, sys, time, uuid
 from contextlib import nullcontext
 from ..config import settings
 from . import media, web
@@ -101,7 +101,10 @@ async def code_exec(sbx, args: dict) -> dict:
         command = subprocess.list2cmdline([sys.executable if interp == "python3" else interp,
                                            os.path.normpath(path)])
     else:
-        command = f"{interp} {path}"
+        from ..sandbox.base import K8sSandbox, LocalSandbox
+        is_local = isinstance(sbx, LocalSandbox) and not isinstance(sbx, K8sSandbox)
+        command = (f"timeout -k 2 {t} {interp} {path}"
+                   if not is_local or shutil.which("timeout") else f"{interp} {path}")
     r = await sbx.shell(command, timeout=t + 2)
     timed_out = r["exit_code"] in (124, 137, -1)
     return {"language": "python" if interp == "python3" else "node", "exit_code": r["exit_code"], "timed_out": timed_out,

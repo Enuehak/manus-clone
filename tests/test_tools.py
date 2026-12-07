@@ -152,9 +152,17 @@ def test_code_exec_timeout_clamped_and_validated():
         async def shell(self, cmd, timeout=60):
             seen["cmd"], seen["t"] = cmd, timeout; return {"exit_code": 0, "output": ""}
     run(run_tool(Fake(), "code_exec", {"code": "1", "timeout": 99999}))
-    assert ".mc/code_" in seen["cmd"] and "timeout " not in seen["cmd"] and seen["t"] == 122
+    if os.name == "nt":
+        assert ".mc\\code_" in seen["cmd"] and "timeout " not in seen["cmd"]
+    else:
+        assert "timeout -k 2 120 " in seen["cmd"]
+    assert seen["t"] == 122
     run(run_tool(Fake(), "code_exec", {"code": "1", "timeout": -5}))
-    assert ".mc/code_" in seen["cmd"] and "timeout " not in seen["cmd"] and seen["t"] == 3
+    if os.name == "nt":
+        assert ".mc\\code_" in seen["cmd"] and "timeout " not in seen["cmd"]
+    else:
+        assert "timeout -k 2 1 " in seen["cmd"]
+    assert seen["t"] == 3
     with pytest.raises(ValueError):
         run(run_tool(Fake(), "code_exec", {"code": "1", "timeout": "abc"}))
 
