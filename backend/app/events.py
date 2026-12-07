@@ -27,6 +27,8 @@ EVENT_TYPES = {
     "image_generated",  # generate_image result: {tool_call_id, url, width, height, kind, title, prompt}
     "preview",         # preview_port result: {port, mode: route|proxy, url, proxy_url?, route_error?}
     "worker",          # distributed worker dispatch: {status, worker_id, kind, job_id, ...}
+    "needs_user_action",  # the run stopped at a step only a human can do: {kind: otp|captcha|phone|card|oauth|
+                        # email_verify|email_address, site, url, message, screenshot_url, account_id}
 }
 EPHEMERAL = {"browser_frame"}
 AGENT_STATUS = {"pending", "running", "waiting", "completed", "error"}

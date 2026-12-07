@@ -6,6 +6,8 @@
 
 Actions: {"action":"navigate","url":..} | {"action":"click","selector":..} | {"action":"type","selector":..,"text":..,"submit":bool}
          {"action":"screenshot"} | {"action":"extract","selector":"body"} | {"action":"close"}
+         {"action":"form_fields"} | {"action":"check","selector":..} | {"action":"press","selector":..,"key":..}
+         {"action":"html","max_chars":..}
          take-control (no selector): {"action":"type_text","text":..} | {"action":"key","key":"Enter"}
          {"action":"scroll","dy":400,"x":640,"y":400} | {"action":"back"} | {"action":"reload"}
 Every result carries url, title and screenshot_path (JPEG under .mc/shots/) so the backend can stream it to the computer panel.
@@ -15,6 +17,52 @@ Listens on 127.0.0.1 only.
 import json, os, re, subprocess, sys, time, urllib.request
 
 PORT = int(os.environ.get("MC_BROWSER_PORT", "9339"))
+
+# The DOM reader behind `{"action":"form_fields"}`. Mirrored by FREE_INFRA.FORM_JS for the local
+# Playwright port, so both browsers hand the sign-up runner the same shape.
+FORM_JS = r"""
+() => {
+  const css = el => {
+    if (el.id && !/^\d/.test(el.id)) return '#' + CSS.escape(el.id);
+    const n = el.getAttribute('name');
+    if (n) return el.tagName.toLowerCase() + '[name="' + n.replace(/"/g, '\\"') + '"]';
+    const path = []; let cur = el;
+    while (cur && cur.nodeType === 1 && path.length < 6) {
+      let i = 1, s = cur;
+      while ((s = s.previousElementSibling)) if (s.tagName === cur.tagName) i++;
+      path.unshift(cur.tagName.toLowerCase() + ':nth-of-type(' + i + ')');
+      cur = cur.parentElement;
+    }
+    return path.join(' > ');
+  };
+  const label = el => {
+    if (el.labels && el.labels.length) return [...el.labels].map(l => l.innerText.trim()).join(' ').slice(0, 140);
+    const a = el.getAttribute('aria-label'); if (a) return a.slice(0, 140);
+    return (el.getAttribute('placeholder') || el.getAttribute('title') || '').slice(0, 140);
+  };
+  const fields = [...document.querySelectorAll('input,textarea,select')]
+    .filter(el => (el.type || '').toLowerCase() !== 'hidden')
+    .map(el => ({selector: css(el), tag: el.tagName.toLowerCase(), type: (el.type || '').toLowerCase(),
+                 name: el.name || '', id: el.id || '', label: label(el),
+                 placeholder: el.placeholder || '', autocomplete: (el.autocomplete || '').toLowerCase(),
+                 required: !!el.required, value: (el.type === 'password' ? '' : String(el.value || '').slice(0, 80)),
+                 visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length),
+                 disabled: !!el.disabled}))
+    .slice(0, 80);
+  const buttons = [...document.querySelectorAll('button,input[type=submit],a[role=button]')]
+    .map(b => ({selector: css(b), text: (b.innerText || b.value || '').trim().slice(0, 80),
+                type: (b.type || '').toLowerCase(), visible: !!(b.offsetWidth || b.offsetHeight)}))
+    .slice(0, 60);
+  const oauth = [...document.querySelectorAll('a,button')]
+    .map(b => (b.innerText || '').trim())
+    .filter(t => /continue with|sign in with|sign up with|log in with/i.test(t)).slice(0, 10);
+  return {url: location.href, title: document.title,
+          text: (document.body ? document.body.innerText : '').slice(0, 6000),
+          html_hint: (document.documentElement ? document.documentElement.innerHTML : '').slice(0, 60000),
+          fields, buttons, oauth,
+          has_captcha: !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], .g-recaptcha, .cf-turnstile, [data-sitekey], [class*="captcha" i]')};
+}
+"""
 
 
 def serve():
@@ -59,6 +107,17 @@ def serve():
             page.reload(wait_until="domcontentloaded")
         elif kind == "extract":
             out["text"] = page.inner_text(a.get("selector") or "body")[: int(a.get("max_chars", 8000))]
+        elif kind == "form_fields":
+            # structured DOM read for the sign-up runner: fields (with a usable selector), buttons, OAuth links
+            out.update(page.evaluate(FORM_JS))
+        elif kind == "check":
+            page.check(a["selector"])
+        elif kind == "press":
+            page.press(a["selector"], str(a.get("key") or "Enter"))
+            if a.get("wait"):
+                page.wait_for_load_state("domcontentloaded")
+        elif kind == "html":
+            out["html"] = page.content()[: int(a.get("max_chars", 200000))]
         elif kind == "close":
             return {"closed": True}
         elif kind != "screenshot":

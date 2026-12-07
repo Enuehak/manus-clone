@@ -239,7 +239,8 @@ def test_tool_routing_finds_image_and_deck_tools():
     assert "generate_image" in tools.tools_for_task("이지 좀 만들어줘")
     assert "create_slides_doc" in tools.tools_for_task("build a slide deck about Q3")
     assert "create_slides_doc" in tools.tools_for_task("발표 자료 만들어줘")
-    assert len(tools.TOOLS) == 19 and "generate_image" in tools.TOOLS and "create_slides_doc" in tools.TOOLS
+    assert len(tools.TOOLS) == 21 and "generate_image" in tools.TOOLS and "create_slides_doc" in tools.TOOLS
+    assert "discover_free_infra" in tools.TOOLS and "auto_signup_service" in tools.TOOLS
     assert tools.TOOLKIT["generate_image"] == "image" and tools.TOOLKIT["create_slides_doc"] == "deck"
 
 
@@ -439,3 +440,27 @@ def test_browserd_understands_take_control_actions():
     src = open(os.path.join(os.path.dirname(base.__file__), "browserd.py"), encoding="utf-8").read()
     for action in ('kind == "type_text"', 'kind == "key"', 'kind == "scroll"', 'kind == "back"', 'kind == "reload"'):
         assert action in src, action
+
+
+def test_shell_reports_a_process_limit_instead_of_raising(monkeypatch):
+    """A container at its pids limit fails fork with EAGAIN: the tool returns a clean error, no traceback."""
+    import asyncio as aio
+    sbx = LocalSandbox("lim" + uuid.uuid4().hex[:4])
+
+    async def boom(*a, **k):
+        raise BlockingIOError(11, "Resource temporarily unavailable")
+
+    monkeypatch.setattr(aio, "create_subprocess_shell", boom)
+    sleeps = []
+    real_sleep = aio.sleep
+
+    async def fast_sleep(t):
+        sleeps.append(t)
+
+    monkeypatch.setattr(aio, "sleep", fast_sleep)
+    out = run(sbx.shell("echo hi"))
+    assert out["exit_code"] == -1 and "cannot start a process" in out["output"], out
+    assert len(sleeps) == 2, sleeps              # two backoff attempts, then a clean answer
+    monkeypatch.setattr(aio, "sleep", real_sleep)
+    sbx._stopped = True
+    import shutil; shutil.rmtree(sbx.workdir, ignore_errors=True)

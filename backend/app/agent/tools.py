@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64, json, os, time, uuid
 from contextlib import nullcontext
 from ..config import settings
-from . import media, web
+from . import free_infra, media, web
 
 TOOLS = {
     "shell_exec": "Run a bash command in your computer's working folder. args: {command}",
@@ -26,6 +26,8 @@ TOOLS = {
     "create_slides_doc": "Create a slide deck or a document the user can open. args: {title, kind?: slides|doc, slides?: [{title, bullets:[str]}], content?: markdown (## or --- starts a slide)}",
     "message_notify": "Send a short progress note to the user. args: {text}",
     "message_ask_user": "Ask the user a blocking question. args: {text}",
+    "discover_free_infra": "Find free VPS/hosting/GPU and free AI APIs, with signup difficulty and what each needs (card/phone/email/OAuth) and its quota. args: {query?, category?: vps|hosting|gpu|ai_api, no_card?, no_phone?, max_difficulty?: 1-5, live?: bool, limit?}",
+    "auto_signup_service": "Sign up for a free tier in the real browser: fills email/password/terms precisely and stops with a handover (needs_user_action) at CAPTCHA, OTP, phone, card or OAuth; stores a found API key encrypted. args: {provider?: id from discover_free_infra | signup_url?, email?, resume?: {account_id, code}}",
     "step_complete": "Finish the current step. args: {success: bool, result: str}",
 }
 TOOLKIT = {"shell_exec": "shell", "file_read": "file", "file_write": "file", "message_notify": "message",
@@ -33,8 +35,10 @@ TOOLKIT = {"shell_exec": "shell", "file_read": "file", "file_write": "file", "me
            "message_ask_user": "message", "step_complete": "plan", "code_exec": "code",
            "web_search": "search", "web_fetch": "fetch", "preview_port": "preview",
            "spawn_subagents": "subagent", "schedule_task": "schedule",
+           "discover_free_infra": "infra", "auto_signup_service": "signup",
            **{f"browser_{a}": "browser" for a in ("navigate", "click", "type", "extract", "screenshot")}}
-SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_user", "schedule_task")]
+SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_user", "schedule_task",
+                                                 "auto_signup_service")]
 
 # --- tool routing -------------------------------------------------------------------------------
 # A 1.7B model (or any model) picks better from a handful of relevant tools than from all 17. The
@@ -42,6 +46,9 @@ SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_
 # other real tool still runs (see loop._act), it just isn't advertised in the prompt.
 ESSENTIAL_TOOLS = ("shell_exec", "file_read", "file_write", "step_complete")
 TOOL_GROUPS: dict[str, tuple[str, ...]] = {
+    # first, so "무료 VPS 가입해줘" cannot be crowded out by the five browser tools it also matches
+    "infra": ("free vps", "free tier", "free api", "free ai", "api key", "무료", "가입", "sign up", "signup",
+              "sign-up", "키 발급", "free hosting", "free gpu", "free server"),
     "browser": ("web", "browse", "website", "click", "screenshot", "chromium", "page", "login", "form", "웹",
                 "사이트", "브라우저", "클릭", "캡처", "로그인", "신청"),
     "code": ("python", "node", "script", "code", "코드", "스크립트", "계산", "파싱"),
@@ -56,6 +63,7 @@ TOOL_GROUPS: dict[str, tuple[str, ...]] = {
              "발표", "슬라이드", "프레젠테이션", "문서", "보고서"),
 }
 GROUP_TOOLS: dict[str, tuple[str, ...]] = {
+    "infra": ("discover_free_infra", "auto_signup_service"),
     "browser": ("browser_navigate", "browser_click", "browser_type", "browser_extract", "browser_screenshot"),
     "code": ("code_exec",), "search": ("web_search",), "fetch": ("web_fetch",),
     "preview": ("preview_port",), "subagent": ("spawn_subagents",), "schedule": ("schedule_task",),
@@ -311,6 +319,10 @@ async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
         return await create_slides_doc(args, ctx)
     if name == "schedule_task":
         return schedule_task(args, getattr(ctx, "sid", ""))
+    if name == "discover_free_infra":
+        return await free_infra.discover_free_infra(args, ctx)
+    if name == "auto_signup_service":
+        return await free_infra.auto_signup_service(args, ctx=ctx, sbx=sbx)
     raise ValueError(f"unknown tool {name}")
 
 

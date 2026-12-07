@@ -48,7 +48,17 @@ class FakeLLM:
 
 
 def _speech(resp):
-    return resp.json()["response"]["outputSpeech"]["text"]
+    """What the user hears: `text` for a PlainText answer, the card for an SSML audio answer (Korean has no
+    Alexa voice, so the spoken part is an MP3 and the same words ride along as a card)."""
+    body = resp.json()["response"] if hasattr(resp, "json") else resp["response"]
+    out = body["outputSpeech"]
+    return out.get("text") or body["card"]["content"]
+
+
+def _reprompt(resp):
+    body = resp.json()["response"] if hasattr(resp, "json") else resp["response"]
+    out = body["reprompt"]["outputSpeech"]
+    return out.get("text") or body["card"]["content"]
 
 
 def _sessions_titled(fragment):
@@ -61,16 +71,19 @@ def test_launch_keeps_the_session_open():
     assert r.status_code == 200
     body = r.json()
     assert body["version"] == "1.0"
-    assert body["response"]["outputSpeech"]["type"] == "PlainText"
-    assert "마누스" in body["response"]["outputSpeech"]["text"]
+    # Korean has no Alexa TTS voice: the answer is SSML audio, with the words in a card
+    assert body["response"]["outputSpeech"]["type"] == "SSML"
+    assert "<audio src=\"https://" in body["response"]["outputSpeech"]["ssml"]
+    assert "/api/v1/alexa/audio/" in body["response"]["outputSpeech"]["ssml"]
+    assert "마누스" in _speech(r)
     assert body["response"]["shouldEndSession"] is False
-    assert body["response"]["reprompt"]["outputSpeech"]["type"] == "PlainText"
+    assert body["response"]["reprompt"]["outputSpeech"]["type"] == "SSML"
 
 
 def test_launch_in_english_for_en_locale():
-    body = c.post(URL, json=payload("LaunchRequest", locale="en-US")).json()
-    assert "Manus" in body["response"]["outputSpeech"]["text"]
-    assert body["response"]["shouldEndSession"] is False
+    r = c.post(URL, json=payload("LaunchRequest", locale="en-US"))
+    assert "Manus" in _speech(r)
+    assert r.json()["response"]["shouldEndSession"] is False
 
 
 def test_session_ended_is_a_clean_200():
@@ -86,23 +99,23 @@ def test_unknown_request_type_gets_200():
 
 
 def test_stop_intent_says_goodbye():
-    body = c.post(URL, json=payload(name="AMAZON.StopIntent", slots={})).json()
-    assert body["response"]["shouldEndSession"] is True
-    assert "불러" in body["response"]["outputSpeech"]["text"]
+    r = c.post(URL, json=payload(name="AMAZON.StopIntent", slots={}))
+    assert r.json()["response"]["shouldEndSession"] is True
+    assert "불러" in _speech(r)
 
 
 def test_help_intent_stays_open():
-    body = c.post(URL, json=payload(name="AMAZON.HelpIntent", slots={})).json()
-    assert body["response"]["shouldEndSession"] is False
-    assert "날씨" in body["response"]["outputSpeech"]["text"]
+    r = c.post(URL, json=payload(name="AMAZON.HelpIntent", slots={}))
+    assert r.json()["response"]["shouldEndSession"] is False
+    assert "날씨" in _speech(r)
 
 
 def test_empty_question_asks_again():
-    body = c.post(URL, json=payload(slots={})).json()
-    resp = body["response"]
+    r = c.post(URL, json=payload(slots={}))
+    resp = r.json()["response"]
     assert resp["shouldEndSession"] is False
-    assert "무엇을" in resp["outputSpeech"]["text"]
-    assert resp["reprompt"]["outputSpeech"]["text"]
+    assert "무엇을" in _speech(r)
+    assert _reprompt(r)
 
 
 def test_empty_slot_value_is_an_empty_question():
@@ -119,8 +132,11 @@ def test_intent_is_answered_in_time(monkeypatch):
     r = c.post(URL, json=payload())
     assert r.status_code == 200
     resp = r.json()["response"]
-    assert resp["outputSpeech"]["type"] == "PlainText"
-    assert resp["outputSpeech"]["text"] == "서울은 지금 맑고 기온은 영상 3도입니다."
+    assert resp["outputSpeech"]["type"] == "SSML"
+    assert _speech(r) == "서울은 지금 맑고 기온은 영상 3도입니다."
+    # the audio id in the SSML is a real, registered answer (fetched later by Alexa)
+    aid = resp["outputSpeech"]["ssml"].split("/audio/")[1].split(".mp3")[0]
+    assert get_db().get_alexa_audio(aid)["text"] == "서울은 지금 맑고 기온은 영상 3도입니다."
     assert resp["shouldEndSession"] is True
     # the question reached the model, with a speakable-answer system prompt in the right language
     assert "오늘 날씨 어때" in fake.calls[0][1]["content"]
@@ -135,24 +151,25 @@ def test_other_slot_names_are_read(monkeypatch):
     fake = FakeLLM("네, 알겠습니다.")
     monkeypatch.setattr(alexa, "get_llm", lambda *a, **k: fake)
     monkeypatch.setattr(settings, "alexa_background_run", "auto")
-    body = c.post(URL, json=payload(name="CatchAllIntent",
-                                    slots={"utterance": {"name": "utterance", "value": "내일 비 와?"}})).json()
-    assert body["response"]["outputSpeech"]["text"] == "네, 알겠습니다."
+    r = c.post(URL, json=payload(name="CatchAllIntent",
+                                 slots={"utterance": {"name": "utterance", "value": "내일 비 와?"}}))
+    assert _speech(r) == "네, 알겠습니다."
     assert "내일 비 와?" in fake.calls[0][1]["content"]
 
 
 def test_answer_without_a_query_slot_uses_any_filled_slot(monkeypatch):
     fake = FakeLLM("좋아요.")
     monkeypatch.setattr(alexa, "get_llm", lambda *a, **k: fake)
-    body = c.post(URL, json=payload(slots={"somethingElse": {"name": "somethingElse", "value": "안녕"}})).json()
-    assert body["response"]["outputSpeech"]["text"] == "좋아요."
+    r = c.post(URL, json=payload(slots={"somethingElse": {"name": "somethingElse", "value": "안녕"}}))
+    assert _speech(r) == "좋아요."
 
 
 def test_mock_model_json_is_never_spoken(monkeypatch):
     monkeypatch.setattr(settings, "alexa_answer_timeout", 6.0)
     monkeypatch.setattr(settings, "alexa_background_run", "off")
-    resp = c.post(URL, json=payload()).json()["response"]
-    spoken = resp["outputSpeech"]["text"]
+    r = c.post(URL, json=payload())
+    resp = r.json()["response"]
+    spoken = _speech(r)
     assert "{" not in spoken and "step_complete" not in spoken
     assert resp["shouldEndSession"] is True
 
@@ -166,8 +183,8 @@ def test_slow_or_failing_model_falls_back(monkeypatch):
     monkeypatch.setattr(alexa, "get_llm", lambda *a, **k: SlowLLM())
     monkeypatch.setattr(settings, "alexa_answer_timeout", 0.05)
     monkeypatch.setattr(settings, "alexa_background_run", "off")
-    resp = c.post(URL, json=payload()).json()["response"]
-    assert "다시 시도" in resp["outputSpeech"]["text"]
+    r = c.post(URL, json=payload())
+    assert "다시 시도" in _speech(r)
 
 
 # ------------------------------------------------------------------ background run
@@ -180,7 +197,7 @@ def test_no_quick_answer_starts_a_background_run(monkeypatch):
     sid, question, model_id, mode = calls[0]
     assert question == "오늘 날씨 어때" and model_id is None and mode == "fast"
     assert get_db().get_session(sid)["title"].startswith("🎤")
-    assert "백그라운드" in res["response"]["outputSpeech"]["text"]
+    assert "백그라운드" in _speech(res)
     assert res["response"]["shouldEndSession"] is True
 
 
@@ -190,7 +207,7 @@ def test_quick_answer_does_not_start_a_background_run(monkeypatch):
     calls = []
     res = asyncio.run(alexa.handle_request(payload(), start_run=lambda *a: calls.append(a)))
     assert calls == []
-    assert res["response"]["outputSpeech"]["text"] == "답입니다."
+    assert _speech(res) == "답입니다."
 
 
 def test_always_mode_starts_the_run_even_with_an_answer(monkeypatch):
@@ -198,7 +215,7 @@ def test_always_mode_starts_the_run_even_with_an_answer(monkeypatch):
     monkeypatch.setattr(settings, "alexa_background_run", "always")
     calls = []
     res = asyncio.run(alexa.handle_request(payload(), start_run=lambda *a: calls.append(a)))
-    assert len(calls) == 1 and res["response"]["outputSpeech"]["text"] == "답입니다."
+    assert len(calls) == 1 and _speech(res) == "답입니다."
 
 
 def test_off_mode_never_starts_a_run(monkeypatch):
@@ -207,7 +224,7 @@ def test_off_mode_never_starts_a_run(monkeypatch):
     calls = []
     res = asyncio.run(alexa.handle_request(payload(), start_run=lambda *a: calls.append(a)))
     assert calls == []
-    assert "다시 시도" in res["response"]["outputSpeech"]["text"]
+    assert "다시 시도" in _speech(res)
 
 
 def test_a_failing_runner_start_still_answers(monkeypatch):
@@ -219,7 +236,7 @@ def test_a_failing_runner_start_still_answers(monkeypatch):
 
     res = asyncio.run(alexa.handle_request(payload(), start_run=boom))
     assert res["response"]["shouldEndSession"] is True
-    assert "다시 시도" in res["response"]["outputSpeech"]["text"]
+    assert "다시 시도" in _speech(res)
 
 
 # ------------------------------------------------------------------ skill id gate

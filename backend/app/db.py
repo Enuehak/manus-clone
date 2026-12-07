@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS worker_nodes(
 CREATE TABLE IF NOT EXISTS worker_jobs(
   id TEXT PRIMARY KEY, session_id TEXT, subagent_id TEXT, task TEXT, mode TEXT, worker_id TEXT,
   kind TEXT, status TEXT, result TEXT, error TEXT, attempts TEXT, created REAL, updated REAL);
+CREATE TABLE IF NOT EXISTS alexa_audio(
+  id TEXT PRIMARY KEY, text TEXT, lang TEXT, voice TEXT, source TEXT, bytes INTEGER, created REAL);
+CREATE TABLE IF NOT EXISTS signup_accounts(
+  id TEXT PRIMARY KEY, provider TEXT, site TEXT, url TEXT, email TEXT, user_enc BLOB, pass_enc BLOB,
+  status TEXT, needs TEXT, notes TEXT, created REAL, updated REAL);
 """
 
 
@@ -132,6 +137,47 @@ class DB:
 
     def list_files(self, sid: str) -> list[dict]:
         return [dict(r) for r in self.x("SELECT id,name,mime,size,created FROM files WHERE session_id=? ORDER BY created", (sid,))]
+
+    # alexa speech audio ----------------------------------------------------------------------
+    def put_alexa_audio(self, aid: str, text: str, lang: str, voice: str, source: str = "", size: int = 0) -> None:
+        """Remember which text an MP3 id stands for (the URL is stable, the file is generated lazily)."""
+        self.x("INSERT INTO alexa_audio(id,text,lang,voice,source,bytes,created) VALUES(?,?,?,?,?,?,?) "
+               "ON CONFLICT(id) DO UPDATE SET source=excluded.source, bytes=excluded.bytes",
+               (aid, text, lang, voice, source, int(size), time.time()))
+
+    def get_alexa_audio(self, aid: str) -> Optional[dict]:
+        r = self.x("SELECT * FROM alexa_audio WHERE id=?", (aid,))
+        return dict(r[0]) if r else None
+
+    def prune_alexa_audio(self, keep: int = 500) -> None:
+        self.x("DELETE FROM alexa_audio WHERE id NOT IN (SELECT id FROM alexa_audio ORDER BY created DESC LIMIT ?)",
+               (max(1, int(keep)),))
+
+    # signup accounts (free-infra auto signup) -------------------------------------------------
+    def add_signup_account(self, provider: str, site: str, url: str, email: str,
+                           user_enc: bytes = b"", pass_enc: bytes = b"", status: str = "started",
+                           needs: str = "", notes: str = "") -> str:
+        aid = "sa" + uuid.uuid4().hex[:14]
+        now = time.time()
+        self.x("INSERT INTO signup_accounts(id,provider,site,url,email,user_enc,pass_enc,status,needs,notes,created,updated) "
+               "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+               (aid, provider, site, url, email, user_enc, pass_enc, status, needs, notes, now, now))
+        return aid
+
+    def update_signup_account(self, aid: str, **kw: Any) -> None:
+        if not kw:
+            return
+        kw["updated"] = time.time()
+        cols = ",".join(f"{k}=?" for k in kw)
+        self.x(f"UPDATE signup_accounts SET {cols} WHERE id=?", (*kw.values(), aid))
+
+    def get_signup_account(self, aid: str) -> Optional[dict]:
+        r = self.x("SELECT * FROM signup_accounts WHERE id=?", (aid,))
+        return dict(r[0]) if r else None
+
+    def list_signup_accounts(self, limit: int = 50) -> list[dict]:
+        return [dict(r) for r in self.x("SELECT id,provider,site,url,email,status,needs,notes,created,updated "
+                                         "FROM signup_accounts ORDER BY updated DESC LIMIT ?", (limit,))]
 
     # memory ----------------------------------------------------------------------------------
     def add_memory(self, kind: str, content: str, session_id: str = "") -> str:

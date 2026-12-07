@@ -49,9 +49,25 @@ class Settings:
     alexa_skill_id: str = field(default_factory=lambda: _env("ALEXA_SKILL_ID", ""))       # empty = accept any skill
     alexa_answer_timeout: float = field(default_factory=lambda: float(_env("ALEXA_ANSWER_TIMEOUT", "6")))
     alexa_background_run: str = field(default_factory=lambda: _env("ALEXA_BACKGROUND_RUN", "auto").strip().lower())
+    # Korean speech: Alexa's own TTS has no ko-KR voice, so the answer is an SSML <audio> tag pointing at
+    # /api/v1/alexa/audio/<id>.mp3, synthesised here. `auto` = edge-tts, then gTTS when importable;
+    # `silent` (or a failed synthesis) still serves a valid MP3 so the endpoint never breaks.
+    alexa_tts_engine: str = field(default_factory=lambda: _env("ALEXA_TTS_ENGINE", "auto").strip().lower())
+    alexa_tts_voice_ko: str = field(default_factory=lambda: _env("ALEXA_TTS_VOICE_KO", "ko-KR-SunHiNeural"))
+    alexa_tts_voice_en: str = field(default_factory=lambda: _env("ALEXA_TTS_VOICE_EN", "en-US-JennyNeural"))
+    alexa_tts_timeout: float = field(default_factory=lambda: float(_env("ALEXA_TTS_TIMEOUT", "8")))
+    # HTTPS base Alexa can fetch the MP3 from. Empty = PUBLIC_BASE_URL, then the deployed openbot.ink.
+    alexa_audio_base: str = field(default_factory=lambda: _env("ALEXA_AUDIO_BASE_URL", ""))
+    alexa_speech_audio: bool = field(default_factory=lambda: _env("ALEXA_SPEECH_AUDIO", "1") == "1")
 
     # search
     search_endpoint: str = field(default_factory=lambda: _env("SEARCH_ENDPOINT", "https://html.duckduckgo.com/html/"))
+
+    # free-infra discovery / signup runner
+    # The email a signup form is filled with. Empty = the tool asks the user once instead of guessing.
+    signup_email: str = field(default_factory=lambda: _env("SIGNUP_EMAIL", ""))
+    free_infra_timeout: float = field(default_factory=lambda: float(_env("FREE_INFRA_TIMEOUT", "12")))
+    free_infra_cache_seconds: float = field(default_factory=lambda: float(_env("FREE_INFRA_CACHE_SECONDS", str(6 * 3600))))
 
     # image generation: empty = draw the chart/diagram/poster SVG locally (no key, no network).
     # Set to a free text-to-image endpoint (pollinations, a self-hosted SD, ...) to try it first;
