@@ -1391,7 +1391,7 @@ def personal_automation_opens_last_run(c):
 
 @test
 def public_landing_for_unconfigured_user(c):
-    with c.ctx.browser.new_context(locale='ko-KR', viewport={'width': 393, 'height': 695},
+    with c.ctx.browser.new_context(anon=True, locale='ko-KR', viewport={'width': 393, 'height': 695},
                                    device_scale_factor=3, is_mobile=True, has_touch=True) as ctx:
         p = ctx.new_page()
         p.goto(BASE + '/')
@@ -1404,7 +1404,7 @@ def public_landing_for_unconfigured_user(c):
 
 @test
 def public_pricing_has_no_checkout(c):
-    with c.ctx.browser.new_context(locale='ko-KR') as ctx:
+    with c.ctx.browser.new_context(anon=True, locale='ko-KR') as ctx:
         p = ctx.new_page()
         p.goto(BASE + '/pricing')
         expect(p.locator('h1')).to_have_text('Manus 가격 요금제')
@@ -1419,7 +1419,7 @@ def public_pricing_has_no_checkout(c):
 
 @test
 def public_login_and_signup_use_the_same_local_dialog(c):
-    with c.ctx.browser.new_context(locale='ko-KR') as ctx:
+    with c.ctx.browser.new_context(anon=True, locale='ko-KR') as ctx:
         p = ctx.new_page()
         p.goto(BASE + '/')
         p.get_by_role('button', name='로그인', exact=True).click()
@@ -1443,6 +1443,14 @@ def main():
     res = []
     with sync_playwright() as pw:
         b = pw.chromium.launch()
+        # Every context enters the app (local session cookie) unless it asks to stay a visitor with anon=True.
+        _new_context = b.new_context
+        def new_context(*a, anon=False, **k):
+            ctx = _new_context(*a, **k)
+            if not anon:
+                assert ctx.request.post(BASE + '/api/session').ok
+            return ctx
+        b.new_context = new_context
         for t in TESTS:
             if A.k and A.k not in t.__name__: continue
             c = Ctx(b); t0 = time.time()
