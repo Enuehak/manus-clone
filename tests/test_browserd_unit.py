@@ -24,7 +24,21 @@ class FakePage:
         self.url = "about:blank"
         self.calls = []
         self.timeout = None
+        self.captcha = False
         self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)))
+
+    def evaluate(self, js, selector):
+        return self.captcha
+
+    def is_closed(self):
+        return False
+
+    def locator(self, selector):
+        def wait_for(**_):
+            if selector == "#missing":
+                raise TimeoutError("selector #missing not found")
+        return SimpleNamespace(first=SimpleNamespace(wait_for=wait_for, click=lambda: self.click(selector),
+                               fill=lambda text: self.fill(selector, text), press=lambda key: self.press(selector, key)))
 
     def set_default_timeout(self, ms):
         self.timeout = ms
@@ -74,7 +88,8 @@ def load_browserd(monkeypatch):
     class Chromium:
         def launch(self, **kw):
             launched.update(kw)
-            return SimpleNamespace(new_page=lambda **kw2: page)
+            context = SimpleNamespace(pages=[page], new_page=lambda: page, set_default_timeout=page.set_default_timeout)
+            return SimpleNamespace(new_context=lambda **kw2: context)
 
     fake.sync_playwright = lambda: SimpleNamespace(start=lambda: SimpleNamespace(chromium=Chromium()))
     monkeypatch.setitem(sys.modules, "playwright.sync_api", fake)
@@ -157,6 +172,20 @@ def test_screenshot_ring_keeps_twenty_files(daemon):
         daemon.bd._post({"action": "screenshot"})
     shots = list((daemon.dir / ".mc" / "shots").iterdir())
     assert len(shots) == 20 and (daemon.dir / ".mc" / "shots" / "5.jpg").exists()
+
+
+def test_captcha_blocks_agent_only_until_explicit_clearance(daemon):
+    daemon.page.captcha = True
+    click = {"action": "click", "selector": "#go"}
+    assert daemon.bd._post(click)["requires_user"] == "captcha"
+    assert ("click", "#go") not in daemon.page.calls
+    assert daemon.bd._post({"action": "challenge_status"})["requires_user"] == "captcha"
+    daemon.bd._post({**click, "human": True})
+    assert ("click", "#go") in daemon.page.calls
+    daemon.page.captcha = False
+    assert daemon.bd._post(click)["requires_user"] == "captcha"
+    assert daemon.bd._post({"action": "challenge_status"})["requires_user"] is None
+    assert "requires_user" not in daemon.bd._post(click)
 
 
 def test_close_answers_and_would_end_the_process(daemon, monkeypatch):

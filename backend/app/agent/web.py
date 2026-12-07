@@ -68,30 +68,47 @@ def _challenged(r: httpx.Response) -> bool:
     return r.status_code in (202, 403, 429) or "anomaly" in r.text[:20000].lower()
 
 
-async def web_search(query: str, max_results: int = 8) -> dict:
+async def web_search(query: str, max_results: int = 8, source: str = "auto") -> dict:
     """DDG html -> DDG lite -> SEARXNG_URL (optional self-hosted, JSON api). First non-challenged answer wins."""
     if not query.strip():
         raise ValueError("empty query")
     n = max(1, min(int(max_results), 20))
+    if source not in ("auto", "duckduckgo-html", "duckduckgo-lite", "searxng"):
+        raise ValueError("invalid search source")
     tried = []
+    empty = None
     async with _client(follow_redirects=True) as c:
         for name, url, parser in (("duckduckgo-html", settings.search_endpoint, parse_ddg),
                                   ("duckduckgo-lite", "https://lite.duckduckgo.com/lite/", parse_ddg_lite)):
+            if source not in ("auto", name):
+                continue
             try:
                 r = await c.post(url, data={"q": query, "kl": "wt-wt"})
             except httpx.HTTPError as e:
                 tried.append(f"{name}: {type(e).__name__}"); continue
             if _challenged(r):
                 tried.append(f"{name}: bot challenge (HTTP {r.status_code})"); continue
-            return {"query": query, "results": parser(r.text, n), "engine": name}
+            if r.status_code >= 400:
+                tried.append(f"{name}: HTTP {r.status_code}"); continue
+            result = {"query": query, "results": parser(r.text, n), "engine": name}
+            if result["results"] or source != "auto":
+                return result
+            empty = result
         sx = os.environ.get("SEARXNG_URL", "")
-        if sx:
-            r = await c.get(sx.rstrip("/") + "/search", params={"q": query, "format": "json"})
-            if r.status_code == 200:
-                res = [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": x.get("content", "")}
-                       for x in r.json().get("results", [])[:n]]
-                return {"query": query, "results": res, "engine": "searxng"}
-            tried.append(f"searxng: HTTP {r.status_code}")
+        if sx and source in ("auto", "searxng"):
+            try:
+                r = await c.get(sx.rstrip("/") + "/search", params={"q": query, "format": "json"})
+                if r.status_code == 200:
+                    res = [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": x.get("content", "")}
+                           for x in r.json().get("results", [])[:n]]
+                    return {"query": query, "results": res, "engine": "searxng"}
+                tried.append(f"searxng: HTTP {r.status_code}")
+            except (httpx.HTTPError, ValueError) as e:
+                tried.append(f"searxng: {type(e).__name__}")
+    if empty is not None:
+        return empty
+    if source == "searxng" and not sx:
+        raise ValueError("searxng is not configured")
     raise SearchBlocked("all search engines refused: " + "; ".join(tried))
 
 

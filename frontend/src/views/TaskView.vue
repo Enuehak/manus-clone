@@ -10,6 +10,8 @@ import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { prefs, thinkingLabel } from '../stores/prefs.js'
 import ChatColumn from '../components/task/ChatColumn.vue'
 import ComputerPanel from '../components/task/ComputerPanel.vue'
+import LiveControl from '../components/task/LiveControl.vue'
+import { t } from '../lib/i18n.js'
 import PlanSteps from '../components/thinking/PlanSteps.vue'
 import ThinkingLine from '../components/thinking/ThinkingLine.vue'
 import ThinkingPicker from '../components/thinking/ThinkingPicker.vue'
@@ -24,6 +26,26 @@ const openFile = ref(null)
 const pickedFiles = ref(false)
 const s = computed(() => store.current)
 const running = computed(() => s.value?.status === 'running')
+const controlling = ref(false)
+const resumeError = ref(false)
+const resuming = ref(false)
+const openTakeover = () => { resumeError.value = false; controlling.value = true }
+async function resumeBrowser() {
+  if (resuming.value) return
+  const sid = s.value.id
+  resuming.value = true
+  resumeError.value = false
+  try {
+    const response = await fetch(`/api/v1/sandbox/${encodeURIComponent(sid)}/resume`, { method: 'POST' })
+    if (!response.ok) throw new Error()
+    if (s.value?.id === sid) controlling.value = false
+  } catch {
+    if (s.value?.id === sid) resumeError.value = true
+  } finally {
+    resuming.value = false
+  }
+}
+watch(() => s.value?.id, () => { controlling.value = false })
 // `model_selected` (run start, or right after a pasted key is registered) drives both the header pill
 // and the agent badge; without one the header keeps its neutral "Local model" copy.
 const modelText = computed(() => modelLabel(s.value?.model))
@@ -108,7 +130,7 @@ const filesList = computed(() => {
           :subagents="s.subagents" :model-short="modelShort"
           :tail="showComputer ? 144 : 190" :split="showComputer"
           :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
-          @share="share" />
+          :takeover="s.takeover" @take-control="openTakeover" @share="share" />
         <div class="bottom">
           <div class="bbar">
             <ThinkingLine v-if="running" class="thinking" :text="s.thinking || 'Thinking'" />
@@ -118,7 +140,7 @@ const filesList = computed(() => {
             <form class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
               <ThinkingPicker />
               <input v-model="draft" :placeholder="running ? 'Send a message to steer the task' : 'Send message'" aria-label="Message" />
-              <button v-if="running" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
+              <button v-if="running || s.takeover" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
                 <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>
               <button v-else type="submit" class="send" :class="{ on: draft.trim() }" :disabled="!draft.trim()" aria-label="Send">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
@@ -126,6 +148,18 @@ const filesList = computed(() => {
           </div>
         </div>
       </div>
+    </div>
+
+    <div v-if="controlling && s.takeover" class="takeover-overlay" @keydown.esc="controlling = false">
+      <section class="takeover-panel" role="dialog" aria-modal="true" :aria-label="t('Human confirmation required')">
+        <div class="takeover-browser">
+          <LiveControl :session-id="s.id" @close="controlling = false" />
+        </div>
+        <div class="takeover-footer">
+          <button type="button" :disabled="resuming" @click="resumeBrowser">{{ t('I finished verification') }}</button>
+          <p v-if="resumeError" role="alert">{{ t('The browser is still waiting for human verification.') }}</p>
+        </div>
+      </section>
     </div>
 
     <Transition name="pc">
@@ -151,6 +185,11 @@ const filesList = computed(() => {
 </template>
 
 <style scoped>
+.takeover-overlay{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:var(--a14)}
+.takeover-panel{width:min(880px,100%);height:min(720px,90dvh);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.takeover-browser{position:relative;flex:1;min-height:0}
+.takeover-footer{flex:none;padding:12px;border-top:1px solid var(--border)}
+.takeover-footer button{padding:7px 12px;border:1px solid var(--border);border-radius:8px;color:var(--text)}
 .task{display:grid;grid-template-columns:minmax(0,1fr) 0%;transition:grid-template-columns var(--dur-panel) var(--ease-panel);height:100%;background:var(--bg);overflow:hidden;--font-ui:var(--font-ui-ref);font-family:var(--font-ui-ref)}
 .task.split{grid-template-columns:minmax(0,1fr) 50%}
 .task.split.max{grid-template-columns:minmax(0,0fr) 100%}
