@@ -109,6 +109,15 @@ def test_automation_sanitizes_prompt_before_saving(personal):
     assert database.x("SELECT prompt FROM schedules")[0]["prompt"] == expected
 
 
+def test_automation_preserves_full_git_commit_hash(personal):
+    c, database = personal
+    commit = "a1b2" * 10
+    prompt = f"Build Git commit {commit}"
+    response = c.post("/api/v1/schedules", json={"prompt": prompt})
+    assert response.json()["prompt"] == prompt
+    assert database.x("SELECT prompt FROM schedules")[0]["prompt"] == prompt
+
+
 def test_pause_wins_before_schedule_dispatch_claim(personal, monkeypatch):
     _, database = personal
     sid = scheduler.add_schedule("Repeat fixture", interval_seconds=60)["schedule_id"]
