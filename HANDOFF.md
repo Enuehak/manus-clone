@@ -1,4 +1,25 @@
-# HANDOFF — Manus-style agent clone (as of 2026-12-07 03:05 KST)
+# HANDOFF — Manus-style agent clone (current: 2026-12-08 KST, branch `devin/22-integration-all`)
+
+## A. Start here (state at hand-off)
+- **Live:** https://openbot.ink (OpenShift Developer Sandbox, project `enuehak-dev`, route `mc-frontend-enuehak-dev.apps.rm2.thpm.p1.openshiftapps.com`). `GET /api/health` -> `{"ok":true,"model":"ollama_chat/lfm3:1.7b","sandbox_mode":"kubernetes","worker_mode":"off"}`.
+- **Deploy:** `bash deploy/openshift/redeploy.sh` (needs `oc login`; Node on PATH). The sandbox caps ReplicaSets: the script sets `revisionHistoryLimit: 0` and rolls `mc-backend` then `mc-frontend` one at a time. Touch only `mc-*` resources; the project holds other people's/old deployments.
+- **Tests (HEAD of the integration branch):** `python -m pytest tests -q` -> 591 passed, 1 skipped. `cd frontend && npx vite build` passes. `sh qa/run_all.sh` (e2e) last measured 44/46 before the ack-wording fix in `qa/e2e_test.py`; re-run it.
+- **Merged into the integration branch:** key pool (up to 10 keys per provider, rotation on 429) + Poe-style model picker with provider icons (branch `devin/27-key-pool-picker`, PR #25); dynamic instant ack; Korean status text; search queries kept in the user's script; Naver + Google News search sources; unrelated-result skipping.
+- **Open PRs not yet merged here:** #27 (Claude-style chat blend, `devin/25-agent-chat-polish`), #26 (hard problems), self-improve branch `devin/25-self-improve`, agent patterns `devin/24-agent-patterns-on-int`, share parity `devin/23-share-parity-on-int`. Merge each into `devin/22-integration-all`, run pytest + build + e2e, redeploy.
+
+## B. Known defects (live, measured)
+1. Built-in model `lfm3:1.7b` is weak: on "아이브 리즈 나이" it searched correctly (Korean query, relevant news) but then called a nonexistent `browser_open_url` and `browser_navigate` with no URL, and gave up. Fix ideas: alias `browser_open_url` -> `browser_navigate`; when the model has search snippets that answer, force a final answer step; evaluate `qwen2.5:3b` / `gemma3:4b` with `qa/eval_model.py` (OpenShift limit: 3 CPU, 6Gi for Ollama, 5Gi PVC, no GPU).
+2. Model picks `source="google-news"` for fact questions; for Korean facts `naver` gives the answer in the snippet. Consider preferring `naver` when the language is Korean regardless of the model's source.
+3. Mobile SSIM vs Manus captures: home ~0.956, drawer ~0.945, model menu ~0.938 (target 0.98).
+
+## C. Rules from the owner (Korean speaker; reply in Korean)
+- GitHub workers (`worker-fanout.yml`, 36 jobs) run ONLY when the owner asks: `workflow_dispatch` or a deliberate `worker-run/**` push. No schedule/cron.
+- Never push to `main`, never merge PRs without the owner saying so. Never commit secrets. Do not copy Manus/Claude/Poe code, logos or icons; rebuild layout and behaviour.
+- Report only measured numbers.
+
+---
+
+# Older hand-off (2026-12-07 03:05 KST)
 
 Read this file first, then the three part guides:
 - `handoff/frontend.md` — UI state, e2e tests, file map, next tasks
