@@ -1,6 +1,6 @@
 """FastAPI app: WS /api/v1/ws/chat (ai-manus protocol v2 envelope) + REST."""
 from __future__ import annotations
-import asyncio, json, time, uuid
+import asyncio, json, re, time, uuid
 import base64
 import hashlib
 import sqlite3
@@ -13,7 +13,7 @@ from .events import streams, envelope, parse_event_id
 from .agent.loop import Runner, ToolCtx, runners
 from .agent.media import DECK_JS
 from .models.providers import detect, verify, BadKey
-from .models import keychat, tiers as tiermod
+from .models import keychat, pool as poolmod, tiers as tiermod
 from . import crypto, scheduler, alexa, personal, share as sharemod
 from .sandbox.base import PREVIEWS, LIVE_SANDBOXES
 from .agent.tools import live_input
@@ -548,20 +548,54 @@ async def add_model(body: AddModel):
         prov, models = await verify(body.api_key, cands, body.base_url)
     except BadKey as e:
         raise HTTPException(400, str(e))
-    rec = keychat.store_key(body.api_key, prov, models, base_url=body.base_url, model=body.model)
+    try:
+        rec = keychat.store_key(body.api_key, prov, models, base_url=body.base_url, model=body.model)
+    except poolmod.PoolFull as e:
+        raise HTTPException(409, str(e))
     return {"id": rec["id"], "provider": prov, "key_last4": rec["key_last4"], "models": rec["models"],
             "default_model": rec["default_model"]}
 
 
+def _builtin_row() -> dict:
+    """The model a run without a stored key really calls (config, or the managed pair when its keys are set)."""
+    from .llm import managed_agent_models
+    from .models import catalog
+    model = managed_agent_models()[1] or settings.default_model
+    prefix, _, name = model.partition("/")
+    provider = "ollama" if prefix.startswith("ollama") else (prefix if name else "local")
+    return {"id": "builtin", "provider": provider, "default_model": model, "label": "Local · basic",
+            "name": name or model, "info": catalog.info(provider, name or model)}
+
+
 @app.get("/api/models")
 def list_models():
-    rows = get_db().x("SELECT id,provider,key_last4,default_model,verified_at,tiers FROM api_keys")
-    out = [{"id": "builtin", "provider": "ollama", "default_model": settings.default_model, "label": "Local · basic"}]
+    rows = get_db().x("SELECT id,provider,base_url,key_last4,default_model,verified_at,tiers,models FROM api_keys "
+                      "ORDER BY provider, created, id")
+    out = [_builtin_row()]
+    status = {k["id"]: k for k in poolmod.describe()}
     for r in rows:
-        d = dict(r)
+        d = {k: r[k] for k in ("id", "provider", "key_last4", "default_model", "verified_at")}
         d["tiers"] = tiermod.row_tiers(r) or None
+        d.update({k: status[r["id"]][k] for k in ("status", "last_error", "uses", "cooldown_seconds")})
+        d["pool"] = poolmod.summary(r["provider"], r["base_url"])
+        # pools are per endpoint; the address itself stays server-side
+        d["group"] = r["provider"] + ("|" + hashlib.sha256(r["base_url"].encode()).hexdigest()[:8] if r["base_url"] else "")
         out.append(d)
     return out
+
+
+@app.get("/api/models/keys")
+def list_model_keys():
+    """Every stored key with its pool status (last four characters only, never the key)."""
+    return {"max_per_provider": poolmod.MAX_KEYS, "keys": poolmod.describe()}
+
+
+@app.delete("/api/models/{model_id}")
+def delete_model_key(model_id: str):
+    d = poolmod.delete(model_id)
+    if not d:
+        raise HTTPException(404, "no such model")
+    return d
 
 
 class TierBody(BaseModel):
@@ -607,8 +641,9 @@ def _llm_for(model_id: str | None, thinking_mode: str | None = None):
     r = r[0]
     from .agent import thinking
     model = tiermod.model_for(r, thinking.resolve(thinking_mode).name)
+    # the provider's stored keys take turns per call (models/pool.py)
     return keychat.llm_model_name(r["provider"], model), {
-        "api_key": crypto.dec(r["key_enc"]), "api_base": r["base_url"]}
+        "api_key": crypto.dec(r["key_enc"]), "api_base": r["base_url"], "key_pool": r["provider"]}
 
 
 async def _announce_key(s, sid: str, res, last4: bool = True):
@@ -620,7 +655,50 @@ async def _announce_key(s, sid: str, res, last4: bool = True):
     await s.emit("model_selected", ev)
     d = tiermod.get(res.model_id)
     if d and d["models"]:
-        await s.emit("model_choices", d)
+        # a key that joined a pool starts with the pool's placement: the picker still opens once, pre-filled
+        await s.emit("model_choices", {**d, "inherited": bool(d.get("tiers"))})
+
+
+def _last_per_provider(results) -> list:
+    """One announcement per pool: the keys of one provider share their models, so one picker is enough."""
+    last = {}
+    for res in results:
+        if res.ok:
+            last[res.provider] = res
+    return list(last.values())
+
+
+def _key_request(provider: str) -> dict:
+    """The key form a chat shows: which provider was asked for, where a key is issued, room left in its pool."""
+    d = {"provider": provider or None, "url": keychat.KEY_PAGES.get(provider), "max": poolmod.MAX_KEYS}
+    if provider:
+        d["pool"] = poolmod.summary(provider)
+    return d
+
+
+class AddKeys(BaseModel):
+    text: str                        # one key or several (one per line); read once, never stored as written
+    session_id: str | None = None    # the chat whose key form this answers
+
+
+@app.post("/api/models/keys")
+async def add_model_keys(body: AddKeys):
+    """Check and store every key in `text` (up to MAX_KEYS). The reply and the chat events carry masks only."""
+    keys = keychat.find_keys(body.text, explicit=True, limit=poolmod.MAX_KEYS)
+    if not keys:
+        raise HTTPException(400, "no API key found in that text")
+    results = [await keychat.register(k) for k in keys]
+    good = _last_per_provider(results)
+    sid = body.session_id if body.session_id and get_db().get_session(body.session_id) else None
+    if sid:
+        s = streams.get(sid)
+        for res in good:
+            await _announce_key(s, sid, res)
+        await s.emit("message", {"role": "assistant", "content": "\n".join(r.message for r in results)})
+    return {"results": [{"ok": r.ok, "masked": r.masked, "provider": r.provider, "reason": r.reason,
+                         "message": r.message, "model_id": r.model_id} for r in results],
+            "model_id": good[-1].model_id if good else None,
+            "pools": [poolmod.summary(r.provider) for r in good]}
 
 
 async def _pump(ws: WebSocket, sid: str, last: int):
@@ -664,6 +742,22 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
     """
     s, db = streams.get(sid), get_db()
     clean, keys = keychat.sanitize(raw), keychat.find_keys(raw)
+    want = keychat.registration_intent(raw) if not keys else None
+    if want is not None:  # "register a Gemini key": show the key form; nothing is sent to a model
+        idle = running is None
+        if idle:
+            await s.emit("status_update", {"agent_status": "running"})
+            db.update_session(sid, status="running")
+        await s.emit("message", {"role": "user", "content": clean})
+        await s.emit("message", {"role": "assistant", "content": (
+            "아래에 키를 붙여넣으시면 확인한 뒤 저장하겠습니다." if re.search("[가-힣]", raw)
+            else "Paste your key below and I'll check and save it.")})
+        await s.emit("key_request", _key_request(want))
+        if idle:
+            await s.emit("done", {})
+            await s.emit("status_update", {"agent_status": "completed"})
+            db.update_session(sid, status="completed")
+        return
     if not keys:
         if running is not None:
             await running.inbox.put(clean)  # mid-task steering
@@ -673,9 +767,8 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
     if running is not None:
         await running.inbox.put(clean)
         results = await keychat.maybe_register(raw) or []
-        for res in results:
-            if res.ok:
-                await _announce_key(s, sid, res, last4=False)
+        for res in _last_per_provider(results):
+            await _announce_key(s, sid, res, last4=False)
         text = "\n".join(r.message for r in results)
         if text:
             await s.emit("message", {"role": "assistant", "content": text})
@@ -686,10 +779,9 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
     await s.emit("message", {"role": "assistant", "content": "Checking that key…"})
     results = await keychat.maybe_register(raw) or []
     saved = None
-    for res in results:
-        if res.ok:
-            saved = res
-            await _announce_key(s, sid, res)
+    for res in _last_per_provider(results):
+        saved = res
+        await _announce_key(s, sid, res)
     await s.emit("message", {"role": "assistant", "content": "\n".join(r.message for r in results)})
     ask = keychat.residual(raw)
     if saved and ask:  # the message also asked for something: do it on the key that was just saved
@@ -728,7 +820,11 @@ async def chat_ws(ws: WebSocket):
                 await ws.send_json({"type": "ack", "request_id": rid, "op": "chat", "session_id": sid, "ok": True})
                 r = runners.get(sid)
                 busy = r if (r and r.task and not r.task.done()) else None
-                model_id = m.get("model_id") or (get_db().get_session(sid) or {}).get("model_id")
+                model_id = m.get("model_id")
+                # a replayed selection can name a key that was deleted since: the chat's own row was moved on
+                if not model_id or (model_id != "builtin"
+                                    and not get_db().x("SELECT 1 FROM api_keys WHERE id=?", (model_id,))):
+                    model_id = (get_db().get_session(sid) or {}).get("model_id")
                 await _chat_message(sid, str(m.get("message", "") or ""), model_id,
                                     m.get("thinking_mode"), busy)
             elif t == "stop_session":

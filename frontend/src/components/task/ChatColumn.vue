@@ -4,6 +4,7 @@ import ToolChip from '../thinking/ToolChip.vue'
 import WebCard from './WebCard.vue'
 import SubagentGroup from './SubagentGroup.vue'
 import ModelChoiceCard from '../models/ModelChoiceCard.vue'
+import KeyRequestCard from '../models/KeyRequestCard.vue'
 import ManusBrand from '../ManusBrand.vue'
 import { toolChip } from '../../lib/toolLabel.js'
 import { md } from '../../lib/markdown.js'
@@ -27,6 +28,7 @@ const props = defineProps({
   dateTs: { type: Number, default: null },
   tail: { type: Number, default: 190 },        // bottom padding: 190 on the live page / 144 with the panel open
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
+  sessionId: { type: String, default: null },   // the chat a key form answers
   readonly: { type: Boolean, default: false },  // shared replay: no retry / share actions
   phoneShare: { type: Boolean, default: false },
   takeover: { type: Boolean, default: false },
@@ -67,6 +69,10 @@ const view = computed(() => {
       // a key was registered: its picker card sits under the message that reports it
       if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
       ;(agent.choices ||= []).push({ key, ...d })
+    } else if (e.event === 'key_request') {
+      // "register a Gemini key": the key form sits under the reply
+      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      ;(agent.keyAsks ||= []).push({ key, ...d })
     } else if (e.event === 'step') {
       const s = cur.find(x => x.id === d.id)
       if (s) Object.assign(s, d); else cur.push({ ...d })
@@ -211,6 +217,7 @@ defineExpose({ scroller })
             <div class="md" v-html="html(b.text)" />
             <ModelChoiceCard v-for="c in b.choices || []" :key="c.key" :choice="c" :saved="savedTiers[c.model_id] || c.tiers || null"
               :readonly="readonly" @pick="emit('pick-models', c)" />
+            <KeyRequestCard v-for="k in b.keyAsks || []" :key="k.key" :request="k" :session-id="sessionId" :readonly="readonly" />
 
             <div v-if="rowsOf(b).length" class="steps">
               <div v-for="st in rowsOf(b)" :key="st.id" class="stepgrp" :class="'is-' + st.status">

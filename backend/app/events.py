@@ -25,6 +25,7 @@ EVENT_TYPES = {
     "browser_frame",   # screenshot stream while browser tools run (ephemeral)
     "model_selected",
     "model_choices",   # a key was registered: {model_id, provider, key_last4, models, recommended, tiers, default_model}
+    "key_request",     # the chat asked to register a key: {provider|null, url|null, max, pool?}; the UI shows a key form
     "model_tiers",     # placement saved for a key: {model_id, provider, key_last4, tiers:{fast,balanced,deep}}
     "artifact",       # slides/doc the agent made: {tool_call_id, kind, title, url, slides, preview}
     "image_generated",  # generate_image result: {tool_call_id, url, width, height, kind, title, prompt}
