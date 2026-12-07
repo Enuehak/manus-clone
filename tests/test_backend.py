@@ -4,6 +4,7 @@ os.environ.update(DATA_DIR=tempfile.mkdtemp(), DEFAULT_MODEL="mock", SANDBOX_MOD
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.config import settings
 from app.models.providers import detect, BadKey
 from app.sandbox.base import pod_manifest
 
@@ -15,6 +16,27 @@ def test_detect(key, prov):
 
 def test_reject_admin():
     with pytest.raises(BadKey): detect("sk-ant-admin01-x")
+
+def test_single_user_entry(monkeypatch):
+    monkeypatch.setattr(settings, "app_token", "")
+    c = TestClient(app)
+    assert c.get("/api/session").json() == {"configured": False, "requires_token": False}
+    r = c.post("/api/session")
+    assert r.json() == {"configured": True}
+    assert "HttpOnly" in r.headers["set-cookie"]
+    assert c.get("/api/session").json() == {"configured": True, "requires_token": False}
+
+def test_single_user_entry_respects_app_token(monkeypatch):
+    monkeypatch.setattr(settings, "app_token", "test-only-app-token")
+    c = TestClient(app, base_url="https://testserver")
+    assert c.get("/api/session").json() == {"configured": False, "requires_token": True}
+    assert c.post("/api/session").status_code == 401
+    assert c.get("/api/v1/sessions").status_code == 401
+    r = c.post("/api/session", headers={"Authorization": "Bearer test-only-app-token"})
+    assert r.json() == {"configured": True}
+    assert all(flag in r.headers["set-cookie"] for flag in ("HttpOnly", "Secure", "SameSite=strict"))
+    assert c.get("/api/session").json() == {"configured": True, "requires_token": True}
+    assert c.get("/api/v1/sessions").status_code == 200
 
 def test_pod_manifest_limits():
     p = pod_manifest("sbx-1")

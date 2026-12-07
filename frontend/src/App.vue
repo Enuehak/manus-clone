@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { replaceRoute, route } from './router.js'
 import { store, openTask } from './stores/session.js'
 import Sidebar from './components/Sidebar.vue'
@@ -18,7 +18,6 @@ import WorkspaceDialog from './components/WorkspaceDialog.vue'
 import { modal, showSearch } from './stores/workspace.js'
 import SettingsDialog from './components/settings/SettingsDialog.vue'
 import { loadPreferences, settingsView } from './lib/settings.js'
-watch(()=>route.value,r=>{if(r.name==='task'&&store.current?.id!==r.id)openTask(r.id)},{immediate:true})
 watch(route, () => { modal.value = null })
 function shortcuts(event) {
   if (route.value.name === 'share' || event.isComposing || event.altKey) return
@@ -35,9 +34,24 @@ function closeSettings() {
   settingsView.value = ''
   if (route.value.invite) replaceRoute('/')
 }
+import PublicView from './views/PublicView.vue'
+const demo = new URLSearchParams(location.search).get('demo') === '1'
+const account = ref({ configured: false, requires_token: false })
+const ready = ref(demo)
+const publicPage = computed(() => route.value.name === 'pricing' ||
+  (!demo && !account.value.configured && route.value.name !== 'share'))
+
+if (!demo) fetch('/api/session').then(r => r.ok ? r.json() : null)
+  .then(data => { if (data) account.value = data }).catch(() => {}).finally(() => { ready.value = true })
+
+watch([route, publicPage], ([r, isPublic]) => {
+  if (!isPublic && r.name === 'task' && store.current?.id !== r.id) openTask(r.id)
+}, { immediate: true })
 </script>
 <template>
-  <div class="shell">
+  <PublicView v-if="publicPage && (ready || route.name === 'pricing')" :pricing="route.name === 'pricing'" :account="account"
+    @enter="account = { ...account, configured: true }"/>
+  <div v-else-if="!publicPage" class="shell">
     <!-- The task screen is full-bleed: the live reference for it (the public share page) has no rail,
          and its chat/computer split is measured at 0–720 / 720–1440 of the whole viewport.
          A share link (?/#/share/<token>) is the same read-only screen with no account rail either. -->
