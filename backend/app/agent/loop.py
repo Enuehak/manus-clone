@@ -157,7 +157,8 @@ def _search_report(result: str, sources: list[dict], message: str) -> str:
 
         urls = [max(urls, key=docs_rank)]
     text = _SEARCH_LINK.sub(lambda m: m[1] or "", result).strip()
-    return (f"{text}\n" if text else "") + f"{label}: " + " · ".join(urls[:3])
+    citation = f"{label}: " + " · ".join(urls[:3])
+    return f"{citation}\n{text}" if text else citation
 
 
 def relevant_memory(message: str, rows: list[dict]) -> list[dict]:

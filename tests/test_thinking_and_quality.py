@@ -479,20 +479,6 @@ def test_preview_reuses_a_server_started_with_shell_without_replaying_setup(monk
         assert not any(e["data"]["function"] == "code_exec" for e in events(frames, "tool"))
 
 
-def test_korean_preview_question_preserves_the_explanation(monkeypatch):
-    explanation = "미리보기는 실행 중인 서버를 화면에 보여 줍니다."
-
-    class ExplainPreview(ScriptLLM):
-        async def json(self, messages):
-            reply = await super().json(messages)
-            if reply.get("tool") == "step_complete":
-                reply["args"]["result"] = explanation
-            return reply
-
-    _, frames, _ = run_ws(monkeypatch, message="미리보기는 어떻게 작동하나요?", thinking_mode="fast", llm=ExplainPreview())
-    assert not events(frames, "preview")
-    assert explanation in events(frames, "message")[-1]["data"]["content"]
-
 def test_preview_does_not_substitute_a_shell_placeholder_for_requested_code(monkeypatch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -508,6 +494,20 @@ def test_preview_does_not_substitute_a_shell_placeholder_for_requested_code(monk
         url = events(frames, "preview")[-1]["data"]["url"]
         assert client.get(url).text == "requested app"
 
+
+def test_korean_preview_question_preserves_the_explanation(monkeypatch):
+    explanation = "미리보기는 실행 중인 서버를 화면에 보여 줍니다."
+
+    class ExplainPreview(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = explanation
+            return reply
+
+    _, frames, _ = run_ws(monkeypatch, message="미리보기는 어떻게 작동하나요?", thinking_mode="fast", llm=ExplainPreview())
+    assert not events(frames, "preview")
+    assert explanation in events(frames, "message")[-1]["data"]["content"]
 
 
 def test_preview_does_not_report_an_unserved_port(monkeypatch):
@@ -545,6 +545,7 @@ def test_search_report_prefers_grounded_documentation_over_model_homepage(monkey
 
 @pytest.mark.parametrize("success, detail", [
     (True, "The client retries transient errors with exponential backoff."),
+    (True, "The client retries. " * 100),
     (False, "The documentation was found, but the configuration could not be verified."),
 ])
 def test_docs_search_preserves_the_explanation_or_failure_reason(monkeypatch, success, detail):
@@ -564,7 +565,7 @@ def test_docs_search_preserves_the_explanation_or_failure_reason(monkeypatch, su
     _, frames, _ = run_ws(monkeypatch, message="Explain retries using the Project documentation.",
                           thinking_mode="fast", llm=DocsLLM(first_tool=("web_search", {"query": "Project retries"})))
     report = events(frames, "message")[-1]["data"]["content"]
-    assert detail in report and docs in report
+    assert detail[:300] in report and docs in report
 
 
 def test_explicit_web_search_recovers_when_model_chooses_preview(monkeypatch):
