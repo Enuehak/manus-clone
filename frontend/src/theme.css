@@ -10,7 +10,7 @@
   --t03:rgba(55,53,47,.03);--t04:rgba(55,53,47,.04);--t06:rgba(55,53,47,.06);--t08:rgba(55,53,47,.08);--t09:rgba(55,53,47,.09);
   --ac04:rgba(0,129,242,.04);--ac06:rgba(0,129,242,.06);--ac08:rgba(0,129,242,.08);--ac09:rgba(0,129,242,.09);--ac28:rgba(0,129,242,.28);
   --muted:var(--text-3);
-  --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Helvetica,Arial,"Liberation Sans","FreeSans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";
+  --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Helvetica,Arial,"Pretendard Variable","Liberation Sans","FreeSans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";
   /* The task screen's reference is the live share page itself, so there it uses the live page's own
      declaration verbatim (no extra Linux fallbacks): identical to the reference on every platform,
      and identical to --font-ui wherever the reference resolves to a real UI face (macOS/iOS/Windows). */
