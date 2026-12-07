@@ -518,6 +518,26 @@ def share_link_creates_a_readonly_replay(c):
 
 
 @test
+def share_file_tabs_keep_panel_controls_visible(c):
+    p = c.page
+    p.goto(BASE + '/?demo=1#/share/demo')
+    p.locator('[data-test=share-files]').click()
+    names = p.locator('.fdname').all_text_contents()
+    assert len(names) == 4
+    for i, name in enumerate(names):
+        if i:
+            p.locator('.pc__fhead').get_by_role('button', name='Files in this task').click()
+        p.locator('.fdrow').filter(has_text=name).click()
+    expect(p.locator('.pc__filetab')).to_have_count(4)
+    for control in ('pc-maximize', 'pc-hide'):
+        expect(p.locator(f'[data-test={control}]')).to_be_in_viewport(ratio=1)
+    p.locator('[data-test=pc-maximize]').click()
+    expect(p.locator('[data-test=pc-maximize]')).to_have_attribute('aria-label', 'Restore')
+    p.locator('[data-test=pc-hide]').click()
+    expect(p.locator('[data-test=computer]')).to_have_count(0)
+
+
+@test
 def image_generation_and_slide_deck_cards(c):
     """generate_image -> `image_generated` -> a real image card (SVG that loads) + the panel's Image tab;
     create_slides_doc -> `artifact` -> a deck preview card with the slide count."""

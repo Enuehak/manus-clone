@@ -183,12 +183,14 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 <template>
   <aside class="pc" data-test="pc">
     <header class="pc__head" @keydown="closeMenu">
-      <div v-for="f in fileTabs" :key="srcOf(f) || f.filename" class="pc__pillwrap pc__filetab">
-        <button class="pc__pill" :aria-pressed="opened === f" :title="f.title || f.filename" @click="emit('open-file', f)">
-          <span class="pc__fileico" aria-hidden="true">▤</span>
-          <span class="pc__plabel">{{ f.title || f.filename }}</span>
-        </button>
-        <button class="pc__x" :aria-label="t('Close') + ': ' + (f.title || f.filename)" @click="emit('close-file', f)">×</button>
+      <div v-if="fileTabs.length" class="pc__filetabs">
+        <div v-for="f in fileTabs" :key="srcOf(f) || f.filename" class="pc__pillwrap pc__filetab">
+          <button class="pc__pill" :aria-pressed="opened === f" :title="f.title || f.filename" @click="emit('open-file', f)">
+            <span class="pc__fileico" aria-hidden="true">▤</span>
+            <span class="pc__plabel">{{ f.title || f.filename }}</span>
+          </button>
+          <button class="pc__x" :aria-label="t('Close') + ': ' + (f.title || f.filename)" @click="emit('close-file', f)">×</button>
+        </div>
       </div>
       <div v-if="!readingFile || fileTabs.length > 1" ref="menuRef" class="pc__pillwrap">
         <button class="pc__pill" :aria-expanded="menu" :title="computerTitle" @click="readingFile ? emit('open-computer') : menu = !menu">
@@ -342,7 +344,9 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 </template>
 
 <style scoped>
-.pc__filetab{max-width:155px;margin-left:8px}
+.pc__filetabs{display:flex;align-items:center;gap:12px;height:100%;min-width:0;padding-left:8px;overflow-x:auto;scrollbar-width:none}
+.pc__filetab{flex:none;max-width:155px}
+.pc__head>.pc__pillwrap,.pc__head>.pc__ib{flex:none}
 .pc__filetab .pc__pill{margin-left:0}
 .pc__fileico{color:#f1aa3b}
 .pc__fhead{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 12px 0 20px;border-bottom:1px solid var(--border)}
