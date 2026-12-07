@@ -3,9 +3,12 @@ import base64
 import hashlib
 import io
 import json
+import stat
 import time
 import zipfile
 from functools import partial
+from pathlib import Path, PurePosixPath
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import httpx
@@ -15,10 +18,13 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from fastapi.testclient import TestClient
 
+from app.agent.loop import runners
 from app.config import settings
 from app.db import DB, get_db, set_db
+from app.llm import MockLLM
 from app.main import app
-from app.manus_v2 import common, messages, outbound, pending, webhooks
+from app.manus_v2 import common, files, messages, outbound, pending, tasks, webhooks
+from app.sandbox.base import K8sSandbox, LocalSandbox
 
 ADMIN = {"authorization": "Bearer fixture-app-token"}
 
@@ -178,6 +184,117 @@ def test_task_uploaded_and_inline_attachments_are_staged(local, monkeypatch):
     failure(post(local, "task.create", message={"content": parts}), 400, "invalid_argument")
 
 
+def test_url_attachment_rejects_short_disk_write(local, monkeypatch):
+    async def target(url, **_kwargs):
+        return url, {}, {}
+
+    client_class = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, content=b"full attachment"))
+    real_open = Path.open
+
+    class ShortWriter:
+        def __init__(self, output):
+            self.output = output
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            self.output.close()
+
+        def write(self, data):
+            return self.output.write(data[:4])
+
+    def short_open(path, mode="r", *args, **kwargs):
+        output = real_open(path, mode, *args, **kwargs)
+        if mode == "xb" and path.name.startswith("attachment_"):
+            return ShortWriter(output)
+        return output
+
+    monkeypatch.setattr(outbound, "target", target)
+    monkeypatch.setattr(messages.httpx, "AsyncClient", partial(client_class, transport=transport))
+    monkeypatch.setattr(Path, "open", short_open)
+    result = post(local, "task.create", message={"content": [
+        {"type": "file", "file_url": "https://example.com/input.txt"},
+    ]})
+    failure(result, 500, "internal")
+    assert not list(files.filepath("").glob("attachment_*"))
+
+
+def test_k8s_attachments_are_written_via_pod_exec(tmp_path):
+    source = tmp_path / "input.bin"
+    payload = b"\x00binary\xff"
+    source.write_bytes(payload)
+    sandbox = K8sSandbox.__new__(K8sSandbox)
+    sandbox.workdir = str(tmp_path / "pod-only-workdir")
+    sandbox._exec = AsyncMock(return_value="__EXIT=0")
+
+    asyncio.run(messages.stage(sandbox, [("input.bin", source, "application/octet-stream")]))
+
+    commands = [call.args[0][-1] for call in sandbox._exec.await_args_list]
+    assert len(commands) == 2
+    assert "mkdir -p attachments/0" in commands[0]
+    assert base64.b64encode(payload).decode() in commands[1]
+    assert "attachments/0/input.bin" in commands[1]
+    assert not (tmp_path / "pod-only-workdir").exists()
+
+
+@pytest.mark.parametrize("action", ["resume", "delete"])
+def test_task_keeps_inputs_while_asking(local, monkeypatch, action):
+    original = {"inline.txt": b"hello", "remote.txt": b"remote content", "source.txt": b"uploaded content"}
+    staged_turns = []
+    real_stage = messages.stage
+
+    async def download(_url, path):
+        path.write_bytes(original["remote.txt"])
+
+    async def record_stage(sandbox, attachments):
+        await real_stage(sandbox, attachments)
+        workdir = Path(sandbox.workdir)
+        staged_turns.append((workdir, {
+            name: (workdir / messages.attachment_path(index, name)).read_bytes()
+            for index, (name, _, _) in enumerate(attachments)
+        }))
+
+    async def finish_turn(sid):
+        await runners[sid].task
+        await asyncio.gather(*tasks._monitors)
+
+    sources = files.filepath("unused").parent
+    monkeypatch.setattr(messages, "remote_file", download)
+    monkeypatch.setattr(messages, "stage", record_stage)
+    fid = upload(local, "source.txt", original["source.txt"])
+    ask = 'MOCK_SCRIPT: [["message_ask_user",{"text":"Continue?"}]]'
+    parts = [
+        {"type": "text", "text": ask},
+        {"type": "file", "filename": "inline.txt", "file_data": "data:text/plain;base64,aGVsbG8="},
+        {"type": "file", "file_url": "https://example.com/remote.txt"},
+        {"type": "file", "file_id": fid},
+    ]
+    sid = success(post(local, "task.create", agent_profile="lite", message={"content": parts}))["task_id"]
+    settled(local, sid, "waiting")
+    local.portal.call(finish_turn, sid)
+    first_workspace, first_contents = staged_turns[0]
+    assert first_contents == original
+    assert not first_workspace.exists()
+
+    if action == "resume":
+        files.filepath(fid).unlink()  # An upload can expire while the task waits.
+        success(post(local, "task.sendMessage", task_id=sid, message={
+            "content": 'MOCK_SCRIPT: [["step_complete",{"result":"Done"}]]'
+        }))
+        settled(local, sid)
+        local.portal.call(finish_turn, sid)
+        resumed_workspace, resumed_contents = staged_turns[1]
+        assert resumed_workspace != first_workspace
+        assert resumed_contents == original
+        assert not list(sources.iterdir())
+    else:
+        assert sorted(path.read_bytes() for path in sources.iterdir() if path.name != fid) == sorted(original.values())
+        success(post(local, "task.delete", task_id=sid))
+        assert list(sources.iterdir()) == [files.filepath(fid)]
+
+
 def test_task_send_message_follow_up_and_agent_main(local):
     sid = create(local)
     settled(local, sid)
@@ -190,6 +307,87 @@ def test_task_send_message_follow_up_and_agent_main(local):
     agent = success(get(local, "agent.detail", agent_id="agent-default"))["agent"]
     main = success(post(local, "task.sendMessage", task_id="agent-default-main_task", message={"content": "Hello"}))
     assert main["task_id"] == agent["task_id"]
+
+
+def test_retained_inputs_share_the_upload_quota(local, monkeypatch):
+    monkeypatch.setattr(files, "MAX_STORAGE", 10)
+    fid = upload(local, "source.txt", b"1234")
+    message = {"content": [
+        {"type": "text", "text": 'MOCK_SCRIPT: [["message_ask_user",{"text":"Continue?"}]]'},
+        {"type": "file", "file_id": fid},
+    ]}
+    sid = success(post(local, "task.create", agent_profile="lite", message=message))["task_id"]
+    settled(local, sid, "waiting")
+    success(post(local, "task.stop", task_id=sid))
+    failure(post(local, "task.create", message=message), 429, "resource_exhausted")
+    pending_upload = success(post(local, "file.upload", filename="other.txt"))
+    failure(local.put(pending_upload["upload_url"], content=b"123"), 429, "resource_exhausted")
+    success(post(local, "task.delete", task_id=sid))
+    assert local.put(pending_upload["upload_url"], content=b"123").status_code == 200
+
+
+def test_backend_startup_recovers_quota_from_lost_queued_inputs(local, monkeypatch):
+    from app.agent.loop import Runner
+
+    prepared = asyncio.Event()
+
+    async def keep_running(runner, _text, *, prepare, **_options):
+        sandbox = LocalSandbox(runner.sid)
+        try:
+            await prepare(sandbox)
+            prepared.set()
+            await asyncio.Event().wait()
+        finally:
+            await sandbox.stop()
+
+    async def wait_for_prepare():
+        await asyncio.wait_for(prepared.wait(), timeout=5)
+
+    monkeypatch.setattr(Runner, "run", keep_running)
+    monkeypatch.setattr(files, "MAX_STORAGE", 9)
+    message = {"content": [{"type": "file", "file_data": "data:text/plain;base64,MTIzNA=="}]}
+    sid = success(post(local, "task.create", message=message))["task_id"]
+    local.portal.call(wait_for_prepare)
+    success(post(local, "task.sendMessage", task_id=sid, delivery_mode="queue", message=message))
+    queued, = tasks._queued.pop(sid)
+    orphan, = queued["temporary"]
+    retained, = set(files.filepath("").glob("attachment_*")) - {orphan}
+    assert orphan.read_bytes() == retained.read_bytes() == b"1234"
+
+    local.portal.call(tasks.cancel, sid)
+    runners.pop(sid)
+    with TestClient(app) as restarted:
+        restarted.headers.update(local.headers)
+        upload(restarted, "new.txt", b"12345")
+        assert not orphan.exists()
+        assert retained.read_bytes() == b"1234"
+
+
+def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch):
+    stage_file = messages.stage_file
+
+    async def limited_stage(sandbox, relative, stream):
+        if len(stream.read(5)) > 4:
+            raise OSError("Fixture sandbox storage limit exceeded")
+        stream.seek(0)
+        await stage_file(sandbox, relative, stream)
+
+    monkeypatch.setattr(messages, "stage_file", limited_stage)
+    fid = upload(local, "too-large.txt", b"12345")
+    sid = success(post(local, "task.create", message={"content": [{"type": "file", "file_id": fid}]}))["task_id"]
+    settled(local, sid, "error")
+    events = get_db().events_after(sid, 0)
+    assert any("Fixture sandbox storage limit exceeded" in e["data"].get("error", "") for e in events)
+
+    success(post(local, "task.sendMessage", task_id=sid, message={"content": "Continue without the file"}))
+
+    async def finish_turn():
+        await runners[sid].task
+        await asyncio.gather(*tasks._monitors)
+
+    local.portal.call(finish_turn)
+    assert get_db().get_session(sid)["status"] == "completed"
+    assert list(files.filepath("").glob("attachment_*")) == []
 
 
 def test_task_stop_and_delete(local, monkeypatch):
@@ -284,6 +482,71 @@ def package(entry="hello/SKILL.md"):
     with zipfile.ZipFile(stream, "w") as archive:
         archive.writestr(entry, "---\nname: Hello\ndescription: A fixture skill\n---\nGreetings.")
     return stream.getvalue()
+
+
+def test_enabled_skill_stages_bundle_and_mentions_its_directory(local, monkeypatch):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("hello/SKILL.md", "---\nname: Hello\n---\nRead refs/data.txt.")
+        archive.writestr("hello/refs/data.txt", "bundle reference")
+    fid = upload(local, "skill.zip", stream.getvalue())
+    skill = success(post(local, "skill.upload", file_id=fid))["skill"]
+    path = f"skills/{skill['id']}/hello"
+    staged = {}
+    prompts = []
+    complete = MockLLM.complete
+
+    async def inspect(llm, dialogue):
+        prompts.append(dialogue[1]["content"])
+        return await complete(llm, dialogue)
+
+    read = LocalSandbox.read
+
+    async def record(sandbox, relative):
+        result = await read(sandbox, relative)
+        staged[relative] = result["content"]
+        return result
+
+    monkeypatch.setattr(MockLLM, "complete", inspect)
+    monkeypatch.setattr(LocalSandbox, "read", record)
+    script = json.dumps([["file_read", {"path": f"{path}/refs/data.txt"}]])
+    sid = success(post(local, "task.create", agent_profile="lite", message={
+        "content": f"MOCK_SCRIPT: {script}", "enable_skills": [skill["id"]],
+    }))["task_id"]
+    settled(local, sid)
+    assert staged.get(f"{path}/refs/data.txt") == "bundle reference"
+    assert any(f"Skill Hello (files: {path}/):" in prompt and "Read refs/data.txt." in prompt
+               for prompt in prompts)
+
+
+@pytest.mark.parametrize("sandbox_type", [LocalSandbox, K8sSandbox])
+def test_skill_bundle_preserves_file_permissions(tmp_path, sandbox_type):
+    source = tmp_path / "skill.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("SKILL.md", "---\nname: Hello\n---\nGreetings.")
+        for name, mode in (("run script.sh", 0o4751), ("refs/data.txt", 0o640)):
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = (stat.S_IFREG | mode) << 16
+            archive.writestr(entry, "fixture")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    sandbox = sandbox_type.__new__(sandbox_type)
+    sandbox.workdir = str(workspace)
+
+    async def pod_exec(command):
+        process = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE)
+        output, _ = await process.communicate()
+        return output.decode()
+
+    if sandbox_type is K8sSandbox:
+        sandbox._exec = pod_exec
+
+    destination = PurePosixPath("skills/hello")
+    asyncio.run(messages.stage_skills(sandbox, [(source, destination)]))
+    assert stat.S_IMODE((workspace / destination / "run script.sh").stat().st_mode) == 0o751
+    assert stat.S_IMODE((workspace / destination / "refs/data.txt").stat().st_mode) == 0o640
 
 
 def test_skill_list_detail_upload(local):

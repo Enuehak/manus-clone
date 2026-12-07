@@ -5,14 +5,15 @@ import mimetypes
 import re
 import shlex
 import shutil
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 import httpx
 
 from ..db import get_db
 from ..models.keychat import sanitize
-from ..sandbox.base import LocalSandbox
+from ..sandbox.base import K8sSandbox, LocalSandbox
 from . import files, outbound, projects, skills, store
 from .common import Error, invalid, obj, required, string, strings
 
@@ -30,12 +31,14 @@ async def remote_file(url, path):
             async with client.stream("GET", target, headers=headers, extensions=extensions) as result:
                 result.raise_for_status()
                 size = 0
-                with path.open("xb") as output:
+                with path.open("xb", buffering=0) as output:
                     async for chunk in result.aiter_bytes():
                         size += len(chunk)
                         if size > MAX_EMBEDDED_FILE:
                             invalid("Attachment exceeds the file size limit")
-                        output.write(chunk)
+                        files.check_storage(len(chunk), purge_expired=True)
+                        if output.write(chunk) != len(chunk):
+                            raise Error("internal", "Could not save attachment")
     except (httpx.HTTPError, TimeoutError):
         invalid("Could not download attachment")
 
@@ -80,7 +83,13 @@ async def parse(data):
             if source == "file_id":
                 upload = files.uploaded(value)
                 name = files.filename(string(part, "filename", upload["filename"]))
-                path = files.filepath(upload["id"])
+                path = files.filepath(store.new_id("attachment"))
+                temporary.append(path)
+                with files.filepath(upload["id"]).open("rb") as input_file:
+                    files.check_storage(upload["bytes"], purge_expired=True)
+                    with path.open("xb") as output:
+                        output.truncate(upload["bytes"])
+                        await asyncio.to_thread(shutil.copyfileobj, input_file, output)
             else:
                 if source == "file_url":
                     outbound.checked_url(value, https_only=False)
@@ -103,6 +112,7 @@ async def parse(data):
                         invalid("Invalid base64 attachment")
                     if len(binary) > MAX_EMBEDDED_FILE:
                         invalid("Attachment exceeds the file size limit")
+                    files.check_storage(len(binary), purge_expired=True)
                     path.write_bytes(binary)
             mime = string(part, "mime_type", guessed_mime or mimetypes.guess_type(name)[0] or "application/octet-stream")
             attachments.append((name, path, mime))
@@ -126,6 +136,7 @@ def transcript(sid):
 
 def context(sid, meta, skill_ids, references, get_task):
     items = []
+    bundles = []
     if previous := transcript(sid):
         items.append(f"Previous task conversation:\n{previous}")
     pid = meta.get("project_id")
@@ -138,8 +149,11 @@ def context(sid, meta, skill_ids, references, get_task):
         skill = required(store.get("skill", identifier), "Skill")
         if skill["project_id"] not in (None, pid):
             raise Error("not_found", "Skill not found")
-        name, _, body = skills.metadata(files.filepath(identifier))
-        items.append(f"Skill {name}:\n{clean_text(body[:12000])}")
+        source = files.filepath(identifier)
+        name, _, body, manifest_dir = skills.metadata(source)
+        destination = PurePosixPath("skills", identifier)
+        bundles.append((source, destination))
+        items.append(f"Skill {name} (files: {destination / manifest_dir}/):\n{clean_text(body[:12000])}")
     for identifier in references:
         task = get_task(identifier)
         items.append(f"Referenced task {task['title']}:\n{transcript(task['id'])}")
@@ -147,7 +161,7 @@ def context(sid, meta, skill_ids, references, get_task):
         items.append("Non-interactive mode: do not ask the user questions; use reasonable assumptions.")
     if meta.get("locale"):
         items.append(f"Preferred locale: {meta['locale']}")
-    return "\n\n".join(items)
+    return "\n\n".join(items), bundles
 
 
 def attachment_path(index, filename):
@@ -156,23 +170,58 @@ def attachment_path(index, filename):
 
 async def stage(sandbox, attachments):
     for index, (name, source, _mime) in enumerate(attachments):
-        relative = attachment_path(index, name)
-        if isinstance(sandbox, LocalSandbox):
-            destination = Path(sandbox.workdir) / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(shutil.copyfile, source, destination)
-            continue
-        target = shlex.quote(relative)
-        prefix = shlex.quote(str(Path(relative).parent))
-        result = await sandbox.shell(f"mkdir -p {prefix} && : > {target}")
-        if result["exit_code"] != 0:
-            raise OSError("Could not prepare attachment in sandbox")
         with source.open("rb") as stream:
-            while block := stream.read(8192):
-                encoded = base64.b64encode(block).decode()
-                result = await sandbox.shell(f"printf %s {encoded} | base64 -d >> {target}")
-                if result["exit_code"] != 0:
-                    raise OSError("Could not stage attachment in sandbox")
+            await stage_file(sandbox, attachment_path(index, name), stream)
+
+
+def backend_workspace(sandbox):
+    return isinstance(sandbox, LocalSandbox) and not isinstance(sandbox, K8sSandbox)
+
+
+async def stage_directory(sandbox, relative):
+    if backend_workspace(sandbox):
+        (Path(sandbox.workdir) / relative).mkdir(parents=True, exist_ok=True)
+    elif (await sandbox.shell(f"mkdir -p {shlex.quote(str(relative))}"))["exit_code"] != 0:
+        raise OSError("Could not create directory in sandbox")
+
+
+async def stage_file(sandbox, relative, stream):
+    if backend_workspace(sandbox):
+        destination = Path(sandbox.workdir) / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("wb") as output:
+            await asyncio.to_thread(shutil.copyfileobj, stream, output)
+        return
+    target = shlex.quote(str(relative))
+    prefix = shlex.quote(str(PurePosixPath(relative).parent))
+    result = await sandbox.shell(f"mkdir -p {prefix} && : > {target}")
+    if result["exit_code"] != 0:
+        raise OSError("Could not prepare file in sandbox")
+    while block := stream.read(8192):
+        encoded = base64.b64encode(block).decode()
+        result = await sandbox.shell(f"printf %s {encoded} | base64 -d >> {target}")
+        if result["exit_code"] != 0:
+            raise OSError("Could not stage file in sandbox")
+
+
+async def stage_skills(sandbox, bundles):
+    for source, destination in bundles:
+        with zipfile.ZipFile(source) as archive:
+            for entry in skills.checked_members(archive):
+                relative = destination / entry.filename
+                if entry.is_dir():
+                    await stage_directory(sandbox, relative)
+                else:
+                    with archive.open(entry) as stream:
+                        await stage_file(sandbox, relative, stream)
+                    if entry.create_system == 3 and (unix_mode := entry.external_attr >> 16):
+                        mode = unix_mode & 0o777
+                        if backend_workspace(sandbox):
+                            (Path(sandbox.workdir) / relative).chmod(mode)
+                        else:
+                            result = await sandbox.shell(f"chmod {mode:03o} -- {shlex.quote(str(relative))}")
+                            if result["exit_code"] != 0:
+                                raise OSError("Could not set skill file permissions in sandbox")
 
 
 def attachments_for_event(request, manifest, *, user):

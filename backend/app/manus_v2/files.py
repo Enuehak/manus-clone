@@ -27,8 +27,12 @@ def filename(value, *, extension=False):
     return value
 
 
+def storage_dir():
+    return Path(settings.data_dir) / "manus-v2-files"
+
+
 def filepath(identifier):
-    parent = Path(settings.data_dir) / "manus-v2-files"
+    parent = storage_dir()
     parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     return parent / identifier
 
@@ -38,6 +42,36 @@ def uploaded(fid):
     if not record or record["status"] != "uploaded" or record["expires"] <= store.now():
         invalid("file_id must reference an uploaded, unexpired file")
     return record
+
+
+def remove_orphaned_attachments():
+    paths = list(storage_dir().glob("attachment_*"))
+    if not paths:
+        return
+    retained = {source for inputs in store.entries("task_inputs") for _, source, _ in inputs}
+    for path in paths:
+        if path.name not in retained:
+            path.unlink(missing_ok=True)
+
+
+def check_storage(additional_bytes, *, purge_expired=False):
+    now = store.now()
+    active = 0
+    for record in store.entries("upload"):
+        if record["status"] != "uploaded":
+            continue
+        if purge_expired and record["expires"] <= now:
+            filepath(record["id"]).unlink(missing_ok=True)
+            store.take("upload", record["id"])
+        else:
+            active += record["bytes"]
+    for path in storage_dir().glob("attachment_*"):
+        try:
+            active += path.stat().st_size
+        except FileNotFoundError:
+            continue
+    if active + additional_bytes > MAX_STORAGE:
+        raise Error("resource_exhausted", "Account upload quota exceeded")
 
 
 def public_file(record):
@@ -78,15 +112,7 @@ async def put_content(fid: str, token: str, request: Request):
                     invalid("File exceeds the upload size limit")
                 output.write(chunk)
         now = store.now()
-        active = 0
-        for r in store.entries("upload"):
-            if r["expires"] <= now and r["status"] == "uploaded":
-                filepath(r["id"]).unlink(missing_ok=True)
-                store.take("upload", r["id"])
-            elif r["status"] == "uploaded":
-                active += r["bytes"]
-        if active + total > MAX_STORAGE:
-            raise Error("resource_exhausted", "Account upload quota exceeded")
+        check_storage(total, purge_expired=True)
         record.update(status="uploaded", bytes=total, expires=now + 48 * 3600)
         del record["token_hash"]
         store.put("upload", fid, record)

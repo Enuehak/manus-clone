@@ -13,17 +13,22 @@ MAX_ARCHIVE = 8 * 1024**2
 MAX_UNZIPPED = 32 * 1024**2
 
 
+def checked_members(archive):
+    members = archive.infolist()
+    if not any(not e.is_dir() for e in members) or sum(e.file_size for e in members) > MAX_UNZIPPED:
+        invalid("Invalid ZIP size or empty skill archive")
+    for e in members:
+        p = PurePosixPath(e.filename)
+        if (p.is_absolute() or PureWindowsPath(e.filename).drive or "\\" in e.filename
+                or ".." in p.parts or stat.S_ISLNK(e.external_attr >> 16)):
+            invalid("Invalid skill archive entry path")
+    return members
+
+
 def metadata(path):
     try:
         with zipfile.ZipFile(path) as archive:
-            members = archive.infolist()
-            if not any(not e.is_dir() for e in members) or sum(e.file_size for e in members) > MAX_UNZIPPED:
-                invalid("Invalid ZIP size or empty skill archive")
-            for e in members:
-                p = PurePosixPath(e.filename)
-                if (p.is_absolute() or PureWindowsPath(e.filename).drive or "\\" in e.filename
-                        or ".." in p.parts or stat.S_ISLNK(e.external_attr >> 16)):
-                    invalid("Invalid skill archive entry path")
+            members = checked_members(archive)
             manifest = next((e for e in members if not e.is_dir()
                              and PurePosixPath(e.filename).name == "SKILL.md"
                              and len(PurePosixPath(e.filename).parts) <= 2), None)
@@ -48,7 +53,7 @@ def metadata(path):
         raise Error("internal", "SKILL.md name exceeds 128 characters")
     description = string(info, "description", "", empty=True)
     body = "\n".join(lines[lines.index("---", 1) + 1:]).strip()
-    return name, description[:1000], body
+    return name, description[:1000], body, PurePosixPath(manifest.filename).parent
 
 
 def show(skill):
@@ -94,7 +99,7 @@ async def upload(_request, data, _key):
     if source["bytes"] > MAX_ARCHIVE:
         invalid("Skill package exceeds 8 MiB")
     path = files.filepath(source["id"])
-    name, description, _ = await asyncio.to_thread(metadata, path)
+    name, description, _, _ = await asyncio.to_thread(metadata, path)
     group = [s for s in store.entries("skill") if s["project_id"] == pid]
     existing = next((s for s in group if s["name"] == name), None)
     if existing and not overwrite:

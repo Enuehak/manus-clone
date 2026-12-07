@@ -147,18 +147,21 @@ def clear_queue(sid):
         cleanup(turn)
 
 
+def clear_inputs(sid):
+    for _, source, _ in store.take("task_inputs", sid) or ():
+        files.filepath(source).unlink(missing_ok=True)
+
+
 async def prepared_turn(request, sid, data, meta):
     text, attachments, temporary, skill_ids, references = await messages.parse(data)
     try:
-        context = await asyncio.to_thread(messages.context, sid, meta, skill_ids, references, get)
-        if pid := meta.get("project_id"):
-            attachments += [(f["filename"], files.filepath(f["id"]), None) for f in projects.resources(pid)]
-        attachment_rows = [{"filename": name, "path": messages.attachment_path(i, name), "mime_type": mime}
-                           for i, (name, _path, mime) in enumerate(attachments)]
-        if attachment_rows:
-            context += "\n\nFiles in the task workspace:\n" + "\n".join(f["path"] for f in attachment_rows)
+        context, bundles = await asyncio.to_thread(messages.context, sid, meta, skill_ids, references, get)
+        pid = meta.get("project_id")
+        project_attachments = [(f["filename"], files.filepath(f["id"]), None)
+                               for f in projects.resources(pid)] if pid else []
         return {"request": request, "text": text, "context": context, "attachments": attachments,
-                "attachment_rows": attachment_rows, "temporary": temporary, "meta": meta}
+                "project_attachments": project_attachments, "bundles": bundles,
+                "temporary": temporary, "meta": meta}
     except BaseException:
         for path in temporary:
             path.unlink(missing_ok=True)
@@ -171,9 +174,23 @@ def launch(sid, turn):
     request, meta = turn["request"], turn["meta"]
     shape = meta.get("structured_output_schema")
     start_seq = get_db().max_seq(sid)
+    previous = store.get("task_inputs", sid) or []
+    staged = ([(name, files.filepath(source), mime) for name, source, mime in previous]
+              + turn["attachments"] + turn["project_attachments"])
+    rows = [{"filename": name, "path": messages.attachment_path(i, name), "mime_type": mime}
+            for i, (name, _path, mime) in enumerate(staged)]
+    context = turn["context"]
+    if rows:
+        context += "\n\nFiles in the task workspace:\n" + "\n".join(row["path"] for row in rows)
 
     async def prepare(sandbox):
-        await messages.stage(sandbox, turn["attachments"])
+        await messages.stage(sandbox, staged)
+        if turn["attachments"]:
+            store.put("task_inputs", sid, previous + [
+                [name, path.name, mime] for name, path, mime in turn["attachments"]
+            ])
+            turn["temporary"].clear()
+        await messages.stage_skills(sandbox, turn["bundles"])
 
     async def extract(llm, summary):
         return await structured.extract(llm, summary, shape)
@@ -182,8 +199,8 @@ def launch(sid, turn):
     store.take("pending", sid)
     runner = _start_run(
         sid, turn["text"] or "Review the attached files.", session.get("model_id"), MODES[meta["agent_profile"]],
-        context=turn["context"], prepare=prepare, extract=extract if shape is not None else None,
-        explicit_title=meta.get("explicit_title"), attachments=turn["attachment_rows"],
+        context=context, prepare=prepare, extract=extract if shape is not None else None,
+        explicit_title=meta.get("explicit_title"), attachments=rows[len(previous):],
         interactive=meta.get("interactive_mode", True),
     )
     get_db().update_session(sid, status="running")
@@ -204,6 +221,8 @@ async def monitor(sid, runner, turn, start_seq, request):
         if not session or runners.get(sid) is not runner:
             return
         current = session["status"]
+        if current == "completed" and not _queued.get(sid):
+            clear_inputs(sid)
         if current in ("completed", "waiting"):
             frames = get_db().events_after(sid, start_seq)
             assistant = next((e["data"] for e in reversed(frames)
@@ -394,6 +413,7 @@ async def delete(request, data, _key):
         meta = meta_for(sid)
         store.put("deleted_task", sid, session | {"deleted_at": store.now(), "meta": meta})
         clear_queue(sid)
+        clear_inputs(sid)
         store.take("pending", sid)
         store.take("task", sid)
         db = get_db()
@@ -427,7 +447,8 @@ async def send(request, data, _key):
                     invalid("The task message queue is full")
                 _queued[sid].append(turn)
             elif runner and delivery == "steer" and not (
-                turn["attachments"] or {"agent_profile", "structured_output_schema"} & data.keys()
+                turn["attachments"] or turn["project_attachments"]
+                or {"agent_profile", "structured_output_schema"} & data.keys()
                 or {"enable_skills", "force_skills", "task_references"} & data["message"].keys()
             ):
                 await runner.inbox.put(turn["text"])
