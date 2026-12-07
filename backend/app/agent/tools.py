@@ -60,8 +60,8 @@ TOOL_GROUPS: dict[str, tuple[str, ...]] = {
              "발표", "슬라이드", "슬라읻", "프레젠테이션", "문서", "보고서"),
 }
 GROUP_TOOLS: dict[str, tuple[str, ...]] = {
-    "browser": ("browser_navigate", "browser_click", "browser_type", "browser_extract", "browser_screenshot",
-                "browser_control", "browser_inspect"),
+    "browser": ("browser_navigate", "browser_click", "browser_type", "browser_extract", "browser_control",
+                "browser_screenshot", "browser_inspect"),
     "code": ("code_exec",), "search": ("web_search",), "fetch": ("web_fetch",),
     "preview": ("preview_port",), "subagent": ("spawn_subagents",), "schedule": ("schedule_task",),
     "image": ("generate_image",), "deck": ("create_slides_doc",),

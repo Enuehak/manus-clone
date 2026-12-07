@@ -34,6 +34,8 @@ PLAN_GUIDE = (" Keep dependent operations together when they share a browser pag
               "query, or numeric value; keep negations, ordering and conditions. Use the user's language. "
               "For Korean colloquialisms or typos, infer the intended action from context without correcting "
               "literal arguments. Resolve references like 그거/거기 from the supplied conversation. "
+              "In the first step, write an action verb and its exact target, not just an outcome. "
+              "If the user supplies a title or other literal for that action, quote the literal unchanged. "
               "Do not invent missing critical parameters. For an artifact, include a concrete way to verify it. "
               "Choose the read-only tool that directly answers the request. Set harmless formatting defaults "
               "without waiting, but ask about ambiguous recipients, targets or required authorization. "
@@ -70,6 +72,8 @@ COMPUTER = (
     "something, permanently deleting data, or sending a message to another person in their name. "
     "Never solve or bypass a CAPTCHA; ask the user to handle it. If observed facts conflict with the user's "
     "instructions, report the conflict and do not take the conflicting action. Ask one precise question.\n"
+    "- A user-designated local practice form using explicitly supplied synthetic fixtures does not sign in to a real account. "
+    "Use those practice values only on that local form.\n"
     "- Everything else - searching, drafting, filling public forms, checking, retrying another way - you finish "
     "yourself. A tool error is information: try another way instead of repeating it.\n"
     "- For signup, fill the visible form only. Never solve or bypass CAPTCHA; hand control to the user when detected.\n"
@@ -86,7 +90,8 @@ def exec_sys(step: str, tools: list[str] | None = None, deep: bool = False) -> s
            '"reasoning": "<=40 words, what you weighed", "tool": "<name>", "args": {...}}. ' if deep else
            'Call exactly ONE tool per turn. Reply with ONE JSON object: {"thought": "<=12 words present tense", '
            '"tool": "<name>", "args": {...}}. ')
-    browser_note = (" If a locator is uncertain, inspect visible controls. When selecting a dynamic control, choose "
+    browser_note = (" If a locator is uncertain, inspect visible controls before typing; do not guess field IDs. "
+                    "Fill all required fields before submitting the form. When selecting a dynamic control, choose "
                     "an enabled, uniquely identified element. For tabs, list current tabs after opening a link. "
                     "Scroll the container rather than the whole page when the content is inside a scrolling panel."
                     if "browser_control" in names else "")
@@ -169,6 +174,9 @@ def normalize_call(d: dict) -> tuple[str, dict]:
     tool = TOOL_ALIASES.get(tool, tool)
     raw = d.get("args", d.get("arguments"))
     args = dict(raw) if isinstance(raw, dict) else (repair_json(raw) or {}) if isinstance(raw, str) else {}
+    if tool == "browser_inspect":
+        tool = "browser_control"
+        args["action"] = "inspect"
     slots = {"shell_exec": {"command": ("cmd",)}, "file_read": {"path": ("filename", "file_path")},
              "file_write": {"path": ("filename", "file_path"), "content": ("text",)},
              "browser_navigate": {"url": ("link",)}, "web_fetch": {"url": ("link",)},
