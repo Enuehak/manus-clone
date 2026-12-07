@@ -318,17 +318,23 @@ def schedule_task(args: dict, sid: str = "") -> dict:
                         int(args.get("delay_seconds", 0) or 0), origin_session=sid)
 
 
+SEARCH_NAV_TIMEOUT_MS = 10000
 _BROWSER_ENGINES = (("google", "https://www.google.com/search?hl={hl}&q={q}"),
-                    ("bing", "https://www.bing.com/search?setlang={hl}&q={q}"))
+                    ("bing", "https://www.bing.com/search?setlang={hl}&q={q}"),
+                    ("naver", "https://search.naver.com/search.naver?where=nexearch&query={q}"))
 
 
 async def browser_search(sbx, query: str, limit: int, ctx=None) -> dict | None:
     """Search like a person: open the engine's results page in the sandbox's real browser (the user sees it in
-    the computer panel) and read the result links. None when every engine is blocked or answers off-topic."""
+    the computer panel) and read the result links. Google, then Bing, then Naver: an engine that shows a captcha,
+    an error page or no on-topic result hands over to the next one. None when every engine failed."""
     hl = "ko" if web._HANGUL.search(query) else "en"
     for engine, url in _BROWSER_ENGINES:
         try:
-            nav = await browser(sbx, "navigate", {"url": url.format(hl=hl, q=_quote(query)), "probe": True}, ctx)
+            nav = await browser(sbx, "navigate", {"url": url.format(hl=hl, q=_quote(query)), "probe": True,
+                                                  "timeout_ms": SEARCH_NAV_TIMEOUT_MS}, ctx)
+            if nav.get("timed_out") or nav.get("error"):
+                continue  # a hung or broken engine hands over to the next one
             page = nav if nav.get("requires_user") else await browser(sbx, "serp", {"limit": limit * 3}, ctx)
         except Exception:
             continue
@@ -338,13 +344,23 @@ async def browser_search(sbx, query: str, limit: int, ctx=None) -> dict | None:
             except Exception:
                 pass
             continue
-        if results := web.relevant(query, page.get("results") or []):
-            return {"query": query, "results": results[:limit], "engine": f"{engine} (browser)"}
+        results = web.relevant(query, page.get("results") or [])
+        box = str(page.get("answer_box") or "").strip()
+        if box and not web.relevant(query, [{"snippet": box}]):
+            box = ""
+        if results or box:
+            found = {"query": query, "results": results[:limit], "engine": f"{engine} (browser)"}
+            if box:  # the engine's own answer card: the fastest place a short factual answer appears
+                found["answer_box"] = box[:600]
+                found["results"] = [{"title": f"{engine} answer", "url": page.get("url") or url.format(hl=hl, q=_quote(query)),
+                                     "snippet": box[:600]}] + found["results"][:limit - 1]
+            return found
     return None
 
 
 async def web_search_chain(sbx, query: str, limit=8, source=None, ctx=None) -> dict:
-    """Real browser (Google, then Bing) -> keyless HTTP engines (Naver, Google News, DDG, Wikipedia...) -> GitHub."""
+    """Real browser (Google, then Bing, then Naver) -> keyless HTTP engines (Naver, Google News, DDG, Wikipedia...)
+    -> GitHub search."""
     if not query.strip():
         raise ValueError("empty query")
     limit = max(1, min(int(limit or 8), 20))

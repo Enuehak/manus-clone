@@ -32,4 +32,4 @@ async def _verify(key, cands, base_url=None):
 keychat.verify = _verify
 
 import uvicorn
-uvicorn.run("app.main:app", host="127.0.0.1", port=8000, log_level="warning")
+uvicorn.run("app.main:app", host="127.0.0.1", port=int(os.environ.get("BACKEND_PORT", "8000")), log_level="warning")

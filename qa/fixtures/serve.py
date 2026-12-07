@@ -26,4 +26,4 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-http.server.HTTPServer(("127.0.0.1", 8899), Handler).serve_forever()
+http.server.HTTPServer(("127.0.0.1", int(os.environ.get("FIXTURE_PORT", "8899"))), Handler).serve_forever()

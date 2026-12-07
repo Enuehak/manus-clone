@@ -16,6 +16,7 @@ from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from ..workers.security import redact_text
 from . import thinking
+from . import answer as quick
 from .reply import ack_for, final_report, is_korean, keep_user_script, sanitize
 from .recovery import Budget, BudgetExceeded
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, browser, tools_for_task, run_tool, observation
@@ -111,7 +112,11 @@ TOOL_ALIASES = {"read_file": "file_read", "write_file": "file_write", "shell": "
                 "complete": "step_complete", "finish": "step_complete", "done": "step_complete",
                 "complete_step": "step_complete", "notify": "message_notify", "ask_user": "message_ask_user",
                 "browser_open_url": "browser_navigate", "open_url": "browser_navigate", "browser_goto": "browser_navigate",
-                "browser_open": "browser_navigate", "navigate": "browser_navigate"}
+                "browser_open": "browser_navigate", "navigate": "browser_navigate",
+                # search names small models invent; all of them mean the real web_search chain
+                "browser_search": "web_search", "google_search": "web_search", "bing_search": "web_search",
+                "naver_search": "web_search", "search_web": "web_search", "websearch": "web_search",
+                "internet_search": "web_search", "web.search": "web_search", "google": "web_search"}
 _CLAIMED = re.compile(r"\s*(?:Tool result|Expected result|Result)\s*:.*$", re.I | re.S)
 
 
@@ -176,6 +181,14 @@ def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
     return out
 
 
+def _host(url: object) -> str:
+    from urllib.parse import urlparse
+    u = str(url or "").strip()
+    if u and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", u):
+        u = "https://" + u
+    return (urlparse(u).hostname or "").lower().removeprefix("www.")
+
+
 def normalize_call(d: dict) -> tuple[str, dict]:
     """(tool, args) from a model reply: alias names, args given at top level, a bare result."""
     tool = str(d.get("tool") or d.get("name") or d.get("function") or "").strip()
@@ -188,7 +201,7 @@ def normalize_call(d: dict) -> tuple[str, dict]:
     slots = {"shell_exec": {"command": ("cmd",)}, "file_read": {"path": ("filename", "file_path")},
              "file_write": {"path": ("filename", "file_path"), "content": ("text",)},
              "browser_navigate": {"url": ("link",)}, "web_fetch": {"url": ("link",)},
-             "web_search": {"query": ("q",)}, "browser_click": {"selector": ("locator",)},
+             "web_search": {"query": ("q", "keyword", "keywords", "search_query", "text")}, "browser_click": {"selector": ("locator",)},
              "browser_type": {"selector": ("locator",), "text": ("value",)}, "preview_port": {"port": ()}}
     for key, aliases in slots.get(tool, {}).items():
         if key not in args:
@@ -278,6 +291,10 @@ class Runner:
         self._had_takeover = False
         self._browser_epoch = 0
         self._browser_index_epoch = 0
+        self.fact_question = False      # short factual question: answer from search results when they state it
+        self.final_answer: dict | None = None
+        self._prefetch_search = False   # fact question: the first tool call is a search with the user's own words
+        self.blocked_hosts: dict[str, str] = {}  # host -> why it refused (403/401/429): never opened again
 
     async def _model_json(self, model, messages):
         messages = _bounded_messages(messages)
@@ -361,6 +378,7 @@ class Runner:
         self.distinct_request_timeouts = len(limits) > 1
         self.interactive = interactive
         self.request_text = message
+        self.fact_question = self._prefetch_search = quick.is_fact_question(message) and not attachments
         await s.emit("status_update", {"agent_status": "running"})
         user_event = {"role": "user", "content": message}
         if attachments:
@@ -390,7 +408,7 @@ class Runner:
                 ctx += f"\n\nPersonal preferences and skills (use only when relevant to the task):\n{preferences}"
             mode = self.thinking
             cap = thinking.step_cap(mode, settings.max_steps)
-            if settings.intent_expansion and mode.intent:
+            if settings.intent_expansion and mode.intent and not self.fact_question:
                 await s.emit("thinking", {"step_id": None, "text": "Understanding what you need", "mode": mode.name})
                 try:
                     intent = await self._model_json(self.planner, [{"role": "system", "content": INTENT_SYS}, {"role": "user", "content": ctx}])
@@ -446,6 +464,12 @@ class Runner:
                 history.append(f"Step {st['id']} ({st['description']}) {st['status']}: {res[1][:1200]}"
                                + (f"; last tool failure: {st['failure_evidence']}" if st.get("failure_evidence") else ""))
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
+                if self.final_answer and res[0]:
+                    # the search results already answer the question: the remaining steps are not needed
+                    if len(steps) > idx + 1:
+                        del steps[idx + 1:]
+                        await s.emit("plan", self._plan_ev(steps))
+                    break
                 if not res[0] and not replanned and remaining:
                     replanned = True
                     recovered = await self._replan(ctx, history, steps[idx + 1:], remaining)
@@ -456,7 +480,8 @@ class Runner:
                         st["replanned"] = True
                         await s.emit("plan", self._plan_ev(steps))
                 idx += 1
-            summary = _without_preview_links(final_report(steps, message)).rstrip()
+            summary = (quick.format_answer(self.final_answer, is_korean(message)) if self.final_answer
+                       else _without_preview_links(final_report(steps, message)).rstrip())
             if self.preview_urls:
                 korean = is_korean(message)
                 label = "미리보기" if korean else "Preview"
@@ -609,6 +634,8 @@ class Runner:
                            ("captcha", "conflict", "ambiguous", "confirm", "delete", "payment", "send",
                             "결제", "삭제", "발송", "확인", "어느", "충돌")):
             names = list(dict.fromkeys(["message_ask_user", "message_notify", *names]))
+        if not sub and self.fact_question and "web_search" not in names:
+            names = ["web_search", *names]  # a factual question is answered from the web whatever the step says
         if not sub and self.steering:
             ctx += "\n\nLatest user instructions (override earlier requests):\n" + "\n".join(self.steering[-8:])
         msgs = [{"role": "system", "content": exec_sys(task, names, deep=deep)},
@@ -651,7 +678,13 @@ class Runner:
                 self.steering.append(m)
                 msgs.append({"role": "user", "content": f"New instruction from user (fold in now): {m}"})
             try:
-                d = await self._json(msgs)
+                if self._prefetch_search and not sub:
+                    # a short factual question: search the user's own words first instead of waiting on the model
+                    self._prefetch_search = False
+                    d = {"thought": "먼저 웹에서 검색해 볼게요" if is_korean(self.request_text) else "Searching the web first",
+                         "tool": "web_search", "args": {"query": " ".join(self.request_text.split())[:120]}}
+                else:
+                    d = await self._json(msgs)
                 if not isinstance(d, dict) or not d:
                     raise ValueError("empty tool call")
             except BudgetExceeded:
@@ -667,6 +700,8 @@ class Runner:
                     return incomplete(f"model could not produce a valid tool call ({type(e).__name__})")
                 continue
             tool, args = normalize_call(d)
+            if tool == "shell_exec" and "web_search" in names and (q := quick.search_from_shell(args.get("command", ""))):
+                tool, args = "web_search", {"query": q}  # curl google/bing/ddg -> the real browser search chain
             if tool == "web_search" and isinstance(args.get("query"), str):
                 args = {**args, "query": keep_user_script(args["query"], " ".join([self.request_text, *self.steering]))}
             if self.request_timeout is not None and tool in ("code_exec", "shell_exec"):
@@ -714,6 +749,15 @@ class Runner:
                     msgs.append({"role": "user", "content": f"Duplicate call blocked. Prior observation: {previous[:600]}. "
                                                             "Do not repeat it. Change query, source, arguments or method."})
                     continue
+            host = _host(args.get("url")) if tool in ("browser_navigate", "web_fetch") else ""
+            if host and host in self.blocked_hosts:
+                bad += 1
+                msgs.append({"role": "user", "content": f"{host} refused access earlier ({self.blocked_hosts[host]}). Do not "
+                                                        "open it again. Use another source from the search results, or "
+                                                        "call step_complete with the answer if the results already state it."})
+                if bad >= 3:
+                    return incomplete(f"{host} refused access ({self.blocked_hosts[host]})")
+                continue
             extra = {"detail": str(d["reasoning"])[:400]} if (deep and d.get("reasoning")) else {}
             await s.emit("thinking", {"step_id": st["id"], "text": sanitize(d.get("thought", ""), limit=200), **tag, **depth_tag, **extra})
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
@@ -808,6 +852,13 @@ class Runner:
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
                 bool(content.get("error")) or content.get("exit_code") not in (None, 0)
                 or any(c.get("exit_code") not in (None, 0) for c in content.get("console") or [] if isinstance(c, dict))))
+            if tool in ("browser_navigate", "web_fetch") and host:
+                code = content.get("status") if isinstance(content, dict) else None
+                refused = code in (401, 403, 429, 451) or re.search(r"\b(401|403|429|451)\b|forbidden|access denied", str(content.get("error", "")), re.I)
+                if refused:
+                    self.blocked_hosts[host] = f"HTTP {code}" if code else "refused"
+                    failed = True
+                    obs = f"ERROR: {host} refused access ({self.blocked_hosts[host]}). " + obs[:300]
             if tool == "web_search":
                 search = True
                 failed = failed or not content.get("results")
@@ -824,6 +875,13 @@ class Runner:
                         if key[0] == "file_read" and normpath(json.loads(key[1])["path"]) == path:
                             del self.calls[key]
             self.calls[call_key] = (not failed, last_error if failed else obs)
+            if tool == "web_search" and not failed and not sub and self.fact_question and not self.final_answer:
+                found = await self._answer_from_results(content.get("results") or [])
+                if found:
+                    self.final_answer = found
+                    await s.emit("thinking", {"step_id": st["id"], "text": "검색 결과에 답이 있어서 바로 답할게요"
+                                              if is_korean(self.request_text) else "The search results answer it; answering now", **tag})
+                    return True, quick.format_answer(found, is_korean(self.request_text))
             if content.get("missing_selector") or (content.get("search_exhausted") and args.get("source", "auto") == "auto"):
                 return incomplete(content["error"])
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
@@ -832,6 +890,20 @@ class Runner:
             if tool not in TOOLS and bad >= 3:
                 return incomplete(f"model kept choosing unknown tools (last: {tool!r})")
         return incomplete("turn limit reached")
+
+    async def _answer_from_results(self, results: list[dict]) -> dict | None:
+        """The answer a search result states for a short factual question, or None (then the step goes on)."""
+        question = self.request_text
+        if found := quick.age_answer(question, results):
+            return found
+        try:
+            reply = await self._model_json(self.llm, [{"role": "system", "content": quick.SNIPPET_SYS},
+                                                      {"role": "user", "content": quick.snippet_prompt(question, results)}])
+        except BudgetExceeded:
+            raise
+        except Exception:
+            return None
+        return quick.pick_answer(reply, question, results)
 
     async def _subagents(self, sbx, st, tasks, ctx, parent_cid):
         """Run up to len(tasks) worker loops concurrently (MAX_SUBAGENTS at a time) in the same sandbox; merge.

@@ -51,11 +51,33 @@ def verification_pending(page):
     return None
 
 
+def system_proxy():
+    """Opt-in (MC_BROWSER_SYSTEM_PROXY=1): route Chromium through the machine's https proxy, for dev boxes whose
+    only way out is a proxy. Off by default; pods and CI reach the web directly. Credentials are never logged."""
+    if os.environ.get("MC_BROWSER_SYSTEM_PROXY") != "1":
+        return None
+    from urllib.parse import unquote, urlparse
+    url = urllib.request.getproxies().get("https")
+    if not url:
+        return None
+    u = urlparse(url)
+    out = {"server": f"{u.scheme}://{u.hostname}:{u.port}"}
+    if u.username:
+        out.update(username=unquote(u.username), password=unquote(u.password or ""))
+    return out
+
+
+# Answer boxes an engine draws above its links (featured snippet, knowledge panel, people/profile card).
+ANSWER_BOX = ("[data-attrid^='kc:'], [data-attrid*='age'], [data-attrid*='born'], .kp-header, .hgKElc, .IZ6rdc, .Z0LcW, "
+              ".b_ans .b_focusTextLarge, .b_ans .b_focusTextMedium, .b_entityTP, .b_ans .b_rs_ans, "
+              ".cm_content_wrap .detail_info, .api_cs_wrap .info_group, .profile_wrap, .cs_common_module .info_group")
+
+
 def serve():
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
     pw = sync_playwright().start()
-    browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
+    browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"], proxy=system_proxy())
     timeout = int(os.environ.get("MC_BROWSER_TIMEOUT_MS", "15000"))
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     context.set_default_timeout(timeout)
@@ -103,7 +125,18 @@ def serve():
             u = str(a.get("url", ""))
             if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", u):
                 u = "https://" + u
-            r = page.goto(u, wait_until="domcontentloaded")
+            nav_timeout = int(a.get("timeout_ms") or 0) or None  # a background search gives up on a hung engine early
+            if nav_timeout and a.get("probe"):
+                try:
+                    r = page.goto(u, wait_until="domcontentloaded", timeout=nav_timeout)
+                except PlaywrightTimeoutError:
+                    try:
+                        page.goto("about:blank", timeout=3000)
+                    except PlaywrightError:
+                        pass
+                    return {"error": f"navigation timed out after {nav_timeout} ms", "timed_out": True, "url": u}
+            else:
+                r = page.goto(u, wait_until="domcontentloaded")
             out["status"] = r.status if r else None
         elif kind == "click":
             try:
@@ -192,21 +225,41 @@ def serve():
         elif kind == "serp":  # a search results page opened in the real browser -> [{title,url,snippet}]
             text = page.inner_text("body")[:4000].lower()
             out["blocked"] = ("/sorry/" in page.url or "unusual traffic" in text or "비정상적인 트래픽" in text
-                              or "captcha" in text)
+                              or "captcha" in text or "자동입력 방지" in text or "자동 입력 방지" in text)
+            if not out["blocked"]:
+                try:
+                    box = page.evaluate(r"""sel => [...document.querySelectorAll(sel)].map(e => (e.innerText || '').trim())
+                        .filter(Boolean).join(' \u00b7 ').replace(/\s+/g, ' ').slice(0, 600)""", ANSWER_BOX)
+                except PlaywrightError:
+                    box = ""
+                if box:
+                    out["answer_box"] = box
             out["results"] = [] if out["blocked"] else page.evaluate(r"""limit => {
                 const seen = new Set(), res = [];
-                for (const h of document.querySelectorAll('a h3, li.b_algo h2 a, h2 a, a.link_tit, a.title_link')) {
+                for (const h of document.querySelectorAll('a h3, li.b_algo h2 a, h2 a, a.link_tit, a.title_link, a.news_tit, a.api_txt_lines.total_tit, .fds-comps-right-image-text-title, a[data-heatmap-target=".link"] .sds-comps-text-type-headline1, .total_tit a')) {
                     const a = h.closest('a') || h;
                     let url = a.href || '';
                     try { const u = new URL(url); if (u.pathname === '/url' && u.searchParams.get('q')) url = u.searchParams.get('q'); } catch (e) { continue; }
                     if (!/^https?:/.test(url) || seen.has(url) || /google\.|bing\.com\/(ck|search)|naver\.com\/(search|my)/.test(new URL(url).host + new URL(url).pathname)) continue;
                     const title = (h.innerText || '').trim();
                     if (!title) continue;
-                    const box = a.closest('div.g, div.MjjYud, div[data-hveid], li.b_algo, li.bx, div.total_wrap') || a.parentElement;
+                    const box = a.closest('div.g, div.MjjYud, div[data-hveid], li.b_algo, li.bx, div.total_wrap, div.news_wrap, div.fds-ugc-block-mod, div.sds-comps-vertical-layout') || a.parentElement;
                     const snippet = (box ? box.innerText : '').replace(title, '').replace(/\s+/g, ' ').trim().slice(0, 300);
                     seen.add(url); res.push({title, url, snippet});
                     if (res.length >= limit) break;
                 }
+                // Naver's card layout (blogs, cafes, news, profile cards) has no title link the selectors above know
+                for (const bx of document.querySelectorAll('.api_subject_bx, .fds-ugc-block-mod, .sc_new')) {
+                    if (res.length >= limit) break;
+                    const link = [...bx.querySelectorAll('a[href^="http"]')].find(a => !/search\.naver\.com|naver\.com\/(my|search)/.test(a.href) && (a.innerText || '').trim().length > 8);
+                    if (!link || seen.has(link.href)) continue;
+                    const head = bx.querySelector('.sds-comps-text-type-headline1, .title_area, .news_tit, .total_tit') || link;
+                    const title = (head.innerText || '').replace(/새 창 열림/g, '').trim().slice(0, 120);
+                    const snippet = (bx.innerText || '').replace(/새 창 열림/g, ' ').replace(title, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+                    if (!title) continue;
+                    seen.add(link.href); res.push({title, url: link.href, snippet});
+                }
+                for (const r of res) r.snippet = r.snippet.replace(/새 창 열림/g, ' ').replace(/\s+/g, ' ').trim();
                 return res;
             }""", int(a.get("limit", 10)))
         elif kind == "wait":
