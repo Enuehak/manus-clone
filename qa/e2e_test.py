@@ -573,6 +573,19 @@ def image_generation_and_slide_deck_cards(c):
     expect(p.locator('[data-test=pc-image-img]')).to_be_visible()
     p.screenshot(path=f'{A.shots}/task-image-deck.png')
 
+    p.locator('[data-test=share-btn]').click()
+    link = p.locator('[data-test=share-toast] code').inner_text()
+    p.goto(BASE + '/#/share/' + link.split('#/share/')[1])
+    p.locator('[data-test=share-files]').click()
+    p.locator('.fdrow').filter(has_text='Q4 Plan').click()
+    preview = p.locator('iframe[data-test=pc-file-preview]')
+    expect(preview).to_have_attribute('sandbox', 'allow-scripts')
+    deck = preview.content_frame
+    expect(deck.get_by_role('heading', name='Where we are')).to_be_visible()
+    box = preview.bounding_box()
+    p.mouse.click(box['x'] + box['width'] * .8, box['y'] + box['height'] * .5)
+    expect(deck.get_by_role('heading', name='What ships')).to_be_visible()
+
 
 @test
 def live_view_take_control_drives_the_page(c):

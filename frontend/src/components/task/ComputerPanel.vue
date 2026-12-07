@@ -53,6 +53,8 @@ const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
 const openedIsImage = computed(() => !!opened.value && (opened.value.type === 'image' || /^image\//.test(opened.value.mime || opened.value.content_type || '')
   || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
 const readingFile = computed(() => props.readonly && !!opened.value)
+const openedIsHtml = computed(() => readingFile.value && !!openedSrc.value &&
+  (/^text\/html(?:\s*;|$)/i.test(opened.value.mime || opened.value.content_type || '') || /\.html?$/i.test(opened.value.filename || '')))
 const openedText = ref('')
 const zoom = ref(100)
 const setZoom = n => { zoom.value = Math.min(250, Math.max(50, n)) }
@@ -68,7 +70,7 @@ watch(() => props.fileToOpen, a => {
   zoom.value = 100
   if (!a) return
   stop(); mode.value = 'auto'
-  if (!openedIsImage.value && openedSrc.value) {
+  if (!openedIsImage.value && !openedIsHtml.value && openedSrc.value) {
     fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
   }
 }, { immediate: true })
@@ -240,6 +242,8 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
           <button :aria-label="t('Zoom in')" :disabled="zoom >= 250" @click="setZoom(zoom + 25)">+</button>
         </div>
       </div>
+      <iframe v-else-if="openedIsHtml" class="pc__iframe pc__html" :title="opened.title || opened.filename"
+        :sandbox="opened.kind === 'slides' ? 'allow-scripts' : ''" :src="openedSrc" data-test="pc-file-preview" />
       <div v-else class="pc__filebody" data-test="pc-file-preview">
         <div v-if="docText" class="pc__markdown" v-html="md(docText)" />
         <p v-else>{{ t('Preview unavailable') }}</p>
@@ -362,6 +366,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .pc__zoom button{background:none;border:0;padding:2px 3px;color:inherit;font-size:14px}
 .pc__zoom button:disabled{opacity:.4}
 .pc__filebody{flex:1;overflow:auto;padding:16px 14px}
+.pc__html{flex:1;min-height:0}
 .pc__markdown :deep(h1){font-size:28px;line-height:1.3;margin:4px 0 36px}
 .pc__markdown :deep(h2){font-size:24px;line-height:1.35;margin:24px 0 14px}
 .pc__markdown :deep(h3){font-size:20px;line-height:1.4;margin:18px 0 4px}
