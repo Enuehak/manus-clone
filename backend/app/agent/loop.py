@@ -484,7 +484,11 @@ class Runner:
         failures: dict[tuple[str, str], tuple[str, int]] = {}
         last_error = ""
         observed_failure = ""
-        for turn in range(settings.max_turns_per_step):
+        turn_limit = settings.max_turns_per_step
+        resume_at_limit = False
+        for turn in range(turn_limit + 1):
+            if turn == turn_limit and not resume_at_limit:
+                break
             for m in ([] if sub else self._drain()):  # mid-task steering
                 self.steering.append(m)
                 await s.emit("message", {"role": "user", "content": m})
@@ -585,6 +589,8 @@ class Runner:
                     await s.emit("message", {"role": "assistant", "content": note})
                 msgs.append({"role": "user", "content": "notified"}); continue
             if tool == "message_ask_user" and not sub:
+                if turn == turn_limit:
+                    return False, "turn limit reached before another clarification could be used"
                 await s.emit("message", {"role": "assistant", "content": sanitize(
                     args.get("text", ""), limit=1200, fallback="I need your help with one step before I can continue.")})
                 await s.emit("wait", {}); await s.emit("status_update", {"agent_status": "waiting"})
@@ -606,6 +612,7 @@ class Runner:
                 get_db().update_session(self.sid, status="running")
                 await s.emit("status_update", {"agent_status": "running"})
                 msgs.append({"role": "user", "content": f"New instruction from user (clarification): {answer}"})
+                resume_at_limit = turn == turn_limit - 1
                 continue
             cid = f"call_{st['id']}_{turn}" + (f"_{subagent_id}" if sub else "")
             base = {"tool_call_id": cid, "name": TOOLKIT.get(tool, tool), "function": tool, "args": args,

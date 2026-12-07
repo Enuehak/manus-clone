@@ -358,6 +358,22 @@ def test_chat_clarification_resumes_original_step_and_sandbox(monkeypatch):
     assert resumed[-1]["content"].endswith(": Beta")
 
 
+@pytest.mark.parametrize("ask_again", [False, True])
+def test_last_turn_clarification_answer_gets_one_executor_turn(monkeypatch, ask_again):
+    r = runner(monkeypatch, call("message_ask_user", text="Which record?"),
+               call("message_ask_user", text="Another question?") if ask_again else finish("Selected Beta"))
+    monkeypatch.setattr(loop.settings, "max_turns_per_step", 1)
+    monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(update_session=lambda *a, **kw: None))
+    r.wait_for_clarification = True
+    r.inbox.put_nowait("Beta")
+    # A real reply arrives during the wait, not via the pre-turn steering drain.
+    monkeypatch.setattr(r, "_drain", lambda: [])
+    result = asyncio.run(r._act(None, {"id": "1"}, "Select a record", "Record choice", []))
+    assert result[0] is not ask_again
+    assert r.llm.prompts[1][-1]["content"].endswith(": Beta")
+    assert [name for name, _ in r.s.events].count("wait") == 1
+
+
 def test_korean_routing_and_literal_arguments_are_preserved():
     assert "preview_port" in tools_for_task("이미 킨 서버를 8124번 포트 미리보긔로 노출")
     assert "web_fetch" in tools_for_task("웹 본문 텍스트를 가져오기")
