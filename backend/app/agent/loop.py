@@ -109,7 +109,9 @@ def exec_sys(step: str, tools: list[str] | None = None, deep: bool = False) -> s
 TOOL_ALIASES = {"read_file": "file_read", "write_file": "file_write", "shell": "shell_exec", "bash": "shell_exec",
                 "run_shell": "shell_exec", "exec": "shell_exec", "search": "web_search", "fetch": "web_fetch",
                 "complete": "step_complete", "finish": "step_complete", "done": "step_complete",
-                "complete_step": "step_complete", "notify": "message_notify", "ask_user": "message_ask_user"}
+                "complete_step": "step_complete", "notify": "message_notify", "ask_user": "message_ask_user",
+                "browser_open_url": "browser_navigate", "open_url": "browser_navigate", "browser_goto": "browser_navigate",
+                "browser_open": "browser_navigate", "navigate": "browser_navigate"}
 _CLAIMED = re.compile(r"\s*(?:Tool result|Expected result|Result)\s*:.*$", re.I | re.S)
 
 
