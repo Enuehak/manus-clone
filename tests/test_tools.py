@@ -228,13 +228,40 @@ def test_web_search_primary(mock_http):
     assert r["engine"] == "duckduckgo-html" and r["results"][1]["url"] == "https://example.org/b"
 
 
-def test_web_search_challenge_falls_back_to_lite(mock_http):
-    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(202, text="<html>anomaly detected</html>")
+def test_web_search_empty_html_falls_back_to_lite(mock_http):
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(200, text="<html>no results</html>")
     mock_http["POST lite.duckduckgo.com/lite/"] = lambda r: httpx.Response(200, text=DDG_LITE)
     r = run(web.web_search("q", 10))
     assert r["engine"] == "duckduckgo-lite"
     assert r["results"] == [{"title": "Lite One", "url": "https://lite.example/1", "snippet": "first snip"},
                             {"title": "Lite Two", "url": "https://lite.example/2", "snippet": "second"}]
+
+
+def test_web_search_challenge_switches_to_bing_without_retrying_duckduckgo(mock_http):
+    mock_http["POST html.duckduckgo.com/html/"] = lambda r: httpx.Response(202, text="anomaly detected")
+    mock_http["POST lite.duckduckgo.com/lite/"] = lambda r: pytest.fail("challenged provider was retried")
+    mock_http["GET www.bing.com/search"] = lambda r: httpx.Response(200, text=(
+        '<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9kb2NzLnB5dGhvbi5vcmcv">'
+        'Python <b>Docs</b></a></h2><p>Official documentation</p></li>'))
+    assert run(web.web_search("Python documentation"))["results"] == [
+        {"title": "Python Docs", "url": "https://docs.python.org/", "snippet": "Official documentation"}]
+
+
+def test_web_search_times_out_and_uses_wikipedia(monkeypatch):
+    async def handler(req):
+        if req.url.host == "html.duckduckgo.com":
+            await asyncio.sleep(1)
+        if req.url.host == "en.wikipedia.org":
+            return httpx.Response(200, json={"pages": [{"key": "Python_(programming_language)", "title": "Python",
+                                                       "excerpt": "<b>Python</b> is a language."}]})
+        return httpx.Response(200, text="<html>no results</html>")
+
+    monkeypatch.setattr(web, "_SEARCH_TIMEOUT", 0.05)
+    monkeypatch.setattr(web, "_transport", httpx.MockTransport(handler))
+    r = run(web.web_search("Python"))
+    assert r["engine"] == "wikipedia"
+    assert r["results"] == [{"title": "Python", "url": "https://en.wikipedia.org/wiki/Python_%28programming_language%29",
+                             "snippet": "Python is a language."}]
 
 
 def test_web_search_searxng_fallback(mock_http, monkeypatch):
@@ -251,6 +278,8 @@ def test_web_search_network_down(mock_http, monkeypatch):
     with pytest.raises(web.SearchBlocked) as e:
         run(web.web_search("q"))
     assert "ConnectError" in str(e.value)
+    assert "웹 검색에 실패했어요." in str(e.value)
+    assert "bing: 연결 오류" in str(e.value) and "wikipedia: 연결 오류" in str(e.value)
 
 
 @pytest.mark.parametrize("q", ["", "   "])
