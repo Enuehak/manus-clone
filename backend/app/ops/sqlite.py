@@ -52,7 +52,14 @@ def create_backup(path: str, directory: Path, now: float, *, interval: int = 0) 
     existing = existing[:settings.ops_backup_keep]
     if interval and existing and now - existing[0].stat().st_mtime < interval:
         return None
-    required = Path(path).stat().st_size + settings.ops_min_free_bytes
+    source_path = Path(path).resolve()
+    wal_path = source_path.with_name(f"{source_path.name}-wal")
+    try:
+        wal_size = wal_path.stat().st_size
+    except FileNotFoundError:
+        wal_size = 0
+    reserve = settings.ops_min_free_bytes
+    required = source_path.stat().st_size + wal_size + reserve
     free = shutil.disk_usage(directory).free
     if free < required:
         evictable = existing[:0:-1]
@@ -71,6 +78,8 @@ def create_backup(path: str, directory: Path, now: float, *, interval: int = 0) 
     def progress(_status, _remaining, _total):
         if time.monotonic() > deadline:
             raise TimeoutError("SQLite backup timed out")
+        if reserve and shutil.disk_usage(directory).free < reserve:
+            raise OSError("insufficient free space for SQLite backup")
 
     try:
         with closing(connect(path, "ro")) as source, closing(sqlite3.connect(tmp)) as target:
