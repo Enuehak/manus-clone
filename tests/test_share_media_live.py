@@ -239,7 +239,7 @@ def test_tool_routing_finds_image_and_deck_tools():
     assert "generate_image" in tools.tools_for_task("이지 좀 만들어줘")
     assert "create_slides_doc" in tools.tools_for_task("build a slide deck about Q3")
     assert "create_slides_doc" in tools.tools_for_task("발표 자료 만들어줘")
-    assert len(tools.TOOLS) == 19 and "generate_image" in tools.TOOLS and "create_slides_doc" in tools.TOOLS
+    assert len(tools.TOOLS) == 22 and "generate_image" in tools.TOOLS and "create_slides_doc" in tools.TOOLS
     assert tools.TOOLKIT["generate_image"] == "image" and tools.TOOLKIT["create_slides_doc"] == "deck"
 
 
@@ -433,6 +433,33 @@ def test_input_endpoint_drives_the_live_sandbox_and_repaints():
     finally:
         LIVE_SANDBOXES.pop(sbx.sid, None)
     assert c.post(f"/api/v1/sandbox/{sbx.sid}/input", json={"action": "screenshot"}).status_code == 404
+
+
+def test_takeover_frame_only_reaches_live_input_caller(monkeypatch):
+    from app.agent.loop import Runner, runners
+
+    sbx = FakeSbx('{"requires_user":"verification_code","screenshot_path":".mc/shots/1.jpg"}')
+    sbx.sid = new_session()
+
+    async def read_frame(_):
+        return "/9g="
+
+    sbx.read_b64 = read_frame
+    monkeypatch.setitem(LIVE_SANDBOXES, sbx.sid, sbx)
+    runner = Runner(sbx.sid, thinking_mode="fast")
+    runner.takeover = asyncio.Event()
+    runner._takeover_activity = {"kind": "takeover", "step_id": "1", "reason": "captcha"}
+    monkeypatch.setitem(runners, sbx.sid, runner)
+    response = c.post(f"/api/v1/sandbox/{sbx.sid}/input", json={"action": "screenshot"})
+    assert response.json()["screenshot_url"] == "data:image/jpeg;base64,/9g="
+    assert runner._takeover_activity["reason"] == "verification_code"
+    token = c.post(f"/api/v1/sessions/{sbx.sid}/share").json()["token"]
+    shared = c.get(f"/api/v1/share/{token}")
+    assert shared.json()["files"] == []
+    assert "browser_frame" not in shared.text
+    ctx = Ctx(sbx.sid)
+    assert "screenshot_url" not in run(tools.browser(sbx, "inspect", {}, ctx))
+    assert ctx.events == []
 
 
 def test_browserd_understands_take_control_actions():

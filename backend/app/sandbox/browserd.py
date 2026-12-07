@@ -16,19 +16,87 @@ import json, os, re, subprocess, sys, time, urllib.request
 
 PORT = int(os.environ.get("MC_BROWSER_PORT", "9339"))
 
+CHALLENGE = ('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], '
+             '[data-sitekey], #challenge-running, [data-captcha], input[name="captcha"]')
+
+
+CODE_FIELD = ('input[autocomplete~="one-time-code" i], input[name="otp" i], input[id="otp" i], '
+              'input[name="verification_code" i], input[id="verification-code" i], '
+              'input[name="verificationCode" i], input[id="verificationCode" i]')
+
+
+def captcha_present(page):
+    return page.evaluate("""selector => {
+        const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+            && getComputedStyle(el).visibility !== 'hidden';
+        const widgets = [...document.querySelectorAll(selector)].filter(visible);
+        const solved = [...document.querySelectorAll(
+            '[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]'
+        )].some(el => !!el.value);
+        return widgets.some(el => !solved || /bframe|challenge-running/.test(el.src || el.id));
+    }""", CHALLENGE)
+
+
+def verification_pending(page):
+    if captcha_present(page):
+        return "captcha"
+    from playwright.sync_api import Error
+    for frame in page.frames:
+        try:
+            if any(field.is_visible() for field in frame.locator(CODE_FIELD).all()):
+                return "verification_code"
+        except Error:
+            if not frame.is_detached():
+                raise
+    return None
+
 
 def serve():
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from playwright.sync_api import sync_playwright
     pw = sync_playwright().start()
     browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
-    page = browser.new_page(viewport={"width": 1280, "height": 800})
-    state = {"n": 0}
-    page.set_default_timeout(int(os.environ.get("MC_BROWSER_TIMEOUT_MS", "15000")))
+    timeout = int(os.environ.get("MC_BROWSER_TIMEOUT_MS", "15000"))
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    context.set_default_timeout(timeout)
+    page = context.new_page()
+    state = {"n": 0, "challenge": None, "index": []}
+
+    def restore_page():
+        nonlocal page
+        if page.is_closed():
+            live = [p for p in context.pages if not p.is_closed()]
+            page = live[-1] if live else context.new_page()
+            state["index"] = []
+
+    def target(a):
+        if a.get("index") is not None:
+            return state["index"][int(a["index"]) - 1] if 1 <= int(a["index"]) <= len(state["index"]) else None
+        choices = [a.get("selector")] + (a.get("alternatives") or [])[:3]
+        for selector in filter(None, choices):
+            candidate = page.locator(selector).first
+            try:
+                candidate.wait_for(state="visible", timeout=min(timeout, 2500) if len(choices) > 1 else timeout)
+                return candidate
+            except Exception:
+                if len(choices) == 1:
+                    raise
+        return None
 
     def act(a: dict) -> dict:
+        nonlocal page
         kind = a.get("action", "screenshot")
         out = {}
+        if kind == "close":
+            return {"closed": True}
+        restore_page()
+        if kind == "challenge_status":
+            state["challenge"] = verification_pending(page)
+            return {"requires_user": state["challenge"]}
+        state["challenge"] = state["challenge"] or verification_pending(page)
+        if state["challenge"] and not a.get("human"):
+            kind = "screenshot"
+        tabs = list(context.pages)
         if kind == "navigate":
             u = str(a.get("url", ""))
             if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", u):
@@ -36,15 +104,23 @@ def serve():
             r = page.goto(u, wait_until="domcontentloaded")
             out["status"] = r.status if r else None
         elif kind == "click":
-            if a.get("selector"):
-                page.click(a["selector"])
+            if a.get("selector") or a.get("index") is not None or a.get("alternatives"):
+                selection = target(a)
+                if selection is None:
+                    raise ValueError("element not found; inspect the page again")
+                selection.click()
             else:
                 page.mouse.click(float(a["x"]), float(a["y"]))
             page.wait_for_load_state("domcontentloaded")
         elif kind == "type":
-            page.fill(a["selector"], a.get("text", ""))
+            if not (a.get("selector") or a.get("index") is not None or a.get("alternatives")):
+                raise KeyError("selector or index required")
+            selection = target(a)
+            if selection is None:
+                raise ValueError("element not found; inspect the page again")
+            selection.fill(a.get("text", ""))
             if a.get("submit"):
-                page.press(a["selector"], "Enter"); page.wait_for_load_state("domcontentloaded")
+                selection.press("Enter"); page.wait_for_load_state("domcontentloaded")
         elif kind == "type_text":  # take-control typing: no selector, the page has focus
             page.keyboard.type(str(a.get("text", "")))
         elif kind == "key":
@@ -59,15 +135,45 @@ def serve():
             page.reload(wait_until="domcontentloaded")
         elif kind == "extract":
             out["text"] = page.inner_text(a.get("selector") or "body")[: int(a.get("max_chars", 8000))]
-        elif kind == "close":
-            return {"closed": True}
+        elif kind == "wait":
+            selection = target(a)
+            if selection is None:
+                raise ValueError("wait needs a visible selector or element index")
+            if a.get("index") is not None:
+                selection.wait_for_element_state("visible", timeout=timeout)
+        elif kind == "inspect":
+            elements = page.locator("a[href],button,input:not([type=hidden]),select,textarea,[role=button]")
+            state["index"] = []
+            out["elements"] = []
+            for element in elements.element_handles()[:150]:
+                if not element.is_visible():
+                    continue
+                label = element.evaluate("""el => el.getAttribute('aria-label') || el.labels?.[0]?.innerText ||
+                    el.getAttribute('placeholder') || el.innerText || el.getAttribute('name') || el.tagName""")
+                state["index"].append(element)
+                out["elements"].append({"index": len(state["index"]), "label": label.strip()[:100]})
+                if len(state["index"]) >= 40:
+                    break
         elif kind != "screenshot":
             raise ValueError(f"unknown action {kind}")
+        new_pages = [p for p in context.pages if p not in tabs and not p.is_closed()]
+        if new_pages:
+            page = new_pages[-1]
+            page.wait_for_load_state("domcontentloaded")
+            out["popup"] = True
+            state["index"] = []
+        restore_page()
+        if kind not in ("inspect", "screenshot", "wait", "extract", "scroll"):
+            state["index"] = []
+        if a.get("human") or not state["challenge"]:
+            state["challenge"] = verification_pending(page) or state["challenge"]
+        if state["challenge"]:
+            out = {"requires_user": state["challenge"]}
         # screenshot goes to a file: stdout from the sandbox is size-capped, the backend reads the file binary-safe
         shots = os.path.join(os.getcwd(), ".mc", "shots"); os.makedirs(shots, exist_ok=True)
         state["n"] += 1
         path = os.path.join(shots, f"{state['n'] % 20}.jpg")  # ring of 20 files
-        page.screenshot(path=path, type="jpeg", quality=60)
+        page.screenshot(path=path, type="jpeg", quality=60, mask=[f.locator(CODE_FIELD) for f in page.frames])
         out.update(url=page.url, title=page.title(), screenshot_path=os.path.relpath(path, os.getcwd()))
         return out
 
@@ -79,7 +185,14 @@ def serve():
             try:
                 res, code = act(body), 200
             except Exception as e:
-                res, code = {"error": f"{type(e).__name__}: {e}"[:600], "url": page.url}, 200
+                pending = (verification_pending(page)
+                           if body.get("action") != "challenge_status" and not page.is_closed() else None)
+                if pending:
+                    state["challenge"] = pending
+                    res, code = act({"action": "screenshot"}), 200
+                else:
+                    detail = "Browser input failed" if body.get("human") else f"{type(e).__name__}: {e}"[:600]
+                    res, code = {"error": detail, "url": page.url}, 200
             data = json.dumps(res).encode()
             self.send_response(code); self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)

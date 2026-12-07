@@ -13,7 +13,7 @@ import { connect, demo } from './ws.js'
 import { prefs } from './prefs.js'
 import { maskSecrets } from '../lib/secretMask.js'
 const newState=(id,title='New task')=>({id,title,status:'pending',events:[],plan:[],tools:{},stepItems:{},thinking:'',
-  subagents:{},model:null,modelId:null,
+  subagents:{},model:null,modelId:null,takeover:false,takeoverReason:null,
   startedAt:null,endedAt:null,conn:'idle',seen:new Set(),addressed:new Set(),demo:false})
 // The reducer is exported so a read-only share view can rebuild a task's state locally from the
 // persisted event log (same field names, same folding) without a websocket or the task list.
@@ -53,7 +53,9 @@ export function apply(s,ev,d){
       if(!prev){if(d.subagent_id)worker(s,d.subagent_id).items.push({id:d.tool_call_id,type:'tool'});else items(s,d.step_id).push({id:d.tool_call_id,type:'tool'})}
       // keep the event in s.events pointing at merged data so ComputerPanel sees the result
       const e=s.events.find(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id];break}
+    case 'agent_activity':if(d.kind==='takeover'){s.takeover=true;s.takeoverReason=d.reason}break
     case 'status_update':{const a=d.agent_status;if(a)s.status=a
+      if(a&&a!=='waiting'){s.takeover=false;s.takeoverReason=null}
       if(a==='running'&&(!s.startedAt||s.endedAt)){s.startedAt=ts;s.endedAt=null}
       if(a&&a!=='running'&&s.startedAt&&!s.endedAt)s.endedAt=ts;break}
     case 'wait':s.status='waiting';break

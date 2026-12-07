@@ -11,6 +11,7 @@ import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 const props = defineProps({
   sessionId: { type: String, required: true },
   frame: { type: String, default: '' },      // the agent's newest screenshot (empty while the timeline is scrubbed back)
+  secretInput: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close'])
 
@@ -107,7 +108,8 @@ async function submit() {
     </div>
 
     <form v-if="info?.mode !== 'novnc'" class="lc__type" @submit.prevent="submit">
-      <input v-model="text" data-test="live-type" placeholder="Type into the page, Enter to submit" aria-label="Type into the page" />
+      <input v-model="text" :type="secretInput ? 'password' : 'text'" :autocomplete="secretInput ? 'off' : undefined"
+        data-test="live-type" placeholder="Type into the page, Enter to submit" aria-label="Type into the page" />
       <button type="submit">Send</button>
     </form>
   </div>
