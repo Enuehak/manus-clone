@@ -239,3 +239,14 @@ def test_sensitive_judgment_instructions_reach_planner_and_executor(monkeypatch)
     system = r.llm.prompts[0][0]["content"]
     assert "- message_ask_user:" in system and "Never solve or bypass a CAPTCHA" in system
     assert "permanently delete" in loop.PLAN_GUIDE and "Report conflicts" in loop.PLAN_GUIDE
+
+
+def test_literal_first_action_and_local_practice_form_guidance():
+    assert "action verb and its exact target" in loop.PLAN_GUIDE
+    assert "quote the literal unchanged" in loop.PLAN_GUIDE
+    prompt = loop.exec_sys("Complete the requested local practice form", ["browser_control", "browser_type"])
+    assert "explicitly supplied synthetic fixtures" in prompt
+    assert "inspect visible controls before typing" in prompt
+    assert "Fill all required fields before submitting" in prompt
+    assert "Never solve or bypass a CAPTCHA" in prompt
+    assert "browser_control" in tools_for_task("Enter the demo ID and practice code in the browser")

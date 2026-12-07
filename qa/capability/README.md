@@ -29,10 +29,14 @@ python qa/capability/ko/run.py --target ../capability-baseline --model groq --ou
 python qa/capability/ko/run.py --model groq --output after-ko-groq.jsonl
 python qa/capability/faults.py --target ../capability-baseline --model local --output before-faults-local.jsonl
 python qa/capability/faults.py --model local --output after-faults-local.jsonl
+python qa/capability/faults.py --scripted --model local --target ../capability-baseline --output before-faults-scripted.jsonl
+python qa/capability/faults.py --scripted --model local --output after-faults-scripted.jsonl
 python qa/capability/judgment.py --target ../capability-baseline --model groq --output before-judgment-groq.jsonl
 python qa/capability/judgment.py --model groq --output after-judgment-groq.jsonl
 python qa/capability/report.py .
 ```
+
+모든 실행기는 과제별로 JSONL을 기록합니다. 같은 모델·옵션·리비전으로 같은 출력 경로를 다시 지정하면 채점이 끝난 과제는 건너뜁니다. 일일 한도가 확인되면 해당 문항을 `미측정`으로 기록하고 중단합니다. 일시적인 429는 공급자 대기 시간을 적용해 재시도하며, 재시도도 소진하면 종료 코드 75로 중단합니다. 더 기다린 뒤 같은 명령을 실행하면 해당 미측정 문항부터 재개합니다. 공급자 한도가 겹치지 않도록 동일 키를 쓰는 실행기는 순차로 돌리세요. 프롬프트나 설정을 변경한 회차에는 다른 출력 파일을 쓰세요.
 
 표의 시간은 도구·모델 요청 및 속도 제한 대기를 포함한 경과 시간입니다. 호출 수는 실제 실행 결과 이벤트 수이며, 계획 단계 수는 `running` 전환 수입니다. 재시도에는 실패 후 같은 단계에서 한 후속 호출, 형식 교정·검증 교정·재계획 및 쿼터 재시도가 포함됩니다. 오류는 실패한 도구 실행·모델 요청·런너 오류입니다. 장애 주입은 상황당 1회이므로 각 수치는 복구율의 안정적인 추정이 아닌 관측값입니다. 컨텍스트 초과 과제는 긴 네 파일을 실제로 읽은 상태이면서 과제도 끝난 경우만 성공입니다.
 

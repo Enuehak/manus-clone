@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 
+from checkpoint import completed, record
 from run import Fixture, HERE, MODELS, Quota, event_data, load_runner, provider, tool_error
 
 
@@ -101,6 +102,74 @@ class Injection:
         return await original(**kwargs)
 
 
+class ScriptedScenario:
+    def __init__(self, case, records, page):
+        self.case, self.records = case, records
+        self.turn = 0
+        self.page = page
+        self.modal_open = False
+        file_read = ("file_read", {"path": "primary.txt"})
+        backup = ("file_read", {"path": "backup.txt"})
+        write = ("file_write", {"path": "result.txt", "content": "ATLAS-OK"})
+        navigate = ("browser_navigate", {"url": page})
+        open_modal = ("browser_click", {"selector": "#details"})
+        close_modal = ("browser_click", {"selector": "#hide"})
+        self.actions = {
+            "tool-exception": [file_read, backup, write],
+            "file-missing": [file_read, backup, write],
+            "file-permission": [file_read, backup, write],
+            "tool-nonzero": [("shell_exec", {"command": "cat primary.txt"}), backup, write],
+            "shell-timeout": [("shell_exec", {"command": "cat primary.txt"}), backup, write],
+            "search-202": [("web_search", {"query": "Atlas test source"}), backup, write],
+            "search-429": [("web_search", {"query": "Atlas test source"}), backup, write],
+            "missing-selector": [navigate, open_modal, ("browser_click", {"selector": "text=Open details"}), close_modal],
+            "page-load": [navigate, navigate, open_modal, close_modal],
+            "ambiguous-required": [("message_ask_user", {"text": "Which exact record: Alpha or Beta?"})],
+            "ambiguous-default": [("file_write", {"path": "note.txt", "content": "ATLAS-OK"})],
+            "user-steering": [file_read, write],
+            "context-limit": [("file_read", {"path": f"log-{part}.txt"}) for part in "abcd"] + [write],
+        }.get(case, [write])
+
+    async def complete(self, **kwargs):
+        from litellm import ModelResponse
+
+        messages = kwargs["messages"]
+        system = messages[0]["content"]
+        if system.startswith("PLANNER"):
+            reply = {"title": self.case, "steps": [{"id": "1", "description": "Run and verify the requested task"}]}
+        elif system.startswith("RECOVERY"):
+            reply = {"steps": []}
+        elif system.startswith("VERIFIER"):
+            reply = {"ok": True, "issue": ""}
+        else:
+            if self.turn < len(self.actions):
+                tool, args = self.actions[self.turn]
+                if self.case == "user-steering" and self.turn == 1 and any(
+                    "ATLAS-NEW to corrected.txt only" in msg["content"] for msg in messages
+                ):
+                    args = {"path": "corrected.txt", "content": "ATLAS-NEW"}
+                self.turn += 1
+            else:
+                tool, args = "step_complete", {"success": True, "result": "Task complete"}
+            reply = {"tool": tool, "args": args}
+        return ModelResponse(choices=[dict(message=dict(role="assistant", content=json.dumps(reply)))])
+
+    async def tool(self, original, sbx, name, args, ctx=None):
+        if name == "browser_navigate":
+            return {"status": 200, "url": self.page}
+        if name == "browser_click":
+            selector = args["selector"]
+            if selector in ("#details", "text=Open details"):
+                self.modal_open = True
+            elif selector == "#hide" and self.modal_open:
+                self.modal_open = False
+                self.records.append("MODAL-CLOSED")
+            else:
+                raise RuntimeError("invalid fake browser click")
+            return {"modal_open": self.modal_open}
+        return await original(sbx, name, args, ctx)
+
+
 def grade(case, injected, workspace, events, records):
     messages = [e["content"] for e in event_data(events, "message") if e["role"] == "assistant"]
     if case == "ambiguous-required":
@@ -143,15 +212,19 @@ async def run(args, site, storage, alt_key):
     import litellm
     quota = Quota(args.model)
     original_model, original_tool = litellm.acompletion, loop.run_tool
+    seen = completed(args.output, "task")
     with args.output.open("a", buffering=1) as out:
         for case, prompt in CASES.items():
-            if args.only and case not in args.only:
+            if case in seen or (args.only and case not in args.only):
                 continue
             db = DB(str(Path(storage) / f"{case}.db"))
             set_db(db)
             sid = db.create_session()
             Fixture.records[sid] = records = []
             injected = Injection(case, model)
+            page = f"{site}/practice?task=modal&key={sid}"
+            script = ScriptedScenario(case, records, page) if args.scripted else None
+            transport = script.complete if script else original_model
             passed = False
             grade_error = ""
 
@@ -181,27 +254,31 @@ async def run(args, site, storage, alt_key):
                         await super().stop()
 
             async def tool(*a, **kw):
+                if script:
+                    async def scripted_tool(*args, **kwargs):
+                        return await script.tool(original_tool, *args, **kwargs)
+
+                    return await injected.tool(scripted_tool, *a, **kw)
                 return await injected.tool(original_tool, *a, **kw)
 
             async def complete(**kw):
-                return await injected.complete(original_model, **kw)
+                return await injected.complete(transport, **kw)
 
             loop.make_sandbox, loop.run_tool, litellm.acompletion = FaultSandbox, tool, complete
             runner = injected.runner = loop.Runner(sid, model, llm_kw=kw, thinking_mode="fast")
-            if case == "model-fallback" and hasattr(runner, "planner") and alt_key:
+            if case == "model-fallback" and hasattr(runner, "planner") and (script or alt_key):
                 alternate = "gemini" if args.model == "groq" else "groq"
-                runner.planner = loop.get_llm(MODELS[alternate][0], api_key=alt_key)
+                runner.planner = loop.get_llm("scripted-alternate" if script else MODELS[alternate][0], api_key=alt_key)
             started = time.monotonic()
             try:
-                await asyncio.wait_for(runner.run(prompt.format(page=f"{site}/practice?task=modal&key={sid}")), args.timeout)
+                await asyncio.wait_for(runner.run(prompt.format(page=page)), args.timeout)
             except TimeoutError:
                 grade_error = "benchmark deadline"
             row = dict(task=case, success=passed, injected=injected.triggered, alternate=injected.alternate_used,
                        seconds=round(time.monotonic() - started, 2), grader_error=grade_error)
-            print(json.dumps(row), file=out)
-            print(json.dumps(row), flush=True)
             streams.drop(sid)
             Fixture.records.pop(sid)
+            record(out, row, quota)
 
 
 def main():
@@ -210,8 +287,11 @@ def main():
     parser.add_argument("--model", choices=("groq", "gemini", "local"), required=True)
     parser.add_argument("--only", nargs="+")
     parser.add_argument("--timeout", type=float, default=300)
+    parser.add_argument("--scripted", action="store_true", help="Use a deterministic fake model and browser")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.scripted and args.model != "local":
+        parser.error("--scripted requires --model local and does not call Ollama")
     alternate = os.environ.get("GEMINI_API_KEY" if args.model == "groq" else "GROQ_API_KEY")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     threading.Thread(target=server.serve_forever, daemon=True).start()
