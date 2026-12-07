@@ -36,7 +36,7 @@ TARGETS = [
     dict(name='real-share', url=SHARE, kind='real', wait=10000, state='top'),
     dict(name='real-share-computer', url=SHARE, kind='real', wait=10000, state='bottom', panel=True),
     dict(name='clone-home', url=CLONE + '/', kind='clone', wait=3000),
-    dict(name='clone-task', url=CLONE + '/?demo=1#/task/demo', kind='clone', wait=14000, state='bottom'),
+    dict(name='clone-task', url=CLONE + '/?demo=1#/share/demo', kind='clone', wait=14000, state='bottom'),
     dict(name='clone-task-closed', url=CLONE + '/?demo=1#/share/demo', kind='clone', wait=14000, state='top', close=True),
 ]
 if A.targets:

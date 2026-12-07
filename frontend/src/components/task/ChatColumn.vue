@@ -266,7 +266,7 @@ defineExpose({ scroller })
               <div v-if="chipsOf(b).length || filesOf(b).length > 1" class="fchips">
                 <button v-for="f in chipsOf(b)" :key="f.filename" class="fchip" :title="f.title || f.filename" @click="emit('open-file', f)">
                   <span class="fchip__ico" aria-hidden="true">
-                    <svg width="20" height="24" viewBox="0 0 18 20" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+                    <svg width="32" height="32" viewBox="-1.285 -.285 20.57 20.57" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
                   </span>
                   <span class="fchip__txt">
                     <span class="fchip__name">{{ f.title || f.filename }}</span>
@@ -274,7 +274,7 @@ defineExpose({ scroller })
                   </span>
                 </button>
                 <button class="fall" data-test="view-all-files" @click="emit('open-files', b.attachments)">
-                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 2h5.2l3 3v7.2H4.8z"/><path d="M3 5v9.2h8"/><path d="M7.4 9h3.4M7.4 11h2.2"/></svg>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.1 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.589 3.588A2.4 2.4 0 0 1 20 8v3.25"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m21 22-2.88-2.88"/><circle cx="16" cy="17" r="3"/></svg>
                   <span>View all files in this task</span>
                 </button>
               </div>
@@ -282,11 +282,12 @@ defineExpose({ scroller })
 
             <div v-if="b.done" class="notice notice--done" data-test="task-done">
               <span class="notice__main">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                 <span>Task completed</span>
               </span>
               <span class="mfdiv" />
               <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+              <button v-if="readonly" class="mib" aria-label="Start a new task" title="Start a new task" data-test="done-branch" @click="emit('branch')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg></button>
               <button v-if="!readonly" class="mib" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
             </div>
             <div v-else-if="b.wait" class="notice">Waiting for your reply…</div>
@@ -370,11 +371,11 @@ defineExpose({ scroller })
 .mfoot{display:flex;align-items:center;gap:14px;height:28px;margin:0 0 20px;color:var(--icon-tertiary,#737373)}
 .mib,.pcard__btn{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:inherit;cursor:pointer}
 .mib:hover{color:var(--text-3)}
-.fall{display:flex;align-items:center;justify-content:center;gap:10px;height:56px;width:280px;background:#fff;border:1px solid var(--border);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
-.fall:hover{border-color:rgba(0,0,0,.12)}
+.fall{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px 0 16px;height:56px;width:280px;background:#fff;border:1px solid rgba(0,0,0,.14);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
+.fall:hover{border-color:rgba(0,0,0,.2)}
 /* attachments */
 .atts{margin-top:8px;padding-top:4px}
-.pcard{width:570px;max-width:100%;background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.pcard{width:570px;max-width:100%;background:#fff;border:1px solid rgba(0,0,0,.14);border-radius:12px;overflow:hidden}
 .pcard__head{display:flex;align-items:center;gap:8px;height:61px;padding:14px 12px 14px 14px}
 .pcard__ico{display:inline-flex;flex:none}
 .pcard__title{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -402,20 +403,21 @@ defineExpose({ scroller })
 .dcard__sub{font-size:12px;line-height:16px;color:var(--text-3)}
 .dcard__open{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--accent);flex:none}
 .fchips{display:grid;grid-template-columns:repeat(2,280px);gap:8px;margin-top:8px}
-.col.split .fchips{margin-top:17px}
-.col.split .notice--done{margin-top:7px}
-.fchip{display:flex;align-items:center;gap:6px;height:56px;width:280px;padding:8px 10px 8px 8px;background:#fff;border:1px solid var(--border);border-radius:12px;text-align:left;overflow:hidden}
+.fchip{display:flex;align-items:center;gap:6px;height:56px;width:280px;padding:8px 10px 8px 8px;background:#fff;border:1px solid rgba(0,0,0,.14);border-radius:12px;text-align:left;overflow:hidden}
 .fchip__ico{flex:none;display:inline-flex}
 .fchip__txt{display:flex;flex-direction:column;min-width:0;gap:2px}
 .fchip__name{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fchip__meta{font-size:12px;line-height:16px;color:var(--text-3)}
 /* done row: 28px, green, then the message actions */
 .notice{font-size:14px;line-height:20px;color:var(--text-3)}
-.notice--done{display:flex;align-items:center;gap:16px;height:28px;margin-top:12px;color:var(--ok)}
-.notice__main{display:flex;align-items:center;gap:8px}
+.notice--done{display:flex;align-items:center;gap:12px;height:28px;margin-top:12px;color:var(--ok)}
+.notice--done .mfdiv{height:16px;background:rgba(0,0,0,.14)}
+.notice--done .mib{width:28px;height:28px;margin-right:-10px}
+.notice--done .mfdiv+.mib{margin-left:0}
+.notice__main{display:flex;align-items:center;gap:8px;padding-right:8px}
 .notice--done .notice__main span{font-size:14px;line-height:20px}
 .mfdiv{width:1px;height:14px;background:rgba(0,0,0,.1)}
-.notice--done .mib{color:#c2c2c2}
+.notice--done .mib{color:var(--icon-tertiary,#737373)}
 .notice--done .mib:hover{color:var(--text-3)}
 .notice--err{color:var(--err)}
 @media (max-width:720px){

@@ -184,13 +184,13 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
       <div v-else class="chatwrap">
         <ChatColumn :events="s.events" :steps="s.plan" :step-items="s.stepItems" :tools="s.tools"
           :subagents="s.subagents" :model-short="modelShort" :readonly="true"
-          :tail="showComputer ? 120 : 150" :split="showComputer"
+          :tail="showComputer ? 148 : 150" :split="showComputer"
           :selected-tool-id="chosenTool" @select-tool="selectTool" @branch="home" />
         <div class="bottom">
           <div v-if="atEnd && !replaying" class="bbar" data-test="replay-done">
-            <PlanSteps v-if="planSteps.length" class="planner" :steps="planSteps" :default-open="false"
+            <PlanSteps v-if="planSteps.length && !showComputer" class="planner" :steps="planSteps" :default-open="false"
               title="Task progress" :current="currentStep?.description || ''" />
-            <div class="done" :class="{ attached: planSteps.length }">
+            <div class="done" :class="{ attached: planSteps.length && !showComputer }">
               <svg class="done__mark" width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
               <p>Agent task replay completed.</p>
               <button class="again" data-test="replay-again" @click="play">Watch again</button>
@@ -242,13 +242,18 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
 .sbar{position:absolute;top:0;right:4px;width:8px;z-index:5;pointer-events:none}
 .sbar::before{content:"";position:absolute;inset:2px;border-radius:7px;background:#737373;opacity:.5}
 header{position:relative;display:flex;align-items:center;gap:8px;height:52px;padding:10px 20px;flex:none;background:var(--bg)}
-.share.split header{height:48px;padding:8px 20px}
+.share.split header{height:48px;padding:10px 16px}
+.share.split .mark{width:28px;height:28px}
+.share.split .mark svg{width:22px;height:22px}
+.share.split .ib{width:28px;height:28px;border-radius:6px}
+.share.split .signin,.share.split [data-test=share-copy],.share.split [data-test=share-show-computer]{display:none}
+.share.split .bbar{width:calc(100% - 24px);max-width:none}
 .mark{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--text);flex:none;text-decoration:none}
 .model{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 0 0 12px;border:0;background:none;font-size:18px;line-height:22px;font-weight:500;color:var(--text)}
 .model svg{color:var(--text-3);margin-top:1px}
 .share.split .model{display:none}
 .ttl{position:absolute;left:0;right:0;margin:0;padding:0 240px;text-align:center;font-size:16px;line-height:22px;font-weight:600;letter-spacing:-.304px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.share.split .ttl{position:static;padding:0;text-align:left;flex:1;min-width:0;margin-left:2px}
+.share.split .ttl{position:static;padding:0;text-align:left;flex:1;min-width:0;margin-left:-4px}
 .hr{position:relative;margin-left:auto;display:flex;align-items:center;gap:4px;z-index:1}
 .ib{width:32px;height:32px;border:0;background:none;border-radius:8px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}
 .ib:hover{background:rgba(0,0,0,.04)}
