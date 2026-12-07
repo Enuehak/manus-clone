@@ -34,6 +34,7 @@ const KO = {
   'Plan, act, verify once': '대부분의 작업을 처리할 수 있는 다재다능한 에이전트입니다.',
   'Reviews the plan, verifies twice, model thinks': '복잡한 작업을 위해 설계된 고성능 에이전트입니다.',
   'Your own model': '내 모델', 'Run the agent on your own model API key.': '직접 준비한 모델 API 키로 Manus를 구동하세요.',
+  'Bring your own model API key to power Manus.': '직접 준비한 모델 API 키로 Manus를 구동하세요.',
   'Watch the agent work on its computer': '에이전트의 컴퓨터 화면을 실시간으로 보기',
   'Run on your own model key': '내 모델 API 키로 실행하기',
   'Share a task as a replay link': '작업을 리플레이 링크로 공유하기',
@@ -44,12 +45,11 @@ const KO = {
   'Research and summarise ': '다음 주제를 조사하고 요약해 줘: ', 'Make a short video about ': '다음 주제로 짧은 비디오를 만들어 줘: ',
   'Log in': '로그인', 'Sign in': '로그인',
   'Markdown': '마크다운', 'View all files': '모든 파일 보기',
-  'Copy link': '링크 복사', 'Show computer': '컴퓨터 보기',
+  'Show computer': '컴퓨터 보기',
   'View all files in this task': '이 작업의 모든 파일 보기', 'Task completed': '작업 완료',
   'Task progress': '작업 진행 상황', 'Step {n}/{m}': '단계 {n}/{m}',
-  "Agent's computer": 'Manus의 컴퓨터', 'Agent is using': 'Manus 님은', 'Editor': '에디터',
-  'Agent task replay completed.': 'Manus 작업 재생이 완료되었습니다.',
-  'Agent is replaying the task...': 'Manus가 작업을 재생 중입니다...', 'Go to result': '결과로 이동',
+  "Manus's computer": 'Manus의 컴퓨터', 'Manus is using': 'Manus 님은', 'Editor': '에디터',
+  'Manus task replay completed.': 'Manus 작업 재생이 완료되었습니다.',
   'Watch again': '다시 보기', 'Replay': '다시 보기', 'Try it yourself': '직접 시도하기',
   'All tasks': '모든 작업', 'Non-project tasks': '프로젝트에 속하지 않은 작업', 'Favorites': '즐겨찾기',
   'Shared': '공유됨', 'In progress': '진행 중', 'Pinned': '고정됨', 'Pin': '고정', 'Unpin': '고정 해제',
@@ -143,5 +143,35 @@ const KO = {
   ' in this dialog.': '는 입력하지 마세요.',
   'Could not open the clone. Check your connection or access token.': '클론에 접속하지 못했습니다. 연결 또는 접근 토큰을 확인하세요.',
   'Log in to deploy full-stack websites.': '로그인하여 전체 스택 웹사이트를 배포하세요.',
+  'Open preview': '미리보기 열기', 'Take control': '제어권 가져오기',
+  'Waiting for your reply…': '응답을 기다리는 중…', 'Waiting for the first tool': '첫 번째 도구를 기다리는 중',
+  'Waiting for the first frame…': '첫 번째 화면을 기다리는 중…',
+  "Manus's computer is idle — the terminal, files and browser appear here as tools run.": 'Manus의 컴퓨터가 대기 중입니다. 도구를 실행하면 터미널, 파일 및 브라우저가 여기에 표시됩니다.',
+  'No terminal output yet.': '아직 터미널 출력이 없습니다.', 'No screenshot yet.': '아직 스크린샷이 없습니다.',
+  'No web results yet.': '아직 웹 검색 결과가 없습니다.', 'No image yet.': '아직 이미지가 없습니다.',
+  'No preview yet — the agent exposes a port with preview_port.': '아직 미리보기가 없습니다. Manus가 preview_port로 포트를 열면 표시됩니다.',
+  'No deck yet.': '아직 슬라이드가 없습니다.', 'No file open.': '열린 파일이 없습니다.',
+  'Preview unavailable': '미리보기를 사용할 수 없습니다.',
+  'Auto (follow the tool)': '자동 (도구 따라가기)', 'Terminal': '터미널', 'Browser': '브라우저',
+  'Web': '웹', 'Web results': '웹 검색 결과', 'Preview': '미리보기', 'Image': '이미지', 'Deck': '슬라이드',
+  'End': '결과로 이동', 'Read-only shared task · credentials are masked': '읽기 전용 공유 작업 · 자격 증명은 가려집니다',
+  'Files in this task': '이 작업의 파일', 'No files yet.': '아직 파일이 없습니다.',
+  'All': '모두', 'Documents': '문서', 'Images': '이미지', 'Earlier': '이전',
+  'Download': '다운로드', 'Locate in chat': '채팅에서 위치 확인', 'Save to': '저장 위치', 'Share': '공유',
+  'Report': '신고', 'Copy link': '링크 복사', 'Link copied': '링크가 복사되었습니다',
+  'Only the task owner can branch from here': '여기서 새 작업으로 진행하려면 작업 소유자만 가능합니다',
+  'Manus is replaying the task…': 'Manus가 작업을 재생 중입니다…',
+  'Skip to results': '결과로 이동', 'No plan yet': '아직 계획이 없습니다',
+  'Maximize': '최대화', 'Restore': '복원', 'Hide panel': '패널 숨기기',
+  'Zoom in': '확대', 'Zoom out': '축소', 'Copy message': '복사', 'Previous frame': '이전', 'Next frame': '다음',
+  'Timeline': '재생 위치',
+  'Show Manus’s computer': 'Manus의 컴퓨터 보기',
 }
 export const t = s => (isKo.value && KO[s]) || s
+
+export function objectParticle(label) {
+  const normalized = label.trim().normalize('NFC')
+  const last = normalized.charCodeAt(normalized.length - 1)
+  if (!(last >= 0xac00 && last <= 0xd7a3)) return '을(를)'
+  return (last - 0xac00) % 28 === 0 ? '를' : '을'
+}

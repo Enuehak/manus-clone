@@ -1,0 +1,272 @@
+{
+  "real-share": {
+    "kind": "real",
+    "state": "top",
+    "panel": null,
+    "fonts": "raw",
+    "locale": "en-US",
+    "scheme": "dark",
+    "device_scale_factor": 1,
+    "scrollers": 1,
+    "scrollY": 0,
+    "t": "2026-12-07T12:24:42.675Z",
+    "masks": [
+      [
+        60,
+        16,
+        54,
+        20,
+        "brand-word:Manus"
+      ],
+      [
+        375,
+        852,
+        42,
+        16,
+        "brand-word:Manus"
+      ],
+      [
+        22,
+        14,
+        24,
+        24,
+        "logo:svg"
+      ],
+      [
+        25,
+        17,
+        18,
+        18,
+        "logo:svg"
+      ],
+      [
+        349,
+        861,
+        16,
+        16,
+        "logo:svg"
+      ],
+      [
+        349,
+        848,
+        24,
+        24,
+        "logo:svg"
+      ]
+    ],
+    "regions": {
+      "composer": [
+        320,
+        790,
+        800,
+        110
+      ],
+      "header": [
+        0,
+        0,
+        1440,
+        52
+      ],
+      "chat": [
+        0,
+        0,
+        1440,
+        900
+      ]
+    }
+  },
+  "real-share-computer": {
+    "kind": "real",
+    "state": "bottom",
+    "panel": true,
+    "fonts": "raw",
+    "locale": "en-US",
+    "scheme": "dark",
+    "device_scale_factor": 1,
+    "scrollers": 1,
+    "scrollY": 0,
+    "t": "2026-12-07T12:24:51.576Z",
+    "masks": [
+      [
+        55,
+        852,
+        42,
+        16,
+        "brand-word:Manus"
+      ],
+      [
+        763,
+        16,
+        39,
+        15,
+        "brand-word:Manus"
+      ],
+      [
+        736,
+        69,
+        36,
+        14,
+        "brand-word:Manus"
+      ],
+      [
+        18,
+        12,
+        24,
+        24,
+        "logo:svg"
+      ],
+      [
+        21,
+        15,
+        18,
+        18,
+        "logo:svg"
+      ],
+      [
+        29,
+        848,
+        24,
+        24,
+        "logo:svg"
+      ],
+      [
+        740,
+        16,
+        16,
+        16,
+        "logo:svg"
+      ]
+    ],
+    "regions": {
+      "composer": [
+        0,
+        832,
+        720,
+        68
+      ],
+      "header": [
+        0,
+        0,
+        720,
+        48
+      ],
+      "computer": [
+        720,
+        0,
+        720,
+        900
+      ],
+      "chat": [
+        0,
+        0,
+        720,
+        900
+      ]
+    }
+  },
+  "clone-task": {
+    "kind": "clone",
+    "state": "bottom",
+    "panel": null,
+    "fonts": "raw",
+    "locale": "en-US",
+    "scheme": "dark",
+    "device_scale_factor": 1,
+    "scrollers": 1,
+    "scrollY": 0,
+    "t": "2026-12-07T12:24:56.606Z",
+    "masks": [
+      [
+        19,
+        13,
+        22,
+        22,
+        "logo:svg"
+      ],
+      [
+        16,
+        10,
+        28,
+        28,
+        "logo:clone"
+      ]
+    ],
+    "regions": {
+      "sidebar": null,
+      "header": [
+        0,
+        0,
+        720,
+        48
+      ],
+      "chat": [
+        0,
+        0,
+        720,
+        900
+      ],
+      "composer": [
+        12,
+        832,
+        696,
+        56
+      ],
+      "computer": [
+        720,
+        0,
+        720,
+        900
+      ]
+    }
+  },
+  "clone-task-closed": {
+    "kind": "clone",
+    "state": "top",
+    "panel": null,
+    "fonts": "raw",
+    "locale": "en-US",
+    "scheme": "dark",
+    "device_scale_factor": 1,
+    "scrollers": 1,
+    "scrollY": 0,
+    "t": "2026-12-07T12:25:02.212Z",
+    "masks": [
+      [
+        18,
+        14,
+        24,
+        24,
+        "logo:svg"
+      ],
+      [
+        20,
+        14,
+        20,
+        24,
+        "logo:clone"
+      ]
+    ],
+    "regions": {
+      "sidebar": null,
+      "header": [
+        0,
+        0,
+        1440,
+        52
+      ],
+      "chat": [
+        0,
+        0,
+        1440,
+        900
+      ],
+      "composer": [
+        332,
+        790,
+        776,
+        98
+      ],
+      "computer": null
+    }
+  }
+}

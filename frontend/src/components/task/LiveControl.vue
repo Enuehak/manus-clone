@@ -1,4 +1,5 @@
 <script setup>
+import { t } from '../../lib/i18n.js'
 // Take control / live view of the task's machine, inside the Computer panel's Browser tab.
 //   * kubernetes (mode=novnc): a real noVNC desktop in an iframe (Route, WebSocket passed through).
 //   * local (mode=screenshot): no desktop exists, so the live frame itself is the control surface —
@@ -103,7 +104,7 @@ async function submit() {
     <div v-else ref="wrap" class="lc__wrap" tabindex="0" data-test="live-surface"
       @keydown="key" @wheel="wheel" @click="wrap?.focus?.()">
       <img v-if="frameUrl" :src="frameUrl" class="lc__shot" data-test="live-frame" alt="Live screenshot — click to control" @click="click" />
-      <div v-else class="lc__empty">Waiting for the first frame…</div>
+      <div v-else class="lc__empty">{{ t('Waiting for the first frame…') }}</div>
     </div>
 
     <form v-if="info?.mode !== 'novnc'" class="lc__type" @submit.prevent="submit">

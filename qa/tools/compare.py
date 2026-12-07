@@ -21,6 +21,7 @@ ap.add_argument('--shots', default='/workspace/tmp/qa-capture')
 ap.add_argument('--out', default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'diff'))
 ap.add_argument('--views', default='1440x900')
 ap.add_argument('--runs', default='1,2')
+ap.add_argument('--no-mask', action='store_true', help='Include the branding pixels in all comparisons')
 A = ap.parse_args()
 os.makedirs(A.out, exist_ok=True)
 MAGENTA = (255, 0, 255)
@@ -74,7 +75,7 @@ def pixel_delta(a, b):
 
 def compare(imA, logA, imB, logB, tag):
     W, H = imA.size
-    masks = [m for m in (logA.get('masks', []) + logB.get('masks', [])) if keep_mask(m)]
+    masks = [] if A.no_mask else [m for m in (logA.get('masks', []) + logB.get('masks', [])) if keep_mask(m)]
     A_img, B_img = imA.copy(), imB.copy()
     mk = np.zeros((H, W), bool)
     for x, y, w, h, _ in masks:
