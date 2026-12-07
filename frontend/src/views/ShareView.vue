@@ -89,6 +89,24 @@ function onTrack(e) {
 }
 function setSpeed(v) { speed.value = v; if (playing.value) { stop(); play() } }
 const selectTool = id => { chosenTool.value = id; openFile.value = null; showComputer.value = true }
+const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so clicking the same file again reopens it
+   chosenTool.value = null; filesShown.value = null; showComputer.value = true }
+const filesShown = ref(null)   // attachments listed by "View all files in this task" (a page-wide dialog, as on the live share page)
+const fdEl = ref(null)
+let fdBack = null
+watch(filesShown, (v, was) => {
+  if (v && !was) { fdBack = document.activeElement; nextTick(() => fdEl.value?.querySelector('button')?.focus()) }
+  else if (!v && was) { fdBack?.focus?.(); fdBack = null }
+})
+function fdKey(e) {
+  if (e.key === 'Escape') { filesShown.value = null; return }
+  if (e.key !== 'Tab') return
+  const els = [...(fdEl.value?.querySelectorAll('button') || [])]
+  if (!els.length) return
+  const first = els[0], last = els[els.length - 1]
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+}
 const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
 const closePanel = () => { showComputer.value = false; maximized.value = false }
 
@@ -185,7 +203,7 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
         <ChatColumn :events="s.events" :steps="s.plan" :step-items="s.stepItems" :tools="s.tools"
           :subagents="s.subagents" :model-short="modelShort" :readonly="true"
           :tail="showComputer ? 148 : 150" :split="showComputer"
-          :selected-tool-id="chosenTool" @select-tool="selectTool" @branch="home" />
+          :selected-tool-id="chosenTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="l => filesShown = l || []" @branch="home" />
         <div class="bottom">
           <div v-if="atEnd && !replaying" class="bbar" data-test="replay-done">
             <PlanSteps v-if="planSteps.length && !showComputer" class="planner" :steps="planSteps" :default-open="false"
@@ -226,17 +244,29 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
       </div>
     </div>
 
-    <aside v-if="showComputer && !err && !loading" class="computer" data-test="computer">
-      <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="chosenTool"
-        :file-to-open="openFile" @close="closePanel" @maximize="maximized = !maximized" />
-    </aside>
+    <div v-if="filesShown" class="filesdialog" data-test="files-dialog" @click.self="filesShown = null">
+      <div ref="fdEl" class="fd" role="dialog" aria-modal="true" aria-label="Files in this task" @keydown="fdKey">
+        <header><b>Files in this task</b><button aria-label="Close" @click="filesShown = null">✕</button></header>
+        <button v-for="f in filesShown" :key="f.filename" class="fdrow" @click="openInPanel(f)">
+          <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }}</span>
+        </button>
+        <p v-if="!filesShown.length" class="fdempty">No files yet.</p>
+      </div>
+    </div>
+
+    <Transition name="pc">
+      <aside v-if="showComputer && !err && !loading" class="computer" data-test="computer">
+        <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="chosenTool"
+          :file-to-open="openFile" @close="closePanel" @maximize="maximized = !maximized" />
+      </aside>
+    </Transition>
   </div>
 </template>
 
 <style scoped>
-.share{display:grid;grid-template-columns:1fr;height:100%;background:var(--bg);overflow:hidden;font-family:var(--font-ui-ref)}
-.share.split{grid-template-columns:1fr 1fr}
-.share.split.max{grid-template-columns:0 1fr}
+.share{display:grid;grid-template-columns:minmax(0,1fr) 0%;transition:grid-template-columns var(--dur-panel) var(--ease-panel);height:100%;background:var(--bg);overflow:hidden;font-family:var(--font-ui-ref)}
+.share.split{grid-template-columns:minmax(0,1fr) 50%}
+.share.split.max{grid-template-columns:minmax(0,0fr) 100%}
 .share.split.max .chatcol{overflow:hidden;visibility:hidden}
 .chatcol{position:relative;min-width:0;display:flex;flex-direction:column;height:100%;min-height:0}
 .sbar{position:absolute;top:0;right:4px;width:8px;z-index:5;pointer-events:none}
@@ -288,6 +318,18 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .live.on{border-color:rgba(0,129,242,.28);color:var(--accent)}
 .ro-note{margin:6px auto 0;max-width:776px;width:calc(100% - 48px);font-size:11px;line-height:16px;color:var(--text-3);text-align:center}
 .computer{position:relative;min-width:0;height:100%;overflow:hidden}
+.pc-enter-active,.pc-leave-active{transition:opacity var(--dur-panel) var(--ease-panel)}
+.pc-enter-from,.pc-leave-to{opacity:0}
+.filesdialog{animation:th-fade-in var(--dur-mask) ease both;position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;padding:24px}
+.fd{animation:th-fade-in var(--dur-dialog) var(--ease-out-quint) both;width:420px;max-width:100%;max-height:80%;background:#fff;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:10px;gap:2px;overflow:auto}
+.fd header{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 4px 0 8px;background:none}
+.fd header b{font-size:14px;font-weight:600}
+.fd header button{border:0;background:none;color:var(--text-3);width:24px;height:24px;border-radius:6px}
+.fdrow{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:none;border-radius:8px;padding:8px;font:inherit}
+.fdrow:hover{background:rgba(0,0,0,.04)}
+.fdname{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fdmeta{font-size:12px;line-height:16px;color:var(--text-3)}
+.fdempty{color:var(--text-3);font-size:14px;padding:8px;margin:0}
 @media (max-width:900px){
   .share.split{grid-template-columns:1fr}
   .share.split .chatcol{display:none}

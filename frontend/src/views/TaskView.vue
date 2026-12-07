@@ -44,7 +44,8 @@ const elapsed = computed(() => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`
 })
 const selectTool = id => { selectedTool.value = id; openFile.value = null; pickedFiles.value = false; showComputer.value = true }
-const openInPanel = a => { openFile.value = a; selectedTool.value = null; showComputer.value = true }
+const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so clicking the same file again reopens it
+   selectedTool.value = null; showComputer.value = true }
 const showAllFiles = () => { pickedFiles.value = true; showComputer.value = true }
 const closePanel = () => { showComputer.value = false; maximized.value = false }
 // Share: POST /api/v1/sessions/{sid}/share returns a stable, revocable read-only token; the link opens
@@ -127,30 +128,32 @@ const filesList = computed(() => {
       </div>
     </div>
 
-    <aside v-if="showComputer" class="computer" data-test="computer">
-      <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="selectedTool"
-        :file-to-open="openFile" :session-id="s.id" @close="closePanel" @maximize="maximized = !maximized" />
-      <div v-if="shareMsg" class="toast" data-test="share-toast" role="status">
-        <span>{{ shareMsg }}</span>
-        <code v-if="shareUrl" class="toast__url">{{ shareUrl }}</code>
-      </div>
-      <div v-if="pickedFiles" class="filesdialog" data-test="files-dialog">
-        <div class="fd">
-          <header><b>Files in this task</b><button aria-label="Close" @click="pickedFiles = false">✕</button></header>
-          <button v-for="f in filesList" :key="f.filename" class="fdrow" @click="openInPanel(f); pickedFiles = false">
-            <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }} · {{ f.bytes }} B</span>
-          </button>
-          <p v-if="!filesList.length" class="fdempty">No files yet.</p>
+    <Transition name="pc">
+      <aside v-if="showComputer" class="computer" data-test="computer">
+        <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="selectedTool"
+          :file-to-open="openFile" :session-id="s.id" @close="closePanel" @maximize="maximized = !maximized" />
+        <div v-if="shareMsg" class="toast" data-test="share-toast" role="status">
+          <span>{{ shareMsg }}</span>
+          <code v-if="shareUrl" class="toast__url">{{ shareUrl }}</code>
         </div>
-      </div>
-    </aside>
+        <div v-if="pickedFiles" class="filesdialog" data-test="files-dialog">
+          <div class="fd">
+            <header><b>Files in this task</b><button aria-label="Close" @click="pickedFiles = false">✕</button></header>
+            <button v-for="f in filesList" :key="f.filename" class="fdrow" @click="openInPanel(f); pickedFiles = false">
+              <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }} · {{ f.bytes }} B</span>
+            </button>
+            <p v-if="!filesList.length" class="fdempty">No files yet.</p>
+          </div>
+        </div>
+      </aside>
+    </Transition>
   </div>
 </template>
 
 <style scoped>
-.task{display:grid;grid-template-columns:1fr;height:100%;background:var(--bg);overflow:hidden;--font-ui:var(--font-ui-ref);font-family:var(--font-ui-ref)}
-.task.split{grid-template-columns:1fr 1fr}
-.task.split.max{grid-template-columns:0 1fr}
+.task{display:grid;grid-template-columns:minmax(0,1fr) 0%;transition:grid-template-columns var(--dur-panel) var(--ease-panel);height:100%;background:var(--bg);overflow:hidden;--font-ui:var(--font-ui-ref);font-family:var(--font-ui-ref)}
+.task.split{grid-template-columns:minmax(0,1fr) 50%}
+.task.split.max{grid-template-columns:minmax(0,0fr) 100%}
 .chatcol{min-width:0;display:flex;flex-direction:column;height:100%;min-height:0}
 /* header */
 header{position:relative;display:flex;align-items:center;gap:8px;height:52px;padding:10px 20px;flex:none;background:var(--bg)}
@@ -179,8 +182,10 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .stop{background:var(--btn-black)}
 /* computer half */
 .computer{position:relative;min-width:0;height:100%;overflow:hidden}
-.filesdialog{position:absolute;inset:0;background:rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;padding:24px}
-.fd{width:420px;max-width:100%;max-height:80%;background:#fff;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:10px;gap:2px;overflow:auto}
+.pc-enter-active,.pc-leave-active{transition:opacity var(--dur-panel) var(--ease-panel)}
+.pc-enter-from,.pc-leave-to{opacity:0}
+.filesdialog{animation:th-fade-in var(--dur-mask) ease both;position:absolute;inset:0;background:rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;padding:24px}
+.fd{animation:th-fade-in var(--dur-dialog) var(--ease-out-quint) both;width:420px;max-width:100%;max-height:80%;background:#fff;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:10px;gap:2px;overflow:auto}
 .fd header{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 4px 0 8px;background:none}
 .fd header b{font-size:14px;font-weight:600}
 .fd header button{border:0;background:none;color:var(--text-3);width:24px;height:24px;border-radius:6px}
