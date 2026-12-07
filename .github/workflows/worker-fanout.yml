@@ -95,3 +95,9 @@ jobs:
           path: result.json
           if-no-files-found: error
           retention-days: 1
+
+      - name: Fail the job when the payload failed
+        run: |
+          $r = Get-Content result.json -Raw | ConvertFrom-Json
+          Write-Host "status=$($r.status) exit_code=$($r.exit_code) elapsed_ms=$($r.elapsed_ms)"
+          if ($r.status -ne 'completed') { exit 1 }

@@ -264,9 +264,10 @@ def test_llm_from_env_and_a_pinned_model(llm, monkeypatch):
 def test_shell_tasks(llm, tmp_path):
     ok = ar.run_shell_task("echo hello")
     assert ok["status"] == "completed" and ok["result"] == "hello" and ok["exit_code"] == 0
-    bad = ar.run_shell_task("echo oops >&2; exit 3")
+    win = os.name == "nt"                                        # Windows shell jobs run under PowerShell
+    bad = ar.run_shell_task("[Console]::Error.WriteLine('oops'); exit 3" if win else "echo oops >&2; exit 3")
     assert bad["status"] == "failed" and bad["exit_code"] == 3 and "oops" in bad["error"]
-    slow = ar.run_shell_task("sleep 5", timeout_seconds=1)
+    slow = ar.run_shell_task("Start-Sleep 5" if win else "sleep 5", timeout_seconds=1)
     assert slow["status"] == "failed" and slow["error"] == "shell task timeout"
     boom = ar.run_shell_task("echo x", cwd=str(tmp_path / "missing"))
     assert boom["status"] == "failed" and "FileNotFoundError" in boom["error"]
@@ -274,6 +275,8 @@ def test_shell_tasks(llm, tmp_path):
 
 def test_shell_task_shell_selection(llm, tmp_path, monkeypatch):
     import shutil
+    monkeypatch.setattr(ar.os, "name", "posix")
+    monkeypatch.setattr(shutil, "which", lambda n: "/bin/" + n)
     assert ar._shell_argv("echo a") is None                      # posix default: sh -c
     assert ar._shell_argv("echo a", "cmd") is None
     assert ar._shell_argv("echo a", "bash")[1:] == ["-c", "echo a"]
