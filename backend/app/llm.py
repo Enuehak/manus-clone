@@ -175,6 +175,7 @@ _WANT_JSON: contextvars.ContextVar[bool] = contextvars.ContextVar("want_json", d
 class ModelRequestError(RuntimeError):
     def __init__(self, status_code, kind):
         self.status_code = status_code
+        self.kind = kind
         super().__init__(f"Model request failed (HTTP {status_code})" if status_code else
                          f"Model request failed ({kind})")
 

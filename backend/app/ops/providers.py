@@ -17,22 +17,23 @@ def model_order(primary: str) -> tuple[str, ...]:
 
 
 async def complete_with_fallback(primary, messages):
-    import litellm
+    from ..llm import LLM, ModelRequestError
 
-    from ..llm import LLM
-
-    unavailable = (TimeoutError, litellm.Timeout, litellm.APIConnectionError, litellm.RateLimitError,
-                   litellm.InternalServerError, litellm.ServiceUnavailableError,
-                   litellm.AuthenticationError, litellm.PermissionDeniedError, litellm.NotFoundError)
+    # _complete_once hides provider errors behind ModelRequestError (they can embed keys); only its
+    # exception class name and HTTP status survive, so "provider unavailable" is decided from those.
+    kinds = {"TimeoutError", "Timeout", "APIConnectionError", "RateLimitError", "InternalServerError",
+             "ServiceUnavailableError", "AuthenticationError", "PermissionDeniedError", "NotFoundError"}
     order = model_order(primary.model)
     for idx, model in enumerate(order):
         client = primary if idx == 0 else LLM(model)
         try:
             return await client._complete_once(messages)
-        except unavailable as exc:
-            if idx == len(order) - 1:
+        except (TimeoutError, ModelRequestError) as exc:
+            unavailable = isinstance(exc, TimeoutError) or exc.kind in kinds
+            if not unavailable or idx == len(order) - 1:
                 raise
-            log.warning("Model attempt failed (%s); trying configured fallback", type(exc).__name__)
+            log.warning("Model attempt failed (%s); trying configured fallback",
+                        getattr(exc, "kind", type(exc).__name__))
 
 
 def ollama_model_name(name: str) -> str:

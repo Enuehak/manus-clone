@@ -174,7 +174,7 @@ def test_provider_failover_keeps_order_and_never_reuses_a_users_key(monkeypatch)
     assert asyncio.run(llm.get_llm().json(prompt)) == {"ok": True}
     assert [m for m, _, _ in attempts] == ["ollama_chat/primary", "groq/backup"]
     assert attempts[1][1:] == (None, None)
-    with pytest.raises(litellm.APIConnectionError):
+    with pytest.raises(llm.ModelRequestError):   # provider errors are wrapped: they can embed keys
         asyncio.run(llm.get_llm("ollama_chat/primary", api_key="fixture", api_base="http://local").complete(prompt))
     assert len(attempts) == 3
 
