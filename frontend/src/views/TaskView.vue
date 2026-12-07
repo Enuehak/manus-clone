@@ -6,7 +6,7 @@
 //   bottom stack = planner card 776x62 (radius 22 22 0 0, tucked 20px under the bar) + 56px bar.
 import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue'
 import { store, sendMessage, stopTask, apply } from '../stores/session.js'
-import { tierState, shortModel, offerPicker, openPickerFor, openPicker } from '../stores/tiers.js'
+import { tierState, shortModel, offerPicker, openPickerFor } from '../stores/tiers.js'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { prefs, thinkingLabel } from '../stores/prefs.js'
 import ChatColumn from '../components/task/ChatColumn.vue'
@@ -47,7 +47,8 @@ watch(lastChoice, async c => {
   const saved = await offerPicker(c, cur.id)
   if (saved && store.current === cur && cur.tiers?.model_id !== c.model_id) apply(cur, 'model_tiers', saved)
 }, { immediate: true })
-const pickModels = c => openPicker({ ...c, tiers: s.value?.tiers?.model_id === c.model_id ? s.value.tiers.tiers : c.tiers, sessionId: s.value?.id, eventId: null })
+// the card re-reads the server's placement: one edited in Settings since must not be overwritten by this chat's copy
+const pickModels = c => openPickerFor(c.model_id, s.value?.id)
 const pickFromHeader = () => { const id = s.value?.modelId || tierState.modelId; if (id) openPickerFor(id, s.value?.id) }
 const modelShort = computed(() => modelBadge(s.value?.model))
 

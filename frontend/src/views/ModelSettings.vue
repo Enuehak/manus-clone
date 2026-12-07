@@ -61,6 +61,8 @@ label{display:flex;flex-direction:column;gap:6px;font-size:14px}input{border:1px
 .models{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .models label{flex-direction:row;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:var(--card);cursor:pointer}
 .models li.on label{border-color:var(--accent)}.models input{width:auto}
+/* the page scrolls by itself (the app shell clips overflow): the tier rows make the list taller than a phone */
+.set{max-height:100dvh;box-sizing:border-box;overflow-y:auto}
 .tiers{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 12px 2px;font-size:12px;line-height:18px;color:var(--text-3)}
 .tier{min-width:0;font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tier b{font-family:var(--font-ui);font-weight:500;margin-right:6px;color:var(--text-2)}
 .tbtn{margin-left:auto;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);font-size:12px;color:var(--text)}

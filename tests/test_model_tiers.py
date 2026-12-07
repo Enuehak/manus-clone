@@ -150,6 +150,16 @@ def test_save_validates_and_routes_by_thinking_mode():
     assert _llm_for("builtin", "deep") == (None, {})
 
 
+def test_placement_on_a_model_the_key_lost_falls_back():
+    mid = keychat.store_key(KEY, "gemini", GEMINI)["id"]
+    tiers.save(mid, {"fast": "gemini-2.0-flash-lite", "deep": "gemini-2.5-pro"})
+    assert keychat.store_key(KEY, "gemini", ["gemini-2.5-pro", "gemini-2.5-flash"])["id"] == mid   # same row
+    assert tiers.get(mid)["tiers"] == {"deep": "gemini-2.5-pro"}
+    default = get_db().x("SELECT default_model FROM api_keys WHERE id=?", (mid,))[0]["default_model"]
+    assert _llm_for(mid, "fast")[0] == "gemini/" + default
+    assert _llm_for(mid, "deep")[0] == "gemini/gemini-2.5-pro"
+
+
 def test_runner_gets_the_model_of_its_thinking_mode(monkeypatch):
     rec = keychat.store_key(KEY, "gemini", GEMINI)
     tiers.save(rec["id"], {"fast": "gemini-2.5-flash-lite", "balanced": "gemini-2.5-flash", "deep": "gemini-2.5-pro"})
@@ -306,9 +316,22 @@ def test_gemini_ids_lose_the_models_prefix(monkeypatch):
                 return Resp({"data": [{"id": "models/gemini-2.5-flash"}, {"id": "models/gemini-2.5-pro"}]})
             if url.endswith("/key"):
                 return Resp({"data": {"label": "x"}})
+            seen.append(url)
+            if url.endswith("/models/user"):
+                if not user_list:
+                    r = Resp({}); r.status_code = 404
+                    return r
+                assert headers and headers["Authorization"] == "Bearer sk-or-x"
+                return Resp({"data": [{"id": "openai/gpt-5"}]})
+            assert not headers                                   # the public catalogue is asked without the key
             return Resp({"data": [{"id": "openai/gpt-5"}, {"id": "anthropic/claude-haiku-4.5"}]})
 
+    seen, user_list = [], True
     monkeypatch.setattr(httpx, "AsyncClient", Client)
+    # OpenRouter: the account's own list first (a restricted key must not be offered models it cannot call)
+    assert asyncio.run(providers.verify("sk-or-x", [("openrouter", .99)])) == ("openrouter", ["openai/gpt-5"])
+    assert not any(u.endswith("/v1/models") for u in seen)
+    user_list = False                                            # no such list -> the public catalogue
     assert asyncio.run(providers.verify(KEY, [("gemini", .9)])) == ("gemini", ["gemini-2.5-flash", "gemini-2.5-pro"])
     assert asyncio.run(providers.verify("sk-or-x", [("openrouter", .99)])) == (
         "openrouter", ["openai/gpt-5", "anthropic/claude-haiku-4.5"])
