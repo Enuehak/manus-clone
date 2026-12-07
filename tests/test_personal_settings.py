@@ -125,7 +125,7 @@ def test_pause_wins_before_schedule_dispatch_claim(personal, monkeypatch):
 
     def pause_after_selection(sql, args=()):
         rows = execute(sql, args)
-        if sql.startswith("SELECT id FROM schedules WHERE enabled=1"):
+        if sql.startswith("SELECT ") and "FROM schedules WHERE enabled=1" in sql:
             scheduler.toggle_schedule(sid, False)
         return rows
 
@@ -175,6 +175,21 @@ def test_only_unrun_one_time_schedules_can_resume(personal):
     database.x("UPDATE schedules SET enabled=0,last_session_id=? WHERE id=?", ("finished-run", sid))
     assert c.patch(f"{url}/{sid}", json={"enabled": True}).status_code == 409
     assert asyncio.run(scheduler.tick()) == []
+
+
+def test_unreadable_model_key_does_not_consume_one_time_schedule(personal):
+    c, database = personal
+    model_id = keychat.store_key("fixture-only", "anthropic", model="fixture-model", db=database)["id"]
+    database.x("UPDATE api_keys SET key_enc=? WHERE id=?", (b"invalid-fernet-token", model_id))
+    response = c.post("/api/v1/schedules", json={"prompt": "One-time fixture", "model_id": model_id})
+    sid = response.json()["schedule_id"]
+
+    assert asyncio.run(scheduler.tick()) == []
+    row = scheduler.list_schedules()[0]
+    assert row["enabled"] == 1 and row["last_session_id"] is None
+    assert database.list_sessions() == []
+    assert c.patch(f"/api/v1/schedules/{sid}", json={"enabled": False}).status_code == 200
+    assert c.patch(f"/api/v1/schedules/{sid}", json={"enabled": True}).status_code == 200
 
 
 def test_computer_use_setting_gates_live_control(personal, monkeypatch):
