@@ -184,6 +184,43 @@ def test_task_uploaded_and_inline_attachments_are_staged(local, monkeypatch):
     failure(post(local, "task.create", message={"content": parts}), 400, "invalid_argument")
 
 
+def test_url_attachment_rejects_short_disk_write(local, monkeypatch):
+    async def target(url, **_kwargs):
+        return url, {}, {}
+
+    client_class = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, content=b"full attachment"))
+    real_open = Path.open
+
+    class ShortWriter:
+        def __init__(self, output):
+            self.output = output
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            self.output.close()
+
+        def write(self, data):
+            return self.output.write(data[:4])
+
+    def short_open(path, mode="r", *args, **kwargs):
+        output = real_open(path, mode, *args, **kwargs)
+        if mode == "xb" and path.name.startswith("attachment_"):
+            return ShortWriter(output)
+        return output
+
+    monkeypatch.setattr(outbound, "target", target)
+    monkeypatch.setattr(messages.httpx, "AsyncClient", partial(client_class, transport=transport))
+    monkeypatch.setattr(Path, "open", short_open)
+    result = post(local, "task.create", message={"content": [
+        {"type": "file", "file_url": "https://example.com/input.txt"},
+    ]})
+    failure(result, 500, "internal")
+    assert not list(files.filepath("").glob("attachment_*"))
+
+
 def test_k8s_attachments_are_written_via_pod_exec(tmp_path):
     source = tmp_path / "input.bin"
     payload = b"\x00binary\xff"

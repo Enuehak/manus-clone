@@ -37,7 +37,8 @@ async def remote_file(url, path):
                         if size > MAX_EMBEDDED_FILE:
                             invalid("Attachment exceeds the file size limit")
                         files.check_storage(len(chunk), purge_expired=True)
-                        output.write(chunk)
+                        if output.write(chunk) != len(chunk):
+                            raise Error("internal", "Could not save attachment")
     except (httpx.HTTPError, TimeoutError):
         invalid("Could not download attachment")
 
