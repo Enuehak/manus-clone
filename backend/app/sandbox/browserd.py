@@ -19,7 +19,7 @@ PORT = int(os.environ.get("MC_BROWSER_PORT", "9339"))
 
 def serve():
     from http.server import BaseHTTPRequestHandler, HTTPServer
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error as PlaywrightError, sync_playwright
     pw = sync_playwright().start()
     browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
     page = browser.new_page(viewport={"width": 1280, "height": 800})
@@ -37,13 +37,18 @@ def serve():
             r = page.goto(u, wait_until="domcontentloaded")
             out["status"] = r.status if r else None
         elif kind == "click":
-            context = getattr(page, "context", None)
-            if a.get("selector"):
-                page.click(a["selector"])
-            else:
-                page.mouse.click(float(a["x"]), float(a["y"]))
-            if getattr(page, "is_closed", lambda: False)() and context.pages:
+            context = page.context
+            try:
+                if a.get("selector"):
+                    page.click(a["selector"])
+                else:
+                    page.mouse.click(float(a["x"]), float(a["y"]))
+            except PlaywrightError:
+                if not page.is_closed() or not context.pages:
+                    raise
+            if page.is_closed() and context.pages:
                 page = context.pages[0]
+                out["tab_closed"] = True
             page.wait_for_load_state("domcontentloaded")
         elif kind == "type":
             page.fill(a["selector"], a.get("text", ""))

@@ -51,15 +51,17 @@ def bench(out, heading, tasks, before, after, browser=False):
 
 def report(inputs, out):
     print("# 작업 능력 실측\n\n기준 리비전: `face747` (PR #13 브랜치를 합친 직후). "
+          "아래는 전체 평가가 끝나기 전의 부분 실측입니다. 429·503 및 긴 실행 시간으로 일부 평가가 종료되지 않았습니다. "
           "전후 실측은 각 평가에서 동일한 모델/설정을 사용했습니다. —는 미측정이며 "
           "성공률의 분모는 앞뒤 모두 끝난 과제입니다. 재현 명령은 [README](README.md)를 참고하세요.", file=out)
+    general_after = read(inputs / "after-general-initial.jsonl", "task") | read(inputs / "after-general.jsonl", "task")
     bench(out, "일반 작업 (Groq GPT OSS 120B)", TASKS, read(inputs / "before-general.jsonl", "task"),
-          read(inputs / "after-general.jsonl", "task"))
+          general_after)
     browser_before = read(inputs / "before-browser-parallel.jsonl", "task") | read(inputs / "before-browser.jsonl", "task")
     bench(out, "로컬 브라우저 제어 (Groq GPT OSS 120B)", BROWSER, browser_before,
           read(inputs / "after-browser.jsonl", "task"), browser=True)
     print("\n## 한국어 첫 행동 이해 (목표 ≥96%, 100문항)와 상황 판단 (33문항)\n", file=out)
-    print("| 모델 | 한국어 전 / 후 전체 | 한국어 대응 정확도 (전 → 후) | 상황 판단 전 / 후 전체 | 상황 판단 대응 정확도 (전 → 후) |", file=out)
+    print("| 모델 | 한국어 전 / 후 관측 | 한국어 대응 정확도 (전 → 후) | 상황 판단 전 / 후 관측 | 상황 판단 대응 정확도 (전 → 후) |", file=out)
     print("|---|---|---|---|---|", file=out)
 
     def pair(before, after):
