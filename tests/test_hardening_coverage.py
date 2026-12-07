@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+from threading import Event
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
@@ -22,6 +23,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app import crypto, main
+from app.agent import loop
 from app.agent.loop import runners
 from app.config import settings
 from app.db import get_db
@@ -363,7 +365,7 @@ def test_ws_stop_session_cancels_the_runner_and_leaves():
             return False
 
     task = Task()
-    runners["ws-stop"] = SimpleNamespace(task=task)
+    runners["ws-stop"] = SimpleNamespace(task=task, cleaning_up=False)
     try:
         with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
             ws.send_json({"version": 2, "type": "join_session", "session_id": "ws-stop", "id": "r1"})
@@ -410,6 +412,40 @@ def test_ws_stop_session_keeps_the_status_of_an_already_finished_runner():
         assert not get_db().events_after("ws-finished", 0)
     finally:
         runners.pop("ws-finished", None)
+
+
+def test_ws_stop_session_preserves_error_during_sandbox_cleanup(monkeypatch):
+    sid = "ws-error-cleanup"
+    cleanup_started, release_cleanup = Event(), Event()
+
+    class Sandbox:
+        async def start(self):
+            raise RuntimeError("sandbox unavailable")
+
+        async def stop(self):
+            cleanup_started.set()
+            await asyncio.to_thread(release_cleanup.wait, 5)
+
+    monkeypatch.setattr(loop, "make_sandbox", lambda sid: Sandbox())
+    try:
+        with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
+            ws.send_json({"version": 2, "type": "chat", "session_id": sid, "message": "Start a task"})
+            assert ws.receive_json()["type"] == "ack"
+            assert cleanup_started.wait(5)
+            assert get_db().get_session(sid)["status"] == "error"
+            assert not runners[sid].task.done()
+            ws.send_json({"version": 2, "type": "stop_session", "session_id": sid})
+            while (frame := ws.receive_json())["type"] != "stopped":
+                pass
+            assert frame["session_id"] == sid
+            assert runners[sid].task.cancelling() == 0
+            assert get_db().get_session(sid)["status"] == "error"
+            events = get_db().events_after(sid, 0)
+            assert [e["data"]["agent_status"] for e in events if e["event"] == "status_update"] == ["running", "error"]
+            assert not any(e["event"] == "done" for e in events)
+    finally:
+        release_cleanup.set()
+        runners.pop(sid, None)
 
 
 def test_ws_chat_while_a_task_runs_is_steered_not_restarted():

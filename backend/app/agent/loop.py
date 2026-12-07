@@ -150,6 +150,7 @@ class Runner:
         self.thinking = thinking.resolve(thinking_mode)
         self.criteria = ""      # what "finished" looks like, from intent expansion (used by the verifier)
         self.task: asyncio.Task | None = None
+        self.cleaning_up = False
 
     def _plan_ev(self, steps: list[dict]) -> dict:
         return {"steps": steps, "thinking_mode": self.thinking.name}
@@ -231,6 +232,7 @@ class Runner:
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
         finally:
+            self.cleaning_up = True
             await sbx.stop()
 
     async def _review_plan(self, plan: dict, ctx: str, cap: int) -> dict:
