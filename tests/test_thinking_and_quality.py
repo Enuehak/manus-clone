@@ -192,6 +192,16 @@ def test_deep_critic_retries_with_another_candidate_and_fresh_tool_evidence(monk
     assert events(frames, "done")
 
 
+def test_deep_critic_sees_executed_code_and_its_output(monkeypatch):
+    code = "assert sum([3, -3]) == 0\nprint('CHECKED ZERO')"
+    llm = ScriptLLM(first_tool=("code_exec", {"language": "python", "code": code}))
+    _, frames, _ = run_ws(monkeypatch, message="Run Python code to check the sum", thinking_mode="deep", llm=llm)
+
+    critic, = [user for prompt, user in zip(llm.prompts, llm.users) if prompt.startswith("VERIFIER / CRITIC")]
+    assert code in critic and '"output": "CHECKED ZERO' in critic
+    assert events(frames, "done")
+
+
 def test_deep_call_budget_stops_without_claiming_completion(monkeypatch):
     monkeypatch.setattr(loopmod, "DEEP_CALL_LIMIT", 2)
     sid, frames, llm = run_ws(monkeypatch, thinking_mode="deep")

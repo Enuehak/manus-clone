@@ -534,6 +534,7 @@ class Runner:
             await s.emit("error", {"error": f"{type(e).__name__}: {e}"})
             await s.emit("status_update", {"agent_status": "error"})
             db.update_session(self.sid, status="error")
+
     async def _replan(self, ctx, history, pending, cap):
         try:
             await self.s.emit("thinking", {"text": "Replanning from observed progress", "retry": True})
@@ -628,7 +629,8 @@ class Runner:
 
     async def _verify(self, st, result, evidence: list[str] | None = None, *, critic_context="") -> dict:
         try:
-            ev = "\n".join(f"- {e[:600]}" for e in (evidence or [])) or "(no tool results)"
+            limit = 2650 if critic_context else 600
+            ev = "\n".join(f"- {e[:limit]}" for e in (evidence or [])) or "(no tool results)"
             v = await self._model_json(self.planner, [
                 {"role": "system", "content": CRITIC_SYS if critic_context else VERIFY_SYS},
                 {"role": "user", "content": f"Step: {st['description']}\nClaimed result: {result}\n```\n"
@@ -875,7 +877,10 @@ class Runner:
                 self._browser_epoch += 1
             if tool in ("browser_navigate", "browser_inspect") and not content.get("error"):
                 self._browser_index_epoch += 1
-            evidence = (evidence + [f"{tool}: {obs}" if deep and not sub else obs])[-3:]
+            proof = f"{tool}: {obs[:600]}" if deep and not sub else obs
+            if deep and not sub and tool == "code_exec" and content.get("console"):
+                proof += f"\nExecuted {content['language']} code:\n{str(args.get('code', ''))[:2000]}"
+            evidence = (evidence + [proof])[-3:]
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
                 bool(content.get("error")) or content.get("exit_code") not in (None, 0)
                 or any(c.get("exit_code") not in (None, 0) for c in content.get("console") or [] if isinstance(c, dict))))
