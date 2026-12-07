@@ -59,6 +59,14 @@ class FakePage:
     def title(self):
         return "Fake title"
 
+    def locator(self, selector):
+        def select(value):
+            self.calls.append(("select", selector, value))
+            return [value]
+
+        return SimpleNamespace(select_option=select, set_input_files=lambda path: self.calls.append(
+            ("upload", selector, path)))
+
     def screenshot(self, path=None, type=None, quality=None):
         self.calls.append(("screenshot", type, quality))
         with open(path, "wb") as f:
@@ -115,6 +123,16 @@ def test_navigate_prefixes_a_missing_scheme_only(daemon):
     assert ("goto", "https://example.com", "domcontentloaded") in daemon.page.calls
     assert r["status"] == 200 and r["url"] == "https://example.com" and r["title"] == "Fake title"
     assert r["screenshot_path"].startswith(".mc/shots/") and (daemon.dir / r["screenshot_path"]).exists()
+
+
+def test_control_select_and_workspace_upload(daemon):
+    assert daemon.bd._post({"action": "select", "selector": "#delivery", "value": "express"})["selected"] == ["express"]
+    path = daemon.dir / "dispatch.txt"
+    path.write_text("fixture")
+    daemon.bd._post({"action": "upload", "selector": "#attachment", "path": path.name})
+    assert ("upload", "#attachment", str(path)) in daemon.page.calls
+    blocked = daemon.bd._post({"action": "upload", "selector": "#attachment", "path": "/etc/hostname"})
+    assert "existing workspace file" in blocked["error"]
 
     daemon.bd._post({"action": "navigate", "url": "data:text/html,<b>hi</b>"})
     assert ("goto", "data:text/html,<b>hi</b>", "domcontentloaded") in daemon.page.calls
