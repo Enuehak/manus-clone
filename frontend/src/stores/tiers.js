@@ -12,7 +12,7 @@ export const tierState = reactive({ ...none(), ...read('model_tiers', {}) })
 // `choice`: {model_id, provider, key_last4, models, recommended, tiers, sessionId?, eventId?} or null (closed)
 export const picker = reactive({ choice: null, busy: false, error: '' })
 // Rows of GET /api/models (the built-in model first, then every stored key with its pool status).
-export const modelRows = reactive({ list: read('model_rows', []), loaded: false })
+export const modelRows = reactive({ list: [].concat(read('model_rows', []) || []).filter(m => m && m.id), loaded: false })
 // The key form (KeyEntryDialog in App.vue): {provider, url, max, sessionId?} or null (closed)
 export const keyForm = reactive({ request: null })
 const dismissed = new Set(read('picker_dismissed', []))
@@ -35,7 +35,9 @@ async function fetchTiers(id) {
 }
 // Re-read the placement of the key new tasks use (settings radio changed, or the app just loaded).
 export async function loadModels() {
-  const rows = await (await fetch('/api/models')).json()
+  const r = await fetch('/api/models')
+  if (!r.ok) throw new Error('HTTP ' + r.status)  // signed out: keep the last list, never store the error body
+  const rows = await r.json()
   // only what the menus show is mirrored to localStorage (ids, names, last four) — never key text
   modelRows.list = rows; modelRows.loaded = true; write('model_rows', rows)
   return rows

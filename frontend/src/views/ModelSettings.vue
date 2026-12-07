@@ -16,7 +16,7 @@ const provider=computed(()=>detectProvider(key.value))
 const pools=computed(()=>{const out=[],by={}
   for(const m of models.value){
     if(m.id==='builtin'){out.push({...m,keys:[]});continue}
-    let g=by[m.provider];if(!g){g=by[m.provider]={...m,keys:[]};out.push(g)}
+    const k=m.group||m.provider;let g=by[k];if(!g){g=by[k]={...m,keys:[]};out.push(g)}
     g.keys.push(m);if(m.id===selected.value)g.id=m.id
   }
   return out})

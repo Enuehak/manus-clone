@@ -578,6 +578,8 @@ def list_models():
         d["tiers"] = tiermod.row_tiers(r) or None
         d.update({k: status[r["id"]][k] for k in ("status", "last_error", "uses", "cooldown_seconds")})
         d["pool"] = poolmod.summary(r["provider"], r["base_url"])
+        # pools are per endpoint; the address itself stays server-side
+        d["group"] = r["provider"] + ("|" + hashlib.sha256(r["base_url"].encode()).hexdigest()[:8] if r["base_url"] else "")
         out.append(d)
     return out
 
@@ -818,7 +820,11 @@ async def chat_ws(ws: WebSocket):
                 await ws.send_json({"type": "ack", "request_id": rid, "op": "chat", "session_id": sid, "ok": True})
                 r = runners.get(sid)
                 busy = r if (r and r.task and not r.task.done()) else None
-                model_id = m.get("model_id") or (get_db().get_session(sid) or {}).get("model_id")
+                model_id = m.get("model_id")
+                # a replayed selection can name a key that was deleted since: the chat's own row was moved on
+                if not model_id or (model_id != "builtin"
+                                    and not get_db().x("SELECT 1 FROM api_keys WHERE id=?", (model_id,))):
+                    model_id = (get_db().get_session(sid) or {}).get("model_id")
                 await _chat_message(sid, str(m.get("message", "") or ""), model_id,
                                     m.get("thinking_mode"), busy)
             elif t == "stop_session":

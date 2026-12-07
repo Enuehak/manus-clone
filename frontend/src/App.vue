@@ -45,6 +45,7 @@ const publicPage = computed(() => route.value.name === 'pricing' ||
 if (!demo) fetch('/api/session').then(r => r.ok ? r.json() : null)
   .then(data => { if (data) account.value = data }).catch(() => {}).finally(() => { ready.value = true })
 
+watch(publicPage, (isPublic, was) => { if (was && !isPublic) syncActive() })  // signed in: the model list is readable now
 watch([route, publicPage], ([r, isPublic]) => {
   if (!isPublic && r.name === 'task' && store.current?.id !== r.id) openTask(r.id)
 }, { immediate: true })

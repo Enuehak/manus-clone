@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app import llm
 from app.config import settings
-from app.db import get_db
+from app.db import DB, get_db
 from app.main import app, _llm_for
 from app.models import keychat, pool, tiers
 
@@ -261,3 +261,22 @@ def test_pasted_keys_join_the_pool_and_open_one_picker(monkeypatch):
     ch = [f["data"] for f in frames if f.get("event") == "model_choices"]
     assert len(ch) == 1 and ch[0]["inherited"] is True and ch[0]["tiers"]["fast"] == "gemini-2.5-flash-lite"
     assert c.post("/api/models/keys", json={"text": "no key here"}).status_code == 400
+
+
+def test_rotation_passes_over_keys_whose_account_lacks_the_model(tmp_path):
+    db = DB(str(tmp_path / "m.db"))
+    for i, models in enumerate((["a"], ["a", "b"], [])):
+        db.x("INSERT INTO api_keys(id,provider,key_enc,key_last4,default_model,models,created,verified_at) "
+             "VALUES(?,?,?,?,?,?,?,?)", (f"k{i}", "openrouter", "x", "0000", "a", json.dumps(models), i, i))
+    got = [pool.take("openrouter", db=db, model="openrouter/b")["id"] for _ in range(4)]
+    assert set(got) == {"k1", "k2"}  # k0 does not list "b"; a key with no list is not ruled out
+
+
+def test_deleting_a_key_moves_schedules_to_the_surviving_key(tmp_path):
+    db = DB(str(tmp_path / "m.db"))
+    for i in range(2):
+        db.x("INSERT INTO api_keys(id,provider,key_enc,key_last4,default_model,models,created,verified_at) "
+             "VALUES(?,?,?,?,?,?,?,?)", (f"k{i}", "gemini", "x", "0000", "a", "[]", i, i))
+    db.x("INSERT INTO schedules(id,prompt,interval_seconds,next_run,enabled,created,model_id) VALUES('s','p',60,0,1,0,'k0')")
+    assert pool.delete("k0", db=db)["replacement"] == "k1"
+    assert db.x("SELECT model_id FROM schedules")[0]["model_id"] == "k1"

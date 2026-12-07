@@ -73,14 +73,21 @@ def error_kind(exc: BaseException) -> str | None:
     return None
 
 
+def _lists(row, model: str | None) -> bool:
+    """Whether this key's account lists the model (keys of one provider can belong to different accounts)."""
+    have = json.loads(row["models"] or "[]")
+    return not model or not have or model in have or model.split("/", 1)[-1] in have
+
+
 def take(provider: str, base_url: str | None = None, skip: set[str] | None = None, db: DB | None = None,
-         now: float | None = None):
-    """The next usable key of the pool (least recently used first), counted as used. None when none is left."""
+         now: float | None = None, model: str | None = None):
+    """The next usable key of the pool (least recently used first), counted as used. None when none is left.
+    With `model`, keys whose account does not list it are passed over."""
     db = db or get_db()
     now = now or time.time()
     with _TAKE:  # pick + stamp in one step so two concurrent calls get different keys
         rows = [r for r in members(provider, base_url, db)
-                if r["id"] not in (skip or ()) and key_status(r, now) == OK]
+                if r["id"] not in (skip or ()) and key_status(r, now) == OK and _lists(r, model)]
         if not rows:
             return None
         row = min(rows, key=lambda r: (r["rr"] or 0))
@@ -160,6 +167,7 @@ def delete(key_id: str, db: DB | None = None) -> dict | None:
     rest = members(row["provider"], row["base_url"], db)
     heir = rest[0]["id"] if rest else None
     db.x("UPDATE sessions SET model_id=? WHERE model_id=?", (heir, key_id))
+    db.x("UPDATE schedules SET model_id=? WHERE model_id=?", (heir, key_id))
     return {"deleted": key_id, "replacement": heir, "pool": summary(row["provider"], row["base_url"], db)}
 
 
@@ -189,7 +197,7 @@ class PoolLLM(LLM):
     async def _complete_once(self, messages: list[dict]) -> str:
         tried: set[str] = set()
         while True:
-            row = take(self.pool, self.pool_base, skip=tried)
+            row = take(self.pool, self.pool_base, skip=tried, model=self.model)
             if row is None:
                 raise PoolExhausted(self.pool)
             tried.add(row["id"])
