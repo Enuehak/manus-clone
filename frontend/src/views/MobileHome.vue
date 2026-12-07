@@ -217,7 +217,7 @@ const navFill = p => { drawer.value = false; fill(p) }
           <p v-if="!store.tasks.length" class="empty">{{ t('No tasks yet') }}</p>
         </div>
         <button class="credit" data-test="invite" @click="settings">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l4-6.500 9 1.500-1 6-8 2.500z M7 5.500l2.500 4.500 5.500 3 M12.500 3.500l1.500 1.500"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/></svg>
           <span><b>{{ t('Get 2,500 credits') }}</b><small>{{ t('For every friend you invite') }}</small></span>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500l4.500 4.500L6 12.500"/></svg>
         </button>
@@ -326,7 +326,7 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
 .lbl{display:flex;align-items:center;gap:2px;margin:10px 0 4px;padding:0 10px 0 16px;height:28px;font-size:13px;line-height:28px;color:var(--fg3)}
 .li{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:6px}
-.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 7px 0 7px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.045);color:var(--fg);text-align:left}
+.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 7px 0 9px;display:flex;align-items:center;gap:11px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.045);color:var(--fg);text-align:left}
 .credit span{flex:1;min-width:0;display:flex;flex-direction:column}
 .credit b{font-size:14px;line-height:20px;font-weight:400}
 .credit small{font-size:12px;line-height:16px;color:var(--fg3)}
