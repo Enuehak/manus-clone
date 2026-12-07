@@ -88,6 +88,37 @@
 | `cd frontend && npx vite build` | `✓ 60 modules transformed.` / `✓ built in 862ms` |
 | `NO_PROXY='*' bash -o pipefail qa/run_all.sh --shots <별도 경로>` | `SUMMARY: 20 passed, 0 failed of 20` (mock 모델·검색 fixture) |
 
+### 첫 번째 리뷰 수정 후 재실행 (`1ce6fe8`)
+
+| 요청 / 회차 | 결과 | 전체 (초) | 첫 응답 (초) | raw JSON | 한국어 즉시 안내 |
+|---|---|---:|---:|---|---|
+| 미리보기 1 | 실패 — 180초 제한 내 종료 화면 없음 | 미측정 | 0.123 | 없음 | 표시 |
+| 검색 1 | 성공 | 7.818 | 0.131 | 없음 | 표시 |
+| 미리보기 2 | 실패 — 열린 주소 없음 | 12.941 | 0.086 | 없음 | 표시 |
+| 검색 2 | 성공 | 12.897 | 0.132 | 없음 | 표시 |
+| 미리보기 3 | 성공 | 24.967 | 0.132 | 없음 | 표시 |
+| 검색 3 | 실패 — Bing 결과에서 공식 문서 주소 인용 미확인 | 13.915 | 0.160 | 없음 | 표시 |
+
+- pytest: `422 passed, 2 skipped, 6 warnings in 53.98s`; mock E2E: `SUMMARY: 20 passed, 0 failed of 20`.
+
+### 두 번째 리뷰 수정 후 재실행 (`2c65449`)
+
+| 요청 / 회차 | 결과 | 전체 (초) | 첫 응답 (초) | raw JSON | 한국어 즉시 안내 |
+|---|---|---:|---:|---|---|
+| 미리보기 1 | 성공 | 12.543 | 0.121 | 없음 | 표시 |
+| 검색 1 | 성공 | 11.084 | 0.122 | 없음 | 표시 |
+| 미리보기 2 | 성공 | 15.687 | 0.136 | 없음 | 표시 |
+| 검색 2 | 실패 — 180초 제한 내 종료 화면 없음 | 미측정 | 0.129 | 없음 | 표시 |
+| 미리보기 3 | 성공 | 12.458 | 0.164 | 없음 | 표시 |
+| 검색 3 | 성공 | 14.247 | 0.159 | 없음 | 표시 |
+
+실제 Ollama `lfm3:1.7b`로 Vue/Playwright에서 동일 입력을 실행했습니다. 미리보기 세 건 모두 작업 완료 후 HTTP 200과 iframe의 `QA-PREVIEW`를 확인했습니다. 검색 성공 두 건은 Bing의 실제 결과 `https://docs.python.org/`를 인용했습니다. 검색 2에서는 Bing이 8건을 반환했지만, 계획에 검색과 무관한 포트 작업이 들어갔고 이어진 셸 명령 두 건이 각각 60초 제한에 걸렸습니다. 180초 안에 최종 답변을 보지 못했습니다.
+
+- pytest: `426 passed, 2 skipped, 6 warnings in 55.97s`.
+- Vite: `✓ 60 modules transformed.` / `✓ built in 862ms` (`1c6c829`에서 실행, 이후 프런트 빌드 입력 변경 없음).
+- mock E2E: `SUMMARY: 20 passed, 0 failed of 20`.
+- 미해결: 새 로컬 작업에 포트를 넘길 때 이전 샌드박스가 종료되어, 그 샌드박스가 노출한 다른 포트도 닫힙니다. 포트별 수명은 독립적이지 않습니다.
+
 ## 버그 및 회귀 테스트
 
 1. **중지했는데 목록에서는 실행 중** — WS `stop_session`은 태스크를 취소하고 완료 이벤트를 냈지만 `GET /api/v1/sessions`가 읽는 DB 상태는 변경하지 않았습니다. 기존 완료 상태를 저장하고 이미 끝난 태스크에는 종료 이벤트를 다시 내지 않습니다. `tests/test_hardening_coverage.py::test_ws_stop_session_cancels_the_runner_and_leaves`, `::test_ws_stop_session_keeps_the_status_of_an_already_finished_runner`.
