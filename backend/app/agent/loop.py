@@ -410,6 +410,8 @@ class Runner:
                     bad += 1
                     obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
             await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
+            if tool == "browser_extract" and content.get("missing_selector"):
+                return False, content["error"]
             evidence = (evidence + [obs])[-3:]
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
                 bool(content.get("error")) or content.get("exit_code") not in (None, 0)

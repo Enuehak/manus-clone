@@ -58,7 +58,15 @@ def serve():
         elif kind == "reload":
             page.reload(wait_until="domcontentloaded")
         elif kind == "extract":
-            out["text"] = page.inner_text(a.get("selector") or "body")[: int(a.get("max_chars", 8000))]
+            selector = a.get("selector")
+            if selector:
+                element = page.query_selector(selector)
+                if element is None:
+                    return {"missing_selector": selector, "url": page.url}
+                text = element.inner_text()
+            else:
+                text = page.inner_text("body")
+            out["text"] = text[:int(a.get("max_chars", 8000))]
         elif kind == "close":
             return {"closed": True}
         elif kind != "screenshot":
