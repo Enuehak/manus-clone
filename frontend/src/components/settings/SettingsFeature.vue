@@ -20,6 +20,7 @@ const locale = computed(() => isKo.value ? 'ko-KR' : 'en')
 const date = timestamp => new Date(timestamp * 1000).toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
 const number = balance => new Intl.NumberFormat(locale.value).format(balance)
 const replace = (items, updated) => items.map(item => item.id === updated.id ? updated : item)
+const completed = item => item.interval_seconds === 0 && !!item.last_session_id
 const failure = 'Something went wrong. Try again.'
 
 async function action(run) {
@@ -156,8 +157,8 @@ const toggleComputer = () => action(async () => {
       <p v-if="!busy && !schedules.length">{{ t('No scheduled tasks yet') }}</p>
       <div v-for="item in schedules" :key="item.id" class="settings-row"><div>{{ item.prompt }}
         <p v-if="item.enabled">{{ t('Next run') }}: {{ date(item.next_run) }}</p>
-        <p v-else>{{ t('Disabled') }}</p></div>
-        <button type="button" class="settings-switch" role="switch" :aria-label="item.prompt" :aria-checked="!!item.enabled" :disabled="busy" @click="toggleSchedule(item)"></button>
+        <p v-else>{{ t(completed(item) ? 'Completed' : 'Disabled') }}</p></div>
+        <button type="button" class="settings-switch" role="switch" :aria-label="item.prompt" :aria-checked="!!item.enabled" :disabled="busy || completed(item)" @click="toggleSchedule(item)"></button>
       </div>
     </template>
     <template v-else-if="view === 'computer'">

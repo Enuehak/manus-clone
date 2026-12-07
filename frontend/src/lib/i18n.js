@@ -73,7 +73,7 @@ const KO = {
   'The scheduler is disabled on this server. Tasks will not run here.': '이 서버의 스케줄러가 꺼져 있어 예약 작업이 여기에서 실행되지 않습니다.',
   'Computer Use': 'Computer Use', 'Use the browser or desktop of a running task.': '실행 중인 작업의 브라우저 또는 데스크톱을 사용할 수 있습니다.',
   'Open the task’s computer panel and select Take control. This does not grant access to your personal device.': '작업의 컴퓨터 패널을 열고 제어하기를 선택하세요. 내 기기에 대한 접근 권한을 부여하지 않습니다.',
-  'Enabled': '켜짐', 'Disabled': '꺼짐', 'My Browser': '내 브라우저',
+  'Enabled': '켜짐', 'Disabled': '꺼짐', 'Completed': '완료됨', 'My Browser': '내 브라우저',
   'Models': '모델', 'Use for new tasks': '새 작업에 사용', 'Add a model': '모델 추가',
   'API key': 'API 키', 'Paste your API key': 'API 키 붙여넣기', 'Model (optional)': '모델(선택 사항)',
   'Base URL (optional)': '기본 URL(선택 사항)', 'Checking…': '확인 중…', 'Add model': '모델 추가',

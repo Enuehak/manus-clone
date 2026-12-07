@@ -157,6 +157,17 @@ def test_schedule_runs_with_selected_model(personal, monkeypatch):
     assert captured == [(sid, "anthropic/fixture-model", {"api_key": "fixture-only", "api_base": None})]
 
 
+def test_only_unrun_one_time_schedules_can_resume(personal):
+    c, database = personal
+    url = "/api/v1/schedules"
+    sid = c.post(url, json={"prompt": "One-time fixture"}).json()["schedule_id"]
+    assert c.patch(f"{url}/{sid}", json={"enabled": False}).json()["enabled"] == 0
+    assert c.patch(f"{url}/{sid}", json={"enabled": True}).json()["enabled"] == 1
+    database.x("UPDATE schedules SET enabled=0,last_session_id=? WHERE id=?", ("finished-run", sid))
+    assert c.patch(f"{url}/{sid}", json={"enabled": True}).status_code == 409
+    assert asyncio.run(scheduler.tick()) == []
+
+
 def test_computer_use_setting_gates_live_control(personal, monkeypatch):
     c, _ = personal
 

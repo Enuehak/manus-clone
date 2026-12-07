@@ -99,7 +99,10 @@ def schedules_status():
 
 @app.patch("/api/v1/schedules/{sid}")
 def schedules_toggle(sid: str, body: personal.Enabled):
-    row = scheduler.toggle_schedule(sid, body.enabled)
+    try:
+        row = scheduler.toggle_schedule(sid, body.enabled)
+    except scheduler.ScheduleCompleted as e:
+        raise HTTPException(409, str(e)) from None
     if not row:
         raise HTTPException(404, "no such schedule")
     return row

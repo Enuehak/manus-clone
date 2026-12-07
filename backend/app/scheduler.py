@@ -9,6 +9,10 @@ from .models.keychat import llm_for, sanitize
 MIN_INTERVAL = 60
 
 
+class ScheduleCompleted(ValueError):
+    pass
+
+
 def add_schedule(prompt: str, interval_seconds: int = 0, delay_seconds: int = 0, origin_session: str = "",
                  *, model_id: str | None = None) -> dict:
     prompt = sanitize(prompt)
@@ -36,9 +40,13 @@ def delete_schedule(sid: str) -> None:
 
 def toggle_schedule(sid: str, enabled: bool) -> dict | None:
     now = time.time()
-    rows = get_db().x("UPDATE schedules SET enabled=?, next_run=CASE "
-                      "WHEN ?=1 AND enabled=0 AND next_run<? THEN ?+interval_seconds ELSE next_run END "
-                      "WHERE id=? RETURNING *", (int(enabled), int(enabled), now, now, sid))
+    db = get_db()
+    rows = db.x("UPDATE schedules SET enabled=?, next_run=CASE "
+                "WHEN ?=1 AND enabled=0 AND next_run<? THEN ?+interval_seconds ELSE next_run END "
+                "WHERE id=? AND (?=0 OR interval_seconds>0 OR last_session_id IS NULL) RETURNING *",
+                (int(enabled), int(enabled), now, now, sid, int(enabled)))
+    if enabled and not rows and db.x("SELECT id FROM schedules WHERE id=?", (sid,)):
+        raise ScheduleCompleted("one-time schedule has already run")
     return dict(rows[0]) if rows else None
 
 
