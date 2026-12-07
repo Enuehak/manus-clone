@@ -90,12 +90,19 @@ def _words(text: object) -> set[str]:
 
 
 def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
-    """Memory rows worth showing the planner: notes and preferences always, an old task result only when it shares
-    at least two meaningful words with the request (one common word like "files" pulled in unrelated tasks,
+    """Memory rows worth showing the planner: notes and preferences always, an old task result only when the request
+    names its title or shares at least two meaningful words with it (one common word like "files" pulled in unrelated tasks,
     and a small model then planned steps about files that live in another task's workspace)."""
     want = _words(message)
-    return [m for m in rows or []
-            if m.get("kind") != "task_result" or len(want & _words(m.get("content"))) >= 2]
+
+    def keep(m: dict) -> bool:
+        if m.get("kind") != "task_result":
+            return True
+        text = str(m.get("content") or "")
+        # saved as "<title>: <summary>": naming the task itself is enough
+        return bool(want & _words(text.split(":", 1)[0])) or len(want & _words(text)) >= 2
+
+    return [m for m in rows or [] if keep(m)]
 
 
 def normalize_call(d: dict) -> tuple[str, dict]:

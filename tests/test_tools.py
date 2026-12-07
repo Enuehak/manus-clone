@@ -839,3 +839,5 @@ def test_relevant_memory_drops_unrelated_task_results():
     assert loopmod.relevant_memory("List the files in the working folder.", rows) == [rows[1]]
     assert loopmod.relevant_memory("Update the quarterly sales report chart", rows) == [rows[1], rows[2]]
     assert loopmod.relevant_memory("anything", None) == []
+    acme = [{"kind": "task_result", "content": "Acme report: saved as out.pdf"}]
+    assert loopmod.relevant_memory("Update Acme", acme) == acme
