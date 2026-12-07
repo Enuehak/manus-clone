@@ -132,6 +132,12 @@ def _requested_preview_port(message: str) -> int | None:
     return None
 
 
+def _uses_preview_code(command: str, code: str) -> bool:
+    header, sep, body = command.strip().partition("\n")
+    heredoc = re.fullmatch(r"""python3?\s*<<\s*(['"]?)(\w+)\1""", header)
+    return bool(sep and heredoc and body == f"{code.strip()}\n{heredoc[2]}")
+
+
 def _search_report(result: str, sources: list[dict], message: str) -> str:
     korean = ack_for(message) == ACK_KO
     label = "검색 출처" if korean else "Search sources"
@@ -218,7 +224,6 @@ class Runner:
         self.requested_port: int | None = None
         self.preview_code: dict | None = None
         self.preview_code_ran = False
-        self.preview_shell_succeeded = False
         self.search_sources: dict[str, list[dict]] = {}
         self.search_request = ""
         self.search_attempted = False
@@ -384,11 +389,10 @@ class Runner:
             return False, "작동하는 미리보기 주소를 확인하지 못했어요." if korean else "No working preview URL was verified."
         port = self.requested_port
         if self.preview_code and not self.preview_code_ran:
-            if not (self.preview_shell_succeeded and await sbx.preview_ready(port)):
-                args = dict(self.preview_code)
-                if self.request_timeout is not None:
-                    args["timeout"] = self.request_timeout
-                await self._call_tool(sbx, st, "code_exec", args, "preview_launch")
+            args = dict(self.preview_code)
+            if self.request_timeout is not None:
+                args["timeout"] = self.request_timeout
+            await self._call_tool(sbx, st, "code_exec", args, "preview_launch")
         content, _ = await self._call_tool(sbx, st, "preview_port", {"port": port}, "preview_check")
         if content.get("url"):
             return True, opened
@@ -414,7 +418,7 @@ class Runner:
                     raise ValueError("preview_port needs args.port between 1024 and 65535.")
                 if self.requested_port is not None and port != self.requested_port:
                     raise ValueError(f"Use the requested preview port {self.requested_port}.")
-                if self.preview_code and not (self.preview_code_ran or self.preview_shell_succeeded):
+                if self.preview_code and not self.preview_code_ran:
                     raise ValueError("Start the server from the user's code before calling preview_port.")
                 if not await sbx.preview_ready(port):
                     raise ValueError(f"No working HTTP server on port {port}. Start it before calling preview_port.")
@@ -427,9 +431,9 @@ class Runner:
             if (tool == "code_exec" and self.preview_code and content.get("exit_code") == 0
                     and args["code"].strip() == self.preview_code["code"].strip()):
                 self.preview_code_ran = True
-            if tool == "shell_exec" and self.preview_code and any(
+            if tool == "shell_exec" and self.preview_code and _uses_preview_code(args["command"], self.preview_code["code"]) and any(
                     line.get("exit_code") == 0 for line in content.get("console", [])):
-                self.preview_shell_succeeded = True
+                self.preview_code_ran = True
             if tool == "preview_port" and content.get("url"):
                 self.preview_urls[content["port"]] = content["url"]
             if tool == "web_search" and content.get("results"):
@@ -570,6 +574,14 @@ class Runner:
                 await s.emit("wait", {}); await s.emit("status_update", {"agent_status": "waiting"})
                 get_db().update_session(self.sid, status="waiting")
                 return None
+            if recover_script and not self.preview_code_ran:
+                command, code = args.get("command"), args.get("code")
+                if tool == "shell_exec" and isinstance(command, str) and command.strip():
+                    if not _uses_preview_code(command, self.preview_code["code"]):
+                        return False, "Use the requested code to launch the preview."
+                if tool == "code_exec" and isinstance(code, str) and code.strip():
+                    if code.strip() != self.preview_code["code"].strip():
+                        return False, "Use the requested code to launch the preview."
             content, obs = await self._call_tool(sbx, st, tool, args, turn, d.get("thought", ""), subagent_id, ctx)
             if recover_script and tool == "preview_port":
                 if content.get("url"):

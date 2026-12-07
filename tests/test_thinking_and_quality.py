@@ -477,6 +477,22 @@ def test_korean_preview_question_preserves_the_explanation(monkeypatch):
     assert not events(frames, "preview")
     assert explanation in events(frames, "message")[-1]["data"]["content"]
 
+def test_preview_does_not_substitute_a_shell_placeholder_for_requested_code(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = (f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+              "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)")
+    code = "import subprocess, sys\nopen('index.html', 'w').write('requested app')\n" + server
+    shell = "python3 <<'PY'\n" + code.replace("requested app", "placeholder") + "\nPY"
+    with TestClient(app) as client:
+        _, frames, _ = run_ws(
+            monkeypatch, message=f"Use code_exec then open preview_port {port}.\n```python\n{code}\n```",
+            thinking_mode="fast", llm=ScriptLLM(first_tool=("shell_exec", {"command": shell})), client=client)
+        url = events(frames, "preview")[-1]["data"]["url"]
+        assert client.get(url).text == "requested app"
+
+
 
 def test_preview_does_not_report_an_unserved_port(monkeypatch):
     with socket.socket() as sock:
