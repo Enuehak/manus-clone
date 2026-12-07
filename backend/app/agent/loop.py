@@ -562,9 +562,12 @@ class Runner:
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
             if tool == "step_complete":
                 ok, result = args.get("success", True) not in (False, "false", "False"), str(args.get("result", ""))
-                if ok and observed_failure:
+                if not ok and not result:
+                    result = ("the step could not be completed" if observed_failure else
+                              last_error or "the step could not be completed")
+                if observed_failure:
                     observed, report_only = observed_failure
-                    if report_only or not result:
+                    if ok and (report_only or not result):
                         result = observed
                     elif observed not in result:
                         result = f"{observed}\n\n{result}"
@@ -573,7 +576,7 @@ class Runner:
                                  + last_error + " or report the step as unsuccessful."})
                     continue
                 if not ok:
-                    return False, result or last_error or "the step could not be completed"
+                    return False, result
                 while ok and rounds > 0:  # balanced checks once, deep twice
                     rounds -= 1
                     v = await self._verify(st, result, evidence)

@@ -98,6 +98,11 @@ def test_command_failure_preserves_explanation_and_completion_status(monkeypatch
     assert explanation in result[1]
     if ok:
         assert "AssertionError: 2 != 3" in result[1]
+    else:
+        report = final_report([{"description": "Run and explain", "status": "failed", "result": result[1]}], instruction)
+        assert "exited with code 1" in report
+        assert "AssertionError: 2 != 3" in report
+        assert explanation in report
 
 
 class Script:
