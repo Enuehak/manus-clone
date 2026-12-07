@@ -486,8 +486,10 @@ class Runner:
         observed_failure = ""
         turn_limit = settings.max_turns_per_step
         resume_at_limit = False
-        for turn in range(turn_limit + 1):
-            if turn == turn_limit and not resume_at_limit:
+        confirm_at_limit = False
+        for turn in range(turn_limit + 2):
+            confirming = turn == turn_limit + 1
+            if (turn == turn_limit and not resume_at_limit) or (confirming and not confirm_at_limit):
                 break
             for m in ([] if sub else self._drain()):  # mid-task steering
                 self.steering.append(m)
@@ -507,6 +509,8 @@ class Runner:
                     return False, f"model could not produce a valid tool call ({type(e).__name__})"
                 continue
             tool, args = normalize_call(d)
+            if confirming and tool != "step_complete":
+                break
             schedule_key = None
             if tool == "schedule_task":
                 try:
@@ -648,12 +652,14 @@ class Runner:
                 last_error = ""
                 observed_failure = ""
                 failures.clear()  # a changed browser or workspace may make the earlier call valid
+            confirm_at_limit = turn == turn_limit and not failed
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
                 "\nThis call failed. Correct the argument or use an alternate method; do not claim success yet."
                 if failed and not observed_failure else
                 "\nReport the actual exit code and output; a nonzero exit is not a passing test. "
                 "Complete any requested explanation before marking the step successful." if observed_failure else
-                "\nCheck any remaining requirements, then call step_complete or the next tool.")})
+                "\nNo more tool calls are available; use step_complete to confirm what was done or report what is missing."
+                if confirm_at_limit else "\nCheck any remaining requirements, then call step_complete or the next tool.")})
             if tool not in TOOLS and bad >= 3:
                 return False, f"model kept choosing unknown tools (last: {tool!r})"
         if last_error:

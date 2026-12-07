@@ -374,6 +374,29 @@ def test_last_turn_clarification_answer_gets_one_executor_turn(monkeypatch, ask_
     assert [name for name, _ in r.s.events].count("wait") == 1
 
 
+@pytest.mark.parametrize("confirm", [True, False])
+def test_last_turn_clarification_allows_confirmation_but_not_another_action(monkeypatch, confirm):
+    write = call("file_write", path="answer.txt", content="Beta")
+    r = runner(monkeypatch, call("message_ask_user", text="Which record?"), write,
+               finish("Saved Beta") if confirm else write)
+    monkeypatch.setattr(loop.settings, "max_turns_per_step", 1)
+    monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(update_session=lambda *a, **kw: None))
+    monkeypatch.setattr(r, "_drain", lambda: [])
+    writes = []
+
+    async def tool(_, name, args, ctx):
+        writes.append(args)
+        return {"content": args["content"]}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    r.wait_for_clarification = True
+    r.inbox.put_nowait("Beta")
+    result = asyncio.run(r._act(None, {"id": "1"}, "Write answer.txt", "Pick a record", []))
+    assert result[0] is confirm
+    assert writes == [{"path": "answer.txt", "content": "Beta"}]
+    assert "No more tool calls are available" in r.llm.prompts[2][-1]["content"]
+
+
 def test_korean_routing_and_literal_arguments_are_preserved():
     assert "preview_port" in tools_for_task("이미 킨 서버를 8124번 포트 미리보긔로 노출")
     assert "web_fetch" in tools_for_task("웹 본문 텍스트를 가져오기")
