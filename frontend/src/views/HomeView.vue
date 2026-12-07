@@ -12,10 +12,12 @@ import { homeDraft } from '../lib/draft.js'
 import ThinkingPicker from '../components/thinking/ThinkingPicker.vue'
 import { computed } from 'vue'
 import { prefs } from '../stores/prefs.js'
-import { tierState, tierModel, shortModel, openPickerFor } from '../stores/tiers.js'
-// the user's own key with a model placed on the chosen depth -> "gemini · gemini-2.5-flash"; else the neutral copy
-const modelText = computed(() => tierModel(prefs.thinking) ? `${tierState.provider} · ${shortModel(tierModel(prefs.thinking))}` : 'Local model')
-const pickModels = () => { if (tierState.modelId) openPickerFor(tierState.modelId) }
+import { tierState, runModel, openPickerFor, askForKey } from '../stores/tiers.js'
+import ProviderIcon from '../components/models/ProviderIcon.vue'
+// the model that answers at the chosen depth: the one placed for the user's key, else the built-in model
+const model = computed(() => runModel(prefs.thinking))
+const modelText = computed(() => model.value.own ? `${tierState.provider} · ${model.value.id}` : (model.value.label || 'Local model'))
+const pickModels = () => { if (tierState.modelId) openPickerFor(tierState.modelId); else askForKey() }
 const text = homeDraft
 const box = ref(null)
 const submit = () => { const t = text.value.trim(); if (!t) return; text.value = ''; go('/task/' + startTask(t)) }
@@ -38,7 +40,7 @@ const cards = [
   <section class="home">
     <header class="topbar">
       <button class="model" data-test="model-pill" @click="pickModels">
-        <span>{{ modelText }}</span>
+        <ProviderIcon :provider="model.maker" :size="16" /><span :title="model.id">{{ modelText }}</span>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
       </button>
       <span class="pill" data-test="status-pill">Private mode</span>

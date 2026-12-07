@@ -91,10 +91,15 @@ const ICON_OF = f => /^shell|^code/.test(f) ? 'terminal' : /^file/.test(f) ? 'ed
   : /image|slides/.test(f) ? 'image' : /browser|fetch|preview/.test(f) ? 'browser' : /subagent|spawn/.test(f) ? 'agents'
   : /schedule/.test(f) ? 'clock' : 'other'
 
+// Same rule the runner uses to start recovery: an error field or a non-zero exit code (also per console entry).
+const bad = c => c != null && c !== 0
+export const toolFailed = c => !!c && typeof c === 'object' &&
+  (!!c.error || bad(c.exit_code) || (Array.isArray(c.console) && c.console.some(x => x && typeof x === 'object' && bad(x.exit_code))))
+
 // Tool event -> { icon, title, detail }. `title` is tense-aware (running / finished / failed).
 export function toolCard(tool = {}, ko = isKo.value) {
   const f = String(tool.function || tool.name || ''), a = tool.args || {}
-  const done = tool.status === 'called', failed = done && !!tool.content?.error
+  const done = tool.status === 'called', failed = done && toolFailed(tool.content)
   const q = s => `"${clip(s)}"`
   // English keeps one verb per tool (the live site's labels); the card's state icon carries done / failed.
   const pick = (run, ok, bad) => !ko ? run : failed ? bad : done ? ok : run

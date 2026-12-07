@@ -110,6 +110,7 @@ def run_desktop(browser):
     src = p.locator('[data-test=sources] [data-test=source]')
     hosts = p.locator('[data-test=sources] [data-test=source-host]').all_inner_texts()
     check('sources list with domains', src.count() >= 3 and any('example.com' in h for h in hosts), ' , '.join(hosts))
+    p.wait_for_function("[...document.querySelectorAll('[data-test=sources] [data-test=source-icon]')].every(e => e.complete)", timeout=15000)
     icons = p.locator('[data-test=sources] [data-test=source-icon]').evaluate_all('els => els.map(e => [e.complete, e.naturalWidth])')
     check('source icons load without a failed request', len(icons) >= 3 and all(c for c, _ in icons), f'{icons} (naturalWidth 1 = letter tile shown)')
     p.wait_for_timeout(800)
@@ -165,6 +166,11 @@ def run_desktop(browser):
     expect(p.locator('.bubble--user')).to_have_count(3, timeout=8000)
     check('regenerate re-sends the last request', '코드와 표를 보여줘' in p.locator('.bubble--user').nth(2).inner_text())
     expect(p.locator('[data-test=completion-card]')).to_have_count(3, timeout=60000)
+    # call ids restart with every run: the first answer keeps its own sources and files
+    first = p.locator('[data-test=completion-card]').nth(0)
+    check('earlier answer keeps its own sources and files after follow-up runs', p.locator('[data-test=sources]').count() == 1
+          and p.locator('[data-test=sources] [data-test=source]').count() >= 3 and 'report.md' in first.inner_text()
+          and first.locator('[data-test=completion-tools] dd').inner_text() == '4', first.inner_text().replace('\n', ' | ')[:120])
     check('only the last completion card offers follow-ups', p.locator('[data-test=completion-card]').nth(0).locator('[data-test=suggestion]').count() == 0
           and p.locator('[data-test=completion-card]').nth(2).locator('[data-test=suggestion]').count() >= 2)
     check('desktop: no console errors', not p.errors, '; '.join(p.errors)[:300])

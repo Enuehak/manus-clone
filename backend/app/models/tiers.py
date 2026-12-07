@@ -16,6 +16,7 @@ import json
 import re
 
 from ..db import DB, get_db
+from . import catalog
 
 TIERS = ("fast", "balanced", "deep")
 # nearest depth first, when a depth has no model of its own
@@ -141,17 +142,20 @@ def model_for(row, thinking_mode: str | None) -> str | None:
     return row_tiers(row).get(str(thinking_mode or "").strip().lower()) or row["default_model"]
 
 
-def describe(row) -> dict:
+def describe(row, db: DB | None = None) -> dict:
     """Everything the picker shows for one stored key. Carries no key material beyond the last four."""
+    from . import pool
     models = chat_models(_loads(row["models"], []))
-    return {"model_id": row["id"], "provider": row["provider"], "key_last4": row["key_last4"],
+    return {"pool": pool.summary(row["provider"], row["base_url"], db),
+            "info": {m: catalog.info(row["provider"], m) for m in models},
+            "model_id": row["id"], "provider": row["provider"], "key_last4": row["key_last4"],
             "models": models, "recommended": recommend(row["provider"], models),
             "tiers": row_tiers(row) or None, "default_model": row["default_model"]}
 
 
 def get(model_id: str, db: DB | None = None) -> dict | None:
     rows = (db or get_db()).x("SELECT * FROM api_keys WHERE id=?", (model_id,))
-    return describe(rows[0]) if rows else None
+    return describe(rows[0], db) if rows else None
 
 
 def save(model_id: str, tiers: dict, db: DB | None = None) -> dict | None:
@@ -170,5 +174,6 @@ def save(model_id: str, tiers: dict, db: DB | None = None) -> dict | None:
         if not isinstance(m, str) or m not in allowed or not is_chat_model(m):
             raise ValueError(f"{t}: not a chat model this key can use")
         clean[t] = m
-    db.x("UPDATE api_keys SET tiers=? WHERE id=?", (json.dumps(clean) if clean else None, model_id))
+    from . import pool
+    pool.share_tiers(rows[0]["provider"], rows[0]["base_url"], json.dumps(clean) if clean else None, db)
     return get(model_id, db)

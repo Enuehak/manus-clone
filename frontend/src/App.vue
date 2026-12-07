@@ -10,6 +10,7 @@ import TaskView from './views/TaskView.vue'
 import ShareView from './views/ShareView.vue'
 import ModelSettings from './views/ModelSettings.vue'
 import ModelTierDialog from './components/models/ModelTierDialog.vue'
+import KeyEntryDialog from './components/models/KeyEntryDialog.vue'
 import { syncActive } from './stores/tiers.js'
 syncActive()
 import LibraryView from './views/LibraryView.vue'
@@ -44,6 +45,7 @@ const publicPage = computed(() => route.value.name === 'pricing' ||
 if (!demo) fetch('/api/session').then(r => r.ok ? r.json() : null)
   .then(data => { if (data) account.value = data }).catch(() => {}).finally(() => { ready.value = true })
 
+watch(publicPage, (isPublic, was) => { if (was && !isPublic) syncActive() })  // signed in: the model list is readable now
 watch([route, publicPage], ([r, isPublic]) => {
   if (!isPublic && r.name === 'task' && store.current?.id !== r.id) openTask(r.id)
 }, { immediate: true })
@@ -67,6 +69,7 @@ watch([route, publicPage], ([r, isPublic]) => {
       <ModelSettings v-else/>
     </main>
     <ModelTierDialog/>
+    <KeyEntryDialog/>
     <WorkspaceDialog/>
     <SettingsDialog v-if="activeSettings" :view="activeSettings" :invite="route.invite" @close="closeSettings"/>
   </div>

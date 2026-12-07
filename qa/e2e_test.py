@@ -9,12 +9,13 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from playwright.sync_api import sync_playwright, expect
-ACK = re.compile(r'Got it|On it|Sure, working')   # reply.ack_for picks one of these openers per request
 
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localhost:5173'); ap.add_argument('--preview', default='http://localhost:4180')
 ap.add_argument('-k', default=''); ap.add_argument('--shots', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screens')); A = ap.parse_args()
 BASE = A.base
 TESTS = []
+ACK = __import__('re').compile(r'Got it|On it|Sure, working on')  # the instant acknowledgement names the request
+
 def test(f): TESTS.append(f); return f
 
 class Ctx:
@@ -889,11 +890,109 @@ def model_picker_on_a_phone(c):
         expect(p.locator('[data-test=model-card]')).to_have_attribute('data-saved', '1')
         p.goto(BASE + '/#/'); p.locator('[data-test=model-pill]').tap()
         expect(p.locator('[data-test=model-menu] [data-test=tier-model]')).to_have_count(3)
+        # titles are the real model names (id in the title attribute), each with its maker's mark; no made-up tiers
+        rows = p.locator('[data-test=model-menu] [data-test=tier-model]')
+        ids = [rows.nth(i).get_attribute('title') for i in range(3)]
+        assert sorted(ids) == sorted(REC.values()), ids
         txt = p.locator('[data-test=model-menu]').inner_text()
-        assert all(m in txt for m in REC.values()), txt
+        assert 'Gemini 2.5 Flash' in txt and 'Manus 2.0' not in txt and 'Flex' not in txt and not p.locator('[data-test=model-menu] b i').count(), txt
+        expect(p.locator('[data-test=model-menu] [data-provider=gemini]')).to_have_count(4)   # 3 depths + the pool row
+        expect(p.locator('[data-test=model-pill-name]')).to_contain_text('Gemini 2.5')
         assert not errs, errs
     finally:
         ctx.close()
+
+
+def pool_keys(n, tag='PL'):
+    """n fake Gemini keys the mock verifier accepts (E2ETEST marker); never real."""
+    return ['AIzaSy' + 'E2ETEST' + f'{tag}{i:020d}' + f'k{i:03d}' for i in range(1, n + 1)]
+
+
+@test
+def key_pool_from_chat_and_home_menu(c):
+    """Phone, ko-KR. No key: the home model menu has the built-in model and "connect my API key" only.
+    "제미나이 키 등록해 줘" (no key in it) -> a key form in the chat with the issue-page link; six pasted keys
+    are checked and stored as one pool -> the picker opens -> the home menu names the real model of each depth.
+    Settings lists the six keys (mask, state, uses) and deletes one. No plaintext key in page, storage or frames."""
+    for m in c.ctx.request.get(BASE + '/api/models').json():
+        if m['id'] != 'builtin': c.ctx.request.delete(BASE + '/api/models/' + m['id'])
+    ctx = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, device_scale_factor=3, is_mobile=True,
+                                    has_touch=True, locale='ko-KR', color_scheme='dark')
+    keys = pool_keys(6)
+    try:
+        assert ctx.request.post(BASE + '/api/session').ok
+        p = ctx.new_page(); errs = []; recv = []
+        p.on('pageerror', lambda e: errs.append(str(e)))
+        p.on('websocket', lambda ws: ws.on('framereceived', lambda f: recv.append(f)))
+        p.goto(BASE + '/#/'); p.locator('[data-test=model-pill]').tap()
+        menu = p.locator('[data-test=model-menu]')
+        expect(menu.locator('[role=menuitem], [role=menuitemradio]')).to_have_count(2)
+        expect(menu.locator('[data-test=connect-key]')).to_contain_text('내 API 키 연결')
+        txt = menu.inner_text(); assert 'Manus' not in txt and 'Flex' not in txt, txt
+        p.screenshot(path=f'{A.shots}/e2e-home-menu-nokey-393.png')
+        p.reload()
+        p.fill('textarea', '제미나이 키 등록해 줘'); p.locator('button.send').tap()
+        form = p.locator('[data-test=key-form]'); expect(form).to_be_visible(timeout=30000)
+        expect(form.locator('[data-test=key-link]')).to_have_attribute('href', 'https://aistudio.google.com/apikey')
+        expect(form.locator('[data-test=key-count]')).to_contain_text('0 / 10')
+        assert form.locator('[data-test=key-input]').evaluate("e => getComputedStyle(e).webkitTextSecurity") == 'disc'
+        form.locator('[data-test=key-input]').fill('\n'.join(keys))
+        p.screenshot(path=f'{A.shots}/e2e-key-form-393.png')
+        form.locator('[data-test=key-submit]').tap()
+        dlg = p.locator('[data-test=model-picker]'); expect(dlg).to_be_visible(timeout=30000)
+        expect(form.locator('[data-test=key-results] li')).to_have_count(6)
+        assert form.locator('[data-test=key-input]').input_value() == ''
+        p.locator('[data-test=mp-save]').tap(); expect(dlg).to_have_count(0)
+        rows = ctx.request.get(BASE + '/api/models').json()
+        mine = [m for m in rows if m.get('provider') == 'gemini']
+        assert len(mine) == 6 and all(m['pool']['size'] == 6 and m['status'] == 'ok' for m in mine), mine
+        assert sorted(m['key_last4'] for m in mine) == sorted(k[-4:] for k in keys)
+        p.goto(BASE + '/#/'); p.locator('[data-test=model-pill]').tap()
+        expect(menu.locator('[data-test=tier-model]')).to_have_text(['Gemini 2.5 Pro', 'Gemini 2.5 Flash', 'Gemini 2.5 Flash Lite'])
+        expect(menu.locator('[data-test=pool-size]')).to_contain_text('6/10')
+        p.screenshot(path=f'{A.shots}/e2e-home-menu-pool-393.png')
+        p.goto(BASE + '/#/settings/models')
+        ks = p.locator('[data-test=pool-key]'); expect(ks).to_have_count(6)
+        expect(ks.first.locator('[data-test=key-status]')).to_have_text('정상')
+        expect(ks.first.locator('[data-test=key-uses]')).to_contain_text('0')
+        p.once('dialog', lambda d: d.accept()); ks.first.locator('[data-test=key-delete]').tap()
+        expect(ks).to_have_count(5)
+        blob = p.content() + p.evaluate("JSON.stringify(localStorage)") + json.dumps([str(f) for f in recv]) + json.dumps(rows)
+        assert not [k for k in keys if k in blob], 'plaintext key leaked'
+        assert not errs, errs
+    finally:
+        for m in ctx.request.get(BASE + '/api/models').json():
+            if m['id'] != 'builtin': ctx.request.delete(BASE + '/api/models/' + m['id'])
+        ctx.close()
+
+
+@test
+def model_picker_keyboard_and_filters(c):
+    """Desktop: the picker filters by chip and by search, arrow keys move through the rows, Enter places the
+    focused model on the current depth, Esc closes."""
+    p = c.page
+    r = c.ctx.request.post(BASE + '/api/models/keys', data={'text': pool_keys(1, 'KB')[0]}); assert r.ok, r.text()
+    mid = r.json()['model_id']
+    try:
+        p.goto(BASE + '/#/'); p.evaluate("id => fetch('/api/models/' + id + '/tiers').then(r => r.json())", mid)
+        p.evaluate("id => localStorage.setItem('model_id', id)", mid); p.reload()
+        p.click('[data-test=model-pill]'); dlg = p.locator('[data-test=model-picker]'); expect(dlg).to_be_visible()
+        opts = dlg.locator('.mp__opt'); n = opts.count(); assert n >= 4, n
+        assert dlg.locator('.mp__opt .pi').count() == n                       # every row has a maker mark
+        chips = dlg.locator('[data-test=mp-chips] .mp__chip'); assert chips.count() >= 2
+        chips.nth(1).click(); assert 0 < opts.count() < n; chips.nth(0).click(); expect(opts).to_have_count(n)
+        p.fill('[data-test=mp-search]', 'lite'); assert 0 < opts.count() < n
+        p.fill('[data-test=mp-search]', ''); expect(opts).to_have_count(n)
+        dlg.locator('[data-tier=deep]').first.click()
+        p.focus('[data-test=mp-search]'); p.keyboard.press('ArrowDown'); p.keyboard.press('ArrowDown')
+        want = p.evaluate("document.activeElement.dataset.model"); assert want, 'arrow keys did not reach a row'
+        p.keyboard.press('Enter')
+        expect(dlg.locator('[data-tier=deep]').first).to_contain_text(want)
+        p.screenshot(path=f'{A.shots}/e2e-model-picker-1440.png')
+        p.keyboard.press('Escape'); expect(dlg).to_have_count(0)
+    finally:
+        c.ctx.request.delete(BASE + '/api/models/' + mid)
+        p.evaluate("localStorage.removeItem('model_id'); localStorage.removeItem('model_tiers')")
 
 
 @test

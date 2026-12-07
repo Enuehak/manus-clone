@@ -38,7 +38,7 @@ const time = computed(() => {
   const ms = props.tool.duration_ms ?? ((props.tool.ended_ms && props.tool.started_ms) ? props.tool.ended_ms - props.tool.started_ms : null)
   return ms == null ? '' : fmtDuration(ms, props.ko)
 })
-const error = computed(() => card.value.failed ? String(props.tool.content.error) : '')
+const error = computed(() => card.value.failed && props.tool.content?.error ? String(props.tool.content.error) : '')
 const hasDetail = computed(() => !!(card.value.detail || error.value))
 const open = ref(false)
 </script>

@@ -181,6 +181,8 @@ class ModelRequestError(RuntimeError):
 
 
 class LLM:
+    max_rate_retries = 2   # waits on HTTP 429 before giving up (a key pool sets 0 and switches key instead)
+
     def __init__(self, model: str | None = None, api_key: str | None = None, api_base: str | None = None,
                  provider: str | None = None):
         self.model = model or settings.default_model
@@ -222,7 +224,7 @@ class LLM:
                 break
             except Exception as e:
                 status = getattr(e, "status_code", None)
-                if status == 429 and rate_retries < 2:
+                if status == 429 and rate_retries < self.max_rate_retries:
                     response = getattr(e, "response", None)
                     fallback = 15 * 2 ** rate_retries
                     try:
@@ -322,8 +324,12 @@ class MockLLM(LLM):
 
 def get_llm(model: str | None = None, *, allow_failover: bool = True, **kw) -> LLM:
     m = model or settings.default_model
+    pool = kw.pop("key_pool", None)   # provider whose stored keys take turns (models/pool.py)
     if m == "mock":
         return MockLLM()
+    if pool:
+        from .models.pool import PoolLLM
+        return PoolLLM(m, pool, **kw)
     llm = LLM(m, **kw)
     llm.allow_failover = allow_failover and not model and not kw
     return llm

@@ -11,4 +11,6 @@ def test_search_query_never_drifts_into_a_script_the_user_did_not_write():
     from app.agent.reply import keep_user_script
     assert keep_user_script("Ив Лиза возраст", "아이브 리즈 나이") == "아이브 리즈 나이"
     assert keep_user_script("아이브 리즈 생년월일", "아이브 리즈 나이") == "아이브 리즈 생년월일"
-    assert keep_user_script("IVE Liz age", "아이브 리즈 나이") == "IVE Liz age"
+    assert keep_user_script("Ive Li Res", "아이브 리즈 나이") == "아이브 리즈 나이"
+    assert keep_user_script("IVE 리즈 age", "아이브 리즈 나이") == "IVE 리즈 age"
+    assert keep_user_script("python asyncio", "how do I use asyncio") == "python asyncio"

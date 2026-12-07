@@ -66,6 +66,12 @@ class DB:
         # api_keys.tiers: JSON {fast, balanced, deep} -> model id (models/tiers.py); added to older files in place
         if "tiers" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(api_keys)")}:
             self._conn.execute("ALTER TABLE api_keys ADD COLUMN tiers TEXT")
+        # key pool (models/pool.py): per-key health and rotation order
+        have = {r["name"] for r in self._conn.execute("PRAGMA table_info(api_keys)")}
+        for name, ddl in (("state", "TEXT"), ("cooldown_until", "REAL"), ("last_error", "TEXT"),
+                          ("uses", "INTEGER NOT NULL DEFAULT 0"), ("rr", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in have:
+                self._conn.execute(f"ALTER TABLE api_keys ADD COLUMN {name} {ddl}")
         self._conn.execute("BEGIN IMMEDIATE")
         try:
             for table, columns in {

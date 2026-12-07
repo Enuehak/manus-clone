@@ -146,8 +146,8 @@ async def web_search(query: str, max_results: int = 8, source: str = "auto") -> 
     if not query.strip():
         raise ValueError("empty query")
     n = max(1, min(int(max_results), 20))
-    if source not in _SOURCE_NAMES:
-        raise ValueError("invalid search source")
+    if source not in _SOURCE_NAMES:  # models invent names such as "google"; the default chain is what they mean
+        source = "auto"
     tried = []
     ddg_blocked = False
     empty = False

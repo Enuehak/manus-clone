@@ -163,7 +163,7 @@ def test_schedule_runs_with_selected_model(personal, monkeypatch):
 
     sid = asyncio.run(dispatch())
     assert database.get_session(sid)["model_id"] == record["id"]
-    assert captured == [(sid, "anthropic/fixture-model", {"api_key": "fixture-only", "api_base": None})]
+    assert captured == [(sid, "anthropic/fixture-model", {"api_key": "fixture-only", "api_base": None, "key_pool": "anthropic"})]
 
 
 def test_only_unrun_one_time_schedules_can_resume(personal):

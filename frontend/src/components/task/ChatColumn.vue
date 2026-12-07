@@ -5,11 +5,12 @@ import ThoughtBlock from '../chat/ThoughtBlock.vue'
 import StreamText from '../chat/StreamText.vue'
 import SourcesList from '../chat/SourcesList.vue'
 import CompletionCard from '../chat/CompletionCard.vue'
-import { statusText, fmtDuration, host, searchQuery } from '../../lib/humanize.js'
+import { statusText, fmtDuration, host, searchQuery, toolFailed } from '../../lib/humanize.js'
 import { now } from '../../lib/clock.js'
 import WebCard from './WebCard.vue'
 import SubagentGroup from './SubagentGroup.vue'
 import ModelChoiceCard from '../models/ModelChoiceCard.vue'
+import KeyRequestCard from '../models/KeyRequestCard.vue'
 import ManusBrand from '../ManusBrand.vue'
 import { md } from '../../lib/markdown.js'
 import { isKo, t } from '../../lib/i18n.js'
@@ -32,6 +33,7 @@ const props = defineProps({
   dateTs: { type: Number, default: null },
   tail: { type: Number, default: 190 },        // bottom padding: 190 on the live page / 144 with the panel open
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
+  sessionId: { type: String, default: null },   // the chat a key form answers
   readonly: { type: Boolean, default: false },  // shared replay: no retry / share actions
   phoneShare: { type: Boolean, default: false },
   takeover: { type: Boolean, default: false },
@@ -52,7 +54,7 @@ const view = computed(() => {
   let agent = null
   let firstUserTs = null
   // one turn = a user message and everything the agent did for it: timing, tool calls, files (completion card, sources)
-  let turn = { start: null, end: null, toolIds: [], atts: [], plan: [] }
+  let turn = { start: null, end: null, open: false, calls: [], atts: [], gen: [], plan: [] }
   let pre = []            // thoughts without a step (understanding, plan review, model switch) waiting for a message
   let lastUser = null, lastAgent = null
   const mk = (key, text = '', attachments = [], fresh = false) => {
@@ -67,7 +69,8 @@ const view = computed(() => {
     if (e.event === 'message' && d.role === 'user') {
       if (firstUserTs == null) firstUserTs = e.ts || d.ts_ms || null
       agent = null; pre = []
-      turn = { start: e.ts || null, end: null, toolIds: [], atts: [], plan: [] }
+      // a message sent while the run is still going steers that run: its card keeps the earlier calls and the start time
+      if (!turn.open) turn = { start: e.ts || null, end: null, open: true, calls: [], atts: [], gen: [], plan: [] }
       lastUser = { kind: 'user', key, text: d.content ?? d.text ?? '', local: !!e.local, attachments: d.attachments || [] }
       out.push(lastUser)
     } else if (e.event === 'message') {
@@ -76,7 +79,8 @@ const view = computed(() => {
       if (!d.text || d.subagent_id || d.step_id != null) return
       ;(agent ? agent.pre : pre).push({ id: key, text: d.text, ts: e.ts, retry: !!d.retry })
     } else if (e.event === 'tool') {
-      if (!d.subagent_id && d.tool_call_id) turn.toolIds.push(d.tool_call_id)
+      // keep the event, not the id: call ids restart with every run, the event carries this call's own result
+      if (!d.subagent_id && d.tool_call_id) turn.calls.push(e)
     } else if (e.event === 'plan') {
       cur = (d.steps || []).map(s => ({ ...s }))
       turn.plan = cur
@@ -84,15 +88,19 @@ const view = computed(() => {
     } else if (e.event === 'image_generated') {
       // generate_image: {url, width, height, kind, title, mime} -> an image card under the message
       if (!agent) mk(key)
-      ;(agent.images ||= []).push({ key, ...d })
+      ;(agent.images ||= []).push({ key, ...d }); turn.gen.push(d)
     } else if (e.event === 'artifact') {
       // create_slides_doc: {kind: slides|doc, title, url, slides, preview:{title,bullets}} -> deck card
       if (!agent) mk(key)
-      ;(agent.artifacts ||= []).push({ key, ...d })
+      ;(agent.artifacts ||= []).push({ key, ...d }); turn.gen.push(d)
     } else if (e.event === 'model_choices') {
       // a key was registered: its picker card sits under the message that reports it
       if (!agent) mk(key)
       ;(agent.choices ||= []).push({ key, ...d })
+    } else if (e.event === 'key_request') {
+      // "register a Gemini key": the key form sits under the reply
+      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      ;(agent.keyAsks ||= []).push({ key, ...d })
     } else if (e.event === 'step') {
       const s = cur.find(x => x.id === d.id)
       if (s) Object.assign(s, d); else cur.push({ ...d })
@@ -105,10 +113,11 @@ const view = computed(() => {
     } else if (e.event === 'wait') {
       if (agent) agent.wait = true
     } else if (e.event === 'done') {
-      turn.end = e.ts || null
+      turn.end = e.ts || null; turn.open = false
       if (agent) agent.done = true
       else out.push({ kind: 'done', key })
     } else if (e.event === 'error') {
+      turn.open = false
       out.push({ kind: 'error', key, text: d.error })
     }
   })
@@ -130,7 +139,7 @@ const stepRest = id => {
     if (x.type === 'text') { if (x.retry) out.push(x); continue }
     const tool = props.tools[x.id]
     // the same tool again right after it failed is a retry
-    const retry = !!(prev && tool && prev.function === tool.function && prev.content?.error)
+    const retry = !!(prev && tool && prev.function === tool.function && toolFailed(prev.content))
     out.push({ ...x, retry })
     prev = tool || prev
   }
@@ -150,12 +159,12 @@ const sourcesOf = b => {
   const opened = [], hits = [], seen = new Set()
   const add = (to, url, title) => {
     const h = host(url)
-    const k = String(url).replace(/[#?].*$/, '').replace(/\/$/, '')
+    const k = String(url).replace(/#.*$/, '').replace(/\/(?=$|\?)/, '')
     if (!h || searchQuery(url) || seen.has(k)) return
     seen.add(k); to.push({ url, title: String(title || '').trim(), host: h })
   }
-  for (const id of b.turn.toolIds) {
-    const tl = props.tools[id]
+  for (const c of b.turn.calls) {
+    const tl = c.data
     if (!tl || tl.status !== 'called' || tl.content?.error) continue
     const f = fn(tl)
     if (/search/.test(f)) for (const r of tl.content?.results || []) add(hits, r.url, r.title)
@@ -169,10 +178,12 @@ const doneOf = b => {
   const tn = b.turn, files = [], names = new Set()
   const add = (name, attachment) => { if (name && !names.has(name)) { names.add(name); files.push({ name, attachment }) } }
   for (const a of tn.atts) add(a.filename, a)
-  for (const id of tn.toolIds) {
-    const tl = props.tools[id]
+  for (const c of tn.calls) {
+    const tl = c.data
     if (tl?.function === 'file_write' && !tl.content?.error) add(base(tl.args?.path || tl.args?.file), null)
   }
+  // generated images / decks are saved by their tools without being attached to a message
+  for (const g of tn.gen) add(g.title || base(String(g.url || '').split('?')[0]), null)
   const total = tn.plan.length, done = tn.plan.filter(s => s.status === 'completed').length
   const elapsed = tn.start && tn.end ? fmtDuration(Math.max(0, tn.end - tn.start), props.ko) : ''
   const failed = tn.plan.some(s => s.status === 'failed')
@@ -183,7 +194,7 @@ const doneOf = b => {
   if (sourcesOf(b).length) next.push(t('Cross-check this with more sources'))
   if (files.length) next.push(t('Summarise the files you made'))
   next.push(t('Put the result in a table'), t('Explain in more detail'))
-  return { summary, elapsed, steps: { done, total }, tools: tn.toolIds.length, files, suggestions: next.slice(0, 3) }
+  return { summary, elapsed, steps: { done, total }, tools: tn.calls.length, files, suggestions: next.slice(0, 3) }
 }
 
 // ---- edit and resend the last request -------------------------------------------------------------------
@@ -350,6 +361,7 @@ defineExpose({ scroller })
             <StreamText :id="b.key" :text="shortMsg(b.text)" :stream="b.fresh && !readonly" />
             <ModelChoiceCard v-for="c in b.choices || []" :key="c.key" :choice="c" :saved="savedTiers[c.model_id] || c.tiers || null"
               :readonly="readonly" @pick="emit('pick-models', c)" />
+            <KeyRequestCard v-for="k in b.keyAsks || []" :key="k.key" :request="k" :session-id="sessionId" :readonly="readonly" />
 
             <div v-if="rowsOf(b).length" class="steps">
               <div v-for="st in rowsOf(b)" :key="st.id" class="stepgrp" :class="'is-' + st.status">

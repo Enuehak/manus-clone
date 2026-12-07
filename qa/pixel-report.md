@@ -214,3 +214,12 @@ The signed-in app itself is behind Google auth, so its live `getComputedStyle` c
 3. **Lossy reference.** `last.png` is a re-encode of a WebP: flat colours ±1 level, 1-px borders ±15 levels, chroma bleed around coloured icons. This alone caps ΔE at ≈0.5 even for identical geometry.
 4. **Deliberate differences** (documented, scored, not masked): one neutral status pill instead of three account/billing pills; neutral diamond logo, "Local model", "Me"; our own card icons; card labels are our copy ("Build a website" …) which match the reference copy.
 5. Everything above is reproducible: `sh qa/run_all.sh` (e2e), `python3 qa/tools/shoot.py <url> 1920 1440 qa/shots/clone-1920`, then `python3 qa/tools/vqa.py --ref qa/live-loggedin/last.png --shot qa/shots/clone-1920.png --dom qa/shots/clone-1920.json --out qa/visual-qa/1920`.
+
+## Mobile home model menu: no longer compared with the Manus capture (intentional)
+
+Since `devin/27-key-pool-picker` the model pill and its menu show the model that is actually called
+(real name + the maker's mark, or the built-in model and "connect my API key"). The earlier
+"Manus 2.0 Max / Manus 2.0 / Manus 2.0 Lite / Manus Flex" rows and Pro badges were removed at the user's
+request, so `qa/tools/mobile_ref.py --state menu` and the header wordmark region are expected to differ from the
+reference capture. SSIM for that state was not re-measured after the change. `qa/e2e_test.py`
+(`model_picker_on_a_phone`, `key_pool_from_chat_and_home_menu`) now asserts the real-model menu instead.

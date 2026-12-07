@@ -86,7 +86,7 @@ export function apply(s,ev,d){
     case 'tool':{const prev=s.tools[d.tool_call_id];s.tools[d.tool_call_id]={...prev,...d,started_ms:prev?.started_ms??ts,ended_ms:d.status==='called'?ts:null}
       if(!prev){if(d.subagent_id)worker(s,d.subagent_id).items.push({id:d.tool_call_id,type:'tool'});else items(s,d.step_id).push({id:d.tool_call_id,type:'tool'})}
       // keep the event in s.events pointing at merged data so ComputerPanel sees the result
-      const e=s.events.find(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id];break}
+      const e=s.events.findLast(e=>e.event==='tool'&&e.data.tool_call_id===d.tool_call_id);if(e)e.data=s.tools[d.tool_call_id];break} // last: call ids restart with every run
     case 'agent_activity':if(d.kind==='takeover'){s.takeover=true;s.takeoverReason=d.reason}break
     case 'status_update':{const a=d.agent_status;if(a)s.status=a
       if(a&&a!=='waiting'){s.takeover=false;s.takeoverReason=null}
