@@ -15,10 +15,6 @@ on:
         description: 'Branch to start from'
         default: 'devin/22-integration-all'
 
-concurrency:
-  group: gemini-handoff-${{ github.event.issue.number || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   agent:
     if: >-
@@ -27,6 +23,10 @@ jobs:
         startsWith(github.event.comment.body || github.event.issue.body, '@gemini-cli') &&
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association || github.event.issue.author_association)
       )
+    # job-level, so skipped non-@gemini-cli comments never take the group and replace a queued request
+    concurrency:
+      group: gemini-handoff-${{ github.event.issue.number || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -53,7 +53,8 @@ jobs:
           git config user.name "gemini-handoff[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "gemini/${ISSUE:-run}-${{ github.run_id }}"
-          python -m pip install -q -r backend/requirements.txt pytest || true
+          python -m pip install -q -r backend/requirements.txt pytest playwright || true
+          python -m playwright install --with-deps chromium || true
           (cd frontend && npm ci --silent) || true
           [ -n "$ISSUE" ] && gh issue comment "$ISSUE" --body "Gemini handoff agent started: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
         env:
