@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import sqlite3
 import time
@@ -122,8 +123,7 @@ def test_deleted_task_memory_is_not_supplied_to_planner(workspace, use_fts):
         assert not db.x("SELECT id FROM memories_fts WHERE id=?", (removed,))
 
 
-@pytest.mark.asyncio
-async def test_task_result_is_searchable_by_title_renamed_during_run(workspace, monkeypatch):
+def test_task_result_is_searchable_by_title_renamed_during_run(workspace, monkeypatch):
     _, db = workspace
     sid = db.create_session()
 
@@ -143,7 +143,10 @@ async def test_task_result_is_searchable_by_title_renamed_during_run(workspace, 
     monkeypatch.setattr(loop, "get_llm", lambda *a, **kw: SimpleNamespace(model="mock", json=plan))
     monkeypatch.setattr(loop, "make_sandbox", lambda _: SimpleNamespace(start=start, stop=stop))
     monkeypatch.setattr(loop.Runner, "_step", step)
-    await loop.Runner(sid, thinking_mode="fast").run("Do the task")
+    async def run():
+        await loop.Runner(sid, thinking_mode="fast").run("Do the task")
+
+    asyncio.run(run())
 
     rows = relevant_memory("Borealis Ledger", db.search_memory("Borealis Ledger"))
     assert len(rows) == 1
