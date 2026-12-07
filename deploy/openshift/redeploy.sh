@@ -11,6 +11,7 @@ cp -r "$ROOT/backend/app" "$ROOT/backend/requirements.txt" "$ROOT/backend/THIRD_
 find "$TMP/be" -name __pycache__ -prune -exec rm -rf {} +
 oc start-build mc-backend --from-dir="$TMP/be" --follow --wait
 oc start-build mc-frontend --from-dir="$TMP/fe" --follow --wait
+oc patch deploy mc-backend mc-frontend --type merge -p '{"spec":{"revisionHistoryLimit":1}}'  # the sandbox caps ReplicaSets per user
 oc rollout restart deploy/mc-backend deploy/mc-frontend
 oc rollout status deploy/mc-backend --timeout=600s
 oc rollout status deploy/mc-frontend --timeout=300s

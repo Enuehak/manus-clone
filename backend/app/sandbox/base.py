@@ -1,6 +1,6 @@
 """Sandbox: local (dev/tests, subprocess in a temp dir, NO isolation) or kubernetes (one Pod per task)."""
 from __future__ import annotations
-import asyncio, os, shutil, signal, socket, time, uuid
+import asyncio, os, shutil, signal, socket, subprocess, time, uuid
 from ..config import settings
 from ..ops.workspaces import new_workspace
 
@@ -40,7 +40,9 @@ def _procs_under(path: str, *, match_command: bool = True) -> list[int]:
     try:
         names = os.listdir("/proc")
     except OSError:
-        return out
+        if os.name != "posix":
+            return out
+        return _procs_under_posix(wd, me)
     for name in names:
         if not name.isdigit():
             continue
@@ -74,6 +76,31 @@ def kill_workspace_processes(path: str, wait: float, *, match_command: bool = Tr
     while killed and time.time() < deadline and any(_alive(p) for p in killed):
         time.sleep(0.05)
     return killed
+
+
+def _procs_under_posix(wd: str, me: int) -> list[int]:
+    pids = set()
+    try:
+        r = subprocess.run(["lsof", "-nP", "-Fpn", "-d", "cwd"], capture_output=True, text=True, timeout=5)
+        pid = None
+        for line in r.stdout.splitlines():
+            if line.startswith("p") and line[1:].isdigit():
+                pid = int(line[1:])
+            elif line.startswith("n") and pid and pid != me:
+                cwd = os.path.realpath(line[1:])
+                if cwd == wd or cwd.startswith(wd + os.sep):
+                    pids.add(pid)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        r = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5)
+        for line in r.stdout.splitlines():
+            fields = line.strip().split(None, 1)
+            if len(fields) == 2 and fields[0].isdigit() and int(fields[0]) != me and wd in fields[1]:
+                pids.add(int(fields[0]))
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return sorted(pids)
 
 
 class LocalSandbox:
@@ -134,22 +161,40 @@ class LocalSandbox:
 
     async def shell(self, command: str, timeout: int = 60) -> dict:
         env = {key: value for key, value in os.environ.items() if key not in ("GEMINI_API_KEY", "GROQ_API_KEY")}
+        if os.name == "nt":
+            proc_options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        else:
+            proc_options = {"start_new_session": True}
         proc = await asyncio.create_subprocess_shell(command, cwd=self.workdir, stdout=asyncio.subprocess.PIPE,
                                                      stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL,
-                                                     start_new_session=True, env=env)
+                                                     env=env, **proc_options)
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout)
         except asyncio.TimeoutError:
-            import signal
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)  # whole process group, not just the shell
-            except ProcessLookupError:
-                pass
+            if os.name == "nt":
+                try:
+                    killer = await asyncio.create_subprocess_exec("taskkill.exe", "/PID", str(proc.pid), "/T", "/F",
+                                                                  stdout=asyncio.subprocess.DEVNULL,
+                                                                  stderr=asyncio.subprocess.DEVNULL)
+                    await killer.wait()
+                except OSError:
+                    pass
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            await proc.wait()
             return {"exit_code": -1, "output": "timeout"}
         return {"exit_code": proc.returncode, "output": out.decode(errors="replace")[-8000:]}
 
     async def read(self, path: str) -> dict:
-        with open(self._p(path)) as f:
+        with open(self._p(path), encoding="utf-8") as f:
             return {"content": f.read()[:20000]}
 
     async def read_b64(self, path: str, max_bytes: int = 5_000_000) -> str:
@@ -162,8 +207,8 @@ class LocalSandbox:
 
     async def write(self, path: str, content: str) -> dict:
         p = self._p(path); os.makedirs(os.path.dirname(p), exist_ok=True)
-        old = open(p).read() if os.path.exists(p) else None
-        with open(p, "w") as f:
+        old = open(p, encoding="utf-8").read() if os.path.exists(p) else None
+        with open(p, "w", encoding="utf-8") as f:
             f.write(content)
         return {"content": content, "old_content": old}
 
