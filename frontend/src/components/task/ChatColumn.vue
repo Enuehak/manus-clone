@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick } from 'vue'
 import ToolChip from '../thinking/ToolChip.vue'
 import WebCard from './WebCard.vue'
 import SubagentGroup from './SubagentGroup.vue'
+import ModelChoiceCard from '../models/ModelChoiceCard.vue'
 import { toolChip } from '../../lib/toolLabel.js'
 import { md } from '../../lib/markdown.js'
 import { isKo, t } from '../../lib/i18n.js'
@@ -28,7 +29,9 @@ const props = defineProps({
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
   readonly: { type: Boolean, default: false }  // shared replay: no retry / share actions
 })
-const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'branch'])
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'branch', 'pick-models'])
+// model_id -> the placement stored for it (latest `model_tiers`), so a key's card shows as saved after a reload
+const savedTiers = computed(() => { const o = {}; for (const e of props.events) if (e.event === 'model_tiers') o[e.data.model_id] = e.data.tiers || {}; return o })
 const scroller = ref(null)
 
 // ---- blocks -------------------------------------------------------------------------------
@@ -58,6 +61,10 @@ const view = computed(() => {
       // create_slides_doc: {kind: slides|doc, title, url, slides, preview:{title,bullets}} -> deck card
       if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
       ;(agent.artifacts ||= []).push({ key, ...d })
+    } else if (e.event === 'model_choices') {
+      // a key was registered: its picker card sits under the message that reports it
+      if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
+      ;(agent.choices ||= []).push({ key, ...d })
     } else if (e.event === 'step') {
       const s = cur.find(x => x.id === d.id)
       if (s) Object.assign(s, d); else cur.push({ ...d })
@@ -185,6 +192,8 @@ defineExpose({ scroller })
           <div v-else-if="b.kind === 'agent'" class="row row--agent msg">
             <div class="agent__name"><span class="logo" aria-hidden="true">◆</span><span class="who">{{ agentName.toLowerCase() }}</span><span class="badge" data-test="model-badge">{{ modelShort }}</span></div>
             <div class="md" v-html="html(b.text)" />
+            <ModelChoiceCard v-for="c in b.choices || []" :key="c.key" :choice="c" :saved="savedTiers[c.model_id] || c.tiers || null"
+              :readonly="readonly" @pick="emit('pick-models', c)" />
 
             <div v-if="rowsOf(b).length" class="steps">
               <div v-for="st in rowsOf(b)" :key="st.id" class="stepgrp" :class="'is-' + st.status">

@@ -3,7 +3,7 @@ LLM call so a run lasts long enough to screenshot mid-run. Does not edit backend
 
 Two test-seam patches for the e2e suite, both at the outside edge and both documented in qa/e2e_test.py:
   * keychat.verify: a pasted key containing the marker E2ETEST is accepted by a local stub instead of a
-    provider's /models endpoint (the whole registration path in the backend stays real; the key text is
+    provider's /models endpoint, answering with a fixed model list for that provider (the whole registration path in the backend stays real; the key text is
     still masked, encrypted and never echoed). Any real key still goes to the network as before.
   * SEARCH_ENDPOINT (run_all.sh) points web_search at qa/fixtures/ddg.html so the parser is real and the
     site's bot check is not part of the test.
@@ -23,6 +23,10 @@ _real_verify = providers.verify
 async def _verify(key, cands, base_url=None):
     if "E2ETEST" in key:  # fixture key: the provider's liveness check only
         prov = next((p for p, _ in cands if p not in ("openai_compatible",)), "anthropic")
+        if prov == "gemini":  # model picker e2e: a Gemini-shaped list incl. models that cannot chat
+            return prov, ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash",
+                          "gemini-2.0-flash-lite", "gemini-3-pro-preview", "gemini-embedding-001",
+                          "gemini-2.5-flash-preview-tts", "gemini-2.5-flash-image", "imagen-4.0-generate-001"]
         return prov, ["claude-sonnet-4-5", "claude-haiku-4-5"]
     return await _real_verify(key, cands, base_url)
 keychat.verify = _verify

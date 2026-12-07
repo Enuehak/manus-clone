@@ -9,6 +9,9 @@ import { isPhone } from './lib/viewport.js'
 import TaskView from './views/TaskView.vue'
 import ShareView from './views/ShareView.vue'
 import ModelSettings from './views/ModelSettings.vue'
+import ModelTierDialog from './components/models/ModelTierDialog.vue'
+import { syncActive } from './stores/tiers.js'
+syncActive()
 watch(()=>route.value,r=>{if(r.name==='task'&&store.current?.id!==r.id)openTask(r.id)},{immediate:true})
 </script>
 <template>
@@ -24,6 +27,7 @@ watch(()=>route.value,r=>{if(r.name==='task'&&store.current?.id!==r.id)openTask(
       <ShareView v-else-if="route.name==='share'" :token="route.token" :key="route.token"/>
       <ModelSettings v-else/>
     </main>
+    <ModelTierDialog/>
   </div>
 </template>
 <style>
