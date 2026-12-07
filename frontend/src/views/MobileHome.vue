@@ -45,7 +45,23 @@ const tips = [
 const tip = ref(1)
 const rail = ref(null)
 const onScroll = () => { const el = rail.value; if (el) tip.value = Math.round(el.scrollLeft / el.clientWidth) }
-const esc = e => { if (e.key === 'Escape') { menu.value = false; more.value = false; drawer.value = false } }
+const drawerEl = ref(null)
+let drawerBack = null
+watch(drawer, v => {
+  if (v) { drawerBack = document.activeElement; nextTick(() => drawerEl.value?.querySelector('[data-test=drawer-close]')?.focus()) }
+  else { drawerBack?.focus?.(); drawerBack = null }
+})
+const trap = e => {
+  if (e.key !== 'Tab' || !drawer.value || !drawerEl.value) return
+  const f = [...drawerEl.value.querySelectorAll('a[href],button:not([disabled]),input,[tabindex]:not([tabindex="-1"])')]
+  if (!f.length) return
+  const first = f[0], last = f[f.length - 1], a = document.activeElement
+  if (!drawerEl.value.contains(a)) { e.preventDefault(); first.focus() }
+  else if (e.shiftKey && a === first) { e.preventDefault(); last.focus() }
+  else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus() }
+}
+const esc = e => {
+  trap(e); if (e.key === 'Escape') { menu.value = false; more.value = false; drawer.value = false } }
 const away = e => {
   if (menu.value && !e.target.closest('.mmenu,.model')) menu.value = false
   if (more.value && !e.target.closest('.more,.pill.m')) more.value = false
@@ -154,7 +170,7 @@ const navFill = p => { drawer.value = false; fill(p) }
 
     <Transition name="shade"><div v-if="drawer" class="shade" @click="drawer = false"></div></Transition>
     <Transition name="slide">
-      <aside v-if="drawer" class="drawer" data-test="drawer">
+      <aside v-if="drawer" ref="drawerEl" class="drawer" role="dialog" aria-modal="true" data-test="drawer">
         <div class="dh">
           <a class="brand" href="#/" @click="drawer = false">
             <svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.600l8.4 8.4-8.4 8.400L2.6 11z M11 7.100l3.9 3.9-3.9 3.9-3.9-3.900z"/></svg>
