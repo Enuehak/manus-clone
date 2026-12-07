@@ -191,8 +191,8 @@ class Runner:
             steps = [{"id": str(x.get("id", i + 1)), "description": plan_text(x.get("description", "")), "status": "pending"}
                      for i, x in enumerate(plan.get("steps", [])[:cap])] or [{"id": "1", "description": message, "status": "pending"}]
             title = sanitize(plan.get("title") or "", limit=120, fallback=message[:40]) or message[:40]
-            db.update_session(self.sid, title=title)
-            await s.emit("title", {"title": title})
+            if db.set_automatic_title(self.sid, title):
+                await s.emit("title", {"title": title})
             if plan.get("message"):
                 msg = sanitize(plan["message"], limit=1200)
                 if msg:
@@ -210,7 +210,9 @@ class Runner:
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
             summary = final_report(steps, message)
             await s.emit("message", {"role": "assistant", "content": summary})
-            db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
+            session = db.get_session(self.sid)
+            if session:
+                db.add_memory("task_result", f"{session['title']}: {summary[:500]}", self.sid)
             await s.emit("done", {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")

@@ -34,10 +34,10 @@ def start_task(p, text):
 def wait_done(p, timeout=40000):
     expect(p.locator('.notice--done')).to_be_visible(timeout=timeout)
 
-def script(*steps):
+def script(*steps, ensure_ascii=True):
     """A prompt the mock model runs as a fixed tool sequence (backend/app/llm.py MOCK_SCRIPT).
     The planner answers with one step ("Run scripted tools") and each LLM turn calls the next entry."""
-    return 'Run this task. MOCK_SCRIPT: ' + json.dumps([list(s) for s in steps])
+    return 'Run this task. MOCK_SCRIPT: ' + json.dumps([list(s) for s in steps], ensure_ascii=ensure_ascii)
 
 @test
 def home_renders_and_fonts_offline(c):
@@ -615,6 +615,218 @@ def mobile_task_layout(c):
             p.screenshot(path=f'{A.shots}/e2e-mobile-task-{w}.png')
         finally:
             ctx.close()
+
+
+def workspace_browser(c, mobile=False):
+    return c.ctx.browser.new_context(
+        viewport={'width': 393, 'height': 695} if mobile else {'width': 1440, 'height': 900},
+        device_scale_factor=3 if mobile else 1, is_mobile=mobile, has_touch=mobile,
+        locale='ko-KR', color_scheme='dark',
+    )
+
+
+def workspace_shot(p, layout, state):
+    p.screenshot(path=f'{A.shots}/workspace-{layout}-{state}.png', animations='disabled')
+
+
+@test
+def workspace_project_and_task_controls(c):
+    with workspace_browser(c) as ctx:
+        p = ctx.new_page()
+        p.goto(BASE + '/#/')
+        client = ctx.request
+        queued = client.post(BASE + '/api/v1/sessions', data={'title': '진행 중인 검증 작업'}).json()['id']
+        client.patch(BASE + '/api/v1/sessions/' + queued, data={'title': '진행 중인 검증 작업'})
+        p.locator('[data-k=projects]').click()
+        projects = p.locator('[data-test=projects-flyout]')
+        expect(projects).to_be_visible()
+        expect(projects.locator('.new-project')).to_be_visible()
+        workspace_shot(p, 'desktop', 'sidebar')
+        projects.get_by_role('button', name='새 프로젝트', exact=True).first.click()
+        expect(p.get_by_role('dialog', name='새 프로젝트')).to_be_visible()
+        p.get_by_label('프로젝트 이름', exact=True).fill('기획 검증')
+        p.get_by_role('button', name='만들기', exact=True).click()
+        p.wait_for_url(re.compile(r'#/project/'))
+        pid = p.url.split('#/project/')[1]
+        expect(p.get_by_role('heading', name='기획 검증')).to_be_visible()
+        workspace_shot(p, 'desktop', 'project')
+        p.locator('[data-test=project-page-menu]').click()
+        workspace_shot(p, 'desktop', 'project-menu')
+        p.get_by_role('menuitem', name='프로젝트 이름 바꾸기').click()
+        p.get_by_label('프로젝트 이름', exact=True).fill('기획 검증 완료')
+        p.get_by_role('button', name='저장', exact=True).click()
+        expect(p.get_by_role('heading', name='기획 검증 완료')).to_be_visible()
+        p.locator('[data-k=tasks]').click()
+        flyout = p.locator('[data-test=tasks-flyout]')
+        flyout.locator('[data-test=task-filter]').click()
+        workspace_shot(p, 'desktop', 'filter')
+        p.get_by_role('menuitemradio', name='진행 중', exact=True).click()
+        row = flyout.locator('.task-row', has_text='진행 중인 검증 작업')
+        expect(row).to_be_visible()
+        row.locator('[data-test=task-menu]').click()
+        workspace_shot(p, 'desktop', 'task-menu')
+        p.get_by_role('menuitem', name='이름 바꾸기').click()
+        p.get_by_label('작업 이름', exact=True).fill('작업 메뉴 검증')
+        p.get_by_role('button', name='저장', exact=True).click()
+        row = flyout.locator('.task-row', has_text='작업 메뉴 검증')
+        expect(row).to_be_visible()
+        for action, checked in [('고정', '고정 해제'), ('즐겨찾기에 추가', '즐겨찾기에서 제거')]:
+            row.locator('[data-test=task-menu]').click()
+            p.get_by_role('menuitem', name=action, exact=True).click()
+            if action == '고정':
+                expect(flyout.locator('.task-row').first).to_contain_text('작업 메뉴 검증')
+            else:
+                expect(row.locator('.marked')).to_have_text('★')
+            row.locator('[data-test=task-menu]').click()
+            expect(p.get_by_role('menuitem', name=checked, exact=True)).to_be_visible()
+            p.keyboard.press('Escape')
+        flyout.locator('[data-test=task-filter]').click()
+        p.get_by_role('menuitemradio', name='즐겨찾기', exact=True).click()
+        expect(flyout.locator('.task-row')).to_have_count(1)
+        row.locator('[data-test=task-menu]').click()
+        p.get_by_role('menuitem', name='프로젝트로 이동').click()
+        p.get_by_label('프로젝트 선택').select_option(pid)
+        p.get_by_role('button', name='이동', exact=True).click()
+        expect(p.locator('.project-page .task-row')).to_contain_text('작업 메뉴 검증')
+        row.locator('[data-test=task-menu]').click()
+        p.get_by_role('menuitem', name='공유', exact=True).click()
+        p.get_by_role('button', name='공유 링크 만들기').click()
+        share = p.get_by_role('textbox', name='공유 링크')
+        expect(share).to_have_value(re.compile(r'#/share/'))
+        token = share.input_value().split('#/share/')[1]
+        assert client.get(BASE + '/api/v1/share/' + token).ok
+        p.get_by_role('button', name='공유 중지').click()
+        expect(share).not_to_be_visible()
+        assert client.get(BASE + '/api/v1/share/' + token).status == 404
+        p.reload()
+        expect(p.locator('.project-page .task-row')).to_contain_text('작업 메뉴 검증')
+        p.locator('[data-test=project-page-menu]').click()
+        p.get_by_role('menuitem', name='프로젝트 삭제').click()
+        p.get_by_role('button', name='삭제', exact=True).click()
+        expect(p.locator('[data-test=composer]')).to_be_visible()
+        p.locator('[data-k=tasks]').click()
+        flyout.locator('[data-test=task-filter]').click()
+        p.get_by_role('menuitemradio', name='프로젝트에 속하지 않은 작업').click()
+        row.locator('[data-test=task-menu]').click()
+        p.get_by_role('menuitem', name='삭제', exact=True).click()
+        p.get_by_role('button', name='삭제', exact=True).click()
+        expect(row).to_have_count(0)
+        assert client.get(BASE + '/api/v1/sessions/' + queued).status == 404
+
+
+@test
+def workspace_library_and_search_desktop_and_mobile(c):
+    p = c.page
+    sid = start_task(p, script(['generate_image', {'prompt': '검증 매출표', 'title': '검증 매출표',
+                                                  'data': {'labels': ['Q1', 'Q2'], 'values': [4, 2]}}],
+                               ['create_slides_doc', {'title': '검증 문서', 'content': '## 바람개비 테스트\n- 확인'}],
+                               ensure_ascii=False))
+    wait_done(p, 90000)
+    artifacts = [f for f in c.ctx.request.get(BASE + '/api/v1/library').json() if f['session_id'] == sid]
+    assert len(artifacts) == 2, artifacts
+    image = next(f for f in artifacts if f['mime'].startswith('image/'))
+    document = next(f for f in artifacts if f['mime'].startswith('text/html'))
+    for layout in ('desktop', 'mobile'):
+        with workspace_browser(c, mobile=layout == 'mobile') as ctx:
+            p = ctx.new_page()
+            p.goto(BASE + '/#/')
+            assert p.evaluate("navigator.language") == 'ko-KR'
+            assert p.evaluate("matchMedia('(prefers-color-scheme: dark)').matches")
+            if layout == 'mobile':
+                assert p.evaluate("devicePixelRatio") == 3
+                p.locator('[data-test=burger]').click()
+                drawer = p.locator('[data-test=drawer]')
+                expect(drawer).to_be_visible()
+                task = drawer.locator(f'.task-row:has(a[href="#/task/{sid}"])')
+                expect(task).to_be_attached()
+                workspace_shot(p, layout, 'sidebar')
+                task.locator('[data-test=task-menu]').click()
+                workspace_shot(p, layout, 'task-menu')
+                p.keyboard.press('Escape')
+                drawer.locator('[data-test=task-filter]').click()
+                workspace_shot(p, layout, 'filter')
+                p.keyboard.press('Escape')
+                drawer.get_by_role('button', name='새 프로젝트', exact=True).first.click()
+                p.get_by_label('프로젝트 이름', exact=True).fill('휴대폰 검증 프로젝트')
+                p.get_by_role('button', name='만들기', exact=True).click()
+                expect(p.get_by_role('heading', name='휴대폰 검증 프로젝트')).to_be_visible()
+                workspace_shot(p, layout, 'project')
+                p.locator('[data-test=project-page-menu]').click()
+                workspace_shot(p, layout, 'project-menu')
+                p.keyboard.press('Escape')
+                p.locator('[data-test=burger]').click()
+                drawer.get_by_role('button', name='라이브러리', exact=True).click()
+            else:
+                p.locator('[data-k=library]').click()
+            expect(p.get_by_role('heading', name='라이브러리')).to_be_visible()
+            img = p.get_by_role('button', name=image['name'], exact=True)
+            expect(img).to_be_visible()
+            p.wait_for_function("name => [...document.images].some(i => i.closest('button')?.title === name && i.naturalWidth > 0)", arg=image['name'])
+            workspace_shot(p, layout, 'library-grid')
+            p.get_by_role('button', name='목록 보기', exact=True).click()
+            expect(p.locator('[data-test=library-list]').first).to_be_visible()
+            workspace_shot(p, layout, 'library-list')
+            img.click()
+            preview = p.get_by_role('dialog', name='파일 미리보기')
+            expect(preview.get_by_role('img', name=image['name'])).to_be_visible()
+            p.wait_for_function("() => document.querySelector('dialog[open] img')?.naturalWidth > 0")
+            workspace_shot(p, layout, 'library-preview')
+            p.keyboard.press('Escape')
+            p.get_by_role('button', name=document['name'], exact=True).click()
+            expect(preview.frame_locator('iframe').get_by_text('바람개비 테스트')).to_be_visible()
+            preview.get_by_role('button', name='닫기').click()
+            if layout == 'desktop':
+                star = p.get_by_role('button', name='즐겨찾기: ' + image['name'])
+                star.click()
+                expect(star).to_have_attribute('aria-pressed', 'true')
+                p.reload()
+                p.get_by_role('button', name='내 즐겨찾기').click()
+                expect(star).to_have_attribute('aria-pressed', 'true')
+                expect(p.get_by_role('button', name=document['name'], exact=True)).to_have_count(0)
+                p.keyboard.press('Control+k')
+            else:
+                p.locator('[data-test=burger]').click()
+                p.locator('[data-test=drawer]').get_by_role('button', name='검색', exact=True).click()
+            query = p.get_by_role('combobox', name='작업 검색…')
+            expect(query).to_be_focused()
+            query.fill('검증 매출표')
+            result = p.get_by_role('option', name=re.compile('검증 매출표'))
+            expect(result).to_be_visible()
+            workspace_shot(p, layout, 'search')
+            query.press('ArrowDown')
+            query.press('Enter')
+            p.wait_for_url(re.compile(r'#/task/' + sid))
+
+
+@test
+def workspace_project_task_title_keeps_boundary_emoji(c):
+    p = c.page
+    project = c.ctx.request.post(BASE + '/api/v1/projects', data={'name': 'Unicode title regression'}).json()
+    p.goto(BASE + '/#/project/' + project['id'])
+    title = 'a' * 59 + '😀'
+    p.locator('textarea').fill(title + ' rest of the prompt')
+    with p.expect_response(lambda r: r.url.endswith('/api/v1/sessions') and r.request.method == 'POST') as created:
+        p.locator('textarea').press('Enter')
+    assert created.value.status == 201
+    assert created.value.json()['title'] == title
+    p.wait_for_url(re.compile(r'#/task/' + created.value.json()['id']))
+    wait_done(p)
+
+
+@test
+def workspace_deleted_task_link_cannot_send_messages(c):
+    task = c.ctx.request.post(BASE + '/api/v1/sessions', data={'title': 'Deleted task fixture'}).json()
+    assert c.ctx.request.delete(BASE + '/api/v1/sessions/' + task['id']).status == 204
+    c.page.goto(BASE + '/#/task/' + task['id'])
+    expect(c.page.get_by_role('alert')).to_have_text('This task has been deleted.')
+    expect(c.page.get_by_role('textbox', name='Message')).to_have_count(0)
+    assert any(f.get('code') == 404 for f in c.recv)
+    assert not any(f.get('type') == 'chat' for f in c.sent)
+
+    other = c.ctx.request.post(BASE + '/api/v1/sessions', data={'title': 'Existing task fixture'}).json()
+    c.page.evaluate("id => { location.hash = '#/task/' + id }", other['id'])
+    expect(c.page.get_by_role('alert')).to_have_count(0)
+    expect(c.page.get_by_role('textbox', name='Message')).to_be_editable()
 
 
 def main():
