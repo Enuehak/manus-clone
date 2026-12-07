@@ -601,6 +601,7 @@ def manual_verification_code_pauses_until_submitted(c):
         finish.click()
     assert early.value.status == 409
     expect(p.get_by_role('alert')).to_contain_text('아직 사용자 인증이 필요')
+    p.screenshot(path=f'{A.shots}/manual-verification-ko.png')
 
     field = p.locator('[data-test=live-type]')
     expect(field).to_have_attribute('type', 'password')
