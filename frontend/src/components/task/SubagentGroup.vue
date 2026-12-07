@@ -64,7 +64,7 @@ const shortResult = w => {
 </template>
 
 <style scoped>
-.sa{margin:6px 0 4px;padding-left:10px;border-left:1px dashed rgba(0,0,0,.12);max-width:100%}
+.sa{margin:6px 0 4px;padding-left:10px;border-left:1px dashed var(--a12);max-width:100%}
 .sa__head{display:flex;align-items:center;gap:6px;height:22px;color:var(--text-3);font-size:12px;line-height:16px}
 .sa__ico{width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .sa__title{flex:none;font-weight:500;color:var(--text-2)}
@@ -73,7 +73,7 @@ const shortResult = w => {
 .sa__row{display:flex;align-items:center;gap:6px;min-height:24px;min-width:0}
 .sa__wico{width:13px;height:13px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--text-2)}
 .sa__check{width:15px;height:15px;border-radius:9999px;background:var(--fill-tsp);display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
-.sa__fail{width:15px;height:15px;border-radius:50%;background:#f25a5a14;color:var(--err);font-size:10px;display:inline-flex;align-items:center;justify-content:center}
+.sa__fail{width:15px;height:15px;border-radius:50%;background:var(--err-tsp);color:var(--err);font-size:10px;display:inline-flex;align-items:center;justify-content:center}
 .sa__task{font-size:13px;line-height:19px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
 .sa__id{flex:none;font-family:var(--font-mono);font-size:11px;line-height:16px;color:var(--text-3);opacity:.8}
 .sa__body{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:2px 0 2px 19px;min-width:0}

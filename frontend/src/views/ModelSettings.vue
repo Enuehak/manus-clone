@@ -47,6 +47,6 @@ label{display:flex;flex-direction:column;gap:6px;font-size:14px}input{border:1px
 .models{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .models label{flex-direction:row;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:var(--card);cursor:pointer}
 .models li.on label{border-color:var(--accent)}.models input{width:auto}
-.det{margin:0;font-size:14px;color:var(--accent)}.btn{align-self:flex-start;background:var(--text);color:#fff;border:0;border-radius:10px;padding:9px 16px}.btn:disabled{opacity:.4}
+.det{margin:0;font-size:14px;color:var(--accent)}.btn{align-self:flex-start;background:var(--text);color:var(--on-black);border:0;border-radius:10px;padding:9px 16px}.btn:disabled{opacity:.4}
 .err{margin:0;color:#e5484d;font-size:14px}.okmsg{margin:0;color:var(--ok);font-size:14px}
 </style>

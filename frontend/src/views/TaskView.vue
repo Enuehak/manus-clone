@@ -164,7 +164,7 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .ttl{position:absolute;left:0;right:0;margin:0;padding:0 240px;text-align:center;font-size:16px;line-height:22px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .hr{position:relative;margin-left:auto;display:flex;align-items:center;gap:8px;z-index:1}
 .ib{width:32px;height:32px;border:0;background:none;border-radius:8px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}
-.ib:hover{background:rgba(0,0,0,.04)}
+.ib:hover{background:var(--a04)}
 .task.split .ttl{position:static;padding:0;text-align:left;flex:1;min-width:0;margin-left:-4px}
 .task.split .model{display:none}
 /* chat column */
@@ -173,24 +173,24 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .bbar{width:calc(100% - 48px);max-width:776px;margin:0 auto;pointer-events:auto}
 .thinking{padding:0 12px 8px;font-size:14px;color:var(--text-3)}
 .planner{margin-bottom:-20px;position:relative;z-index:2}
-.inp{position:relative;display:flex;align-items:center;gap:8px;height:56px;border:1px solid var(--border);border-radius:12px;background:#fff;padding:9px 12px 9px 16px;box-shadow:0 8px 16px rgba(0,0,0,.02)}
+.inp{position:relative;display:flex;align-items:center;gap:8px;height:56px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:9px 12px 9px 16px;box-shadow:0 8px 16px rgba(0,0,0,.02)}
 .inp input{flex:1;border:0;outline:0;font:inherit;font-size:16px;line-height:24px;background:transparent;min-width:0;color:var(--text);padding:0}
 .inp input::placeholder{color:var(--text-disable)}
 .send,.stop{width:32px;height:32px;border-radius:9999px;border:0;color:#fff;flex:none;display:inline-flex;align-items:center;justify-content:center}
-.send{background:var(--fill-tsp);color:#8a8a8a;cursor:default}
-.send.on{background:var(--btn-black);color:#fff;cursor:pointer}
+.send{background:var(--fill-tsp);color:var(--text-4);cursor:default}
+.send.on{background:var(--btn-black);color:var(--on-black);cursor:pointer}
 .stop{background:var(--btn-black)}
 /* computer half */
 .computer{position:relative;min-width:0;height:100%;overflow:hidden}
 .pc-enter-active,.pc-leave-active{transition:opacity var(--dur-panel) var(--ease-panel)}
 .pc-enter-from,.pc-leave-to{opacity:0}
-.filesdialog{animation:th-fade-in var(--dur-mask) ease both;position:absolute;inset:0;background:rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;padding:24px}
-.fd{animation:th-fade-in var(--dur-dialog) var(--ease-out-quint) both;width:420px;max-width:100%;max-height:80%;background:#fff;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:10px;gap:2px;overflow:auto}
+.filesdialog{animation:th-fade-in var(--dur-mask) ease both;position:absolute;inset:0;background:var(--mask);display:flex;align-items:center;justify-content:center;padding:24px}
+.fd{animation:th-fade-in var(--dur-dialog) var(--ease-out-quint) both;width:420px;max-width:100%;max-height:80%;background:var(--surface);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:10px;gap:2px;overflow:auto}
 .fd header{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 4px 0 8px;background:none}
 .fd header b{font-size:14px;font-weight:600}
 .fd header button{border:0;background:none;color:var(--text-3);width:24px;height:24px;border-radius:6px}
 .fdrow{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:none;border-radius:8px;padding:8px;font:inherit}
-.fdrow:hover{background:rgba(0,0,0,.04)}
+.fdrow:hover{background:var(--a04)}
 .fdname{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fdmeta{font-size:12px;line-height:16px;color:var(--text-3)}
 .fdempty{color:var(--text-3);font-size:14px;padding:8px;margin:0}
