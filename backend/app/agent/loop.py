@@ -210,7 +210,9 @@ class Runner:
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
             summary = final_report(steps, message)
             await s.emit("message", {"role": "assistant", "content": summary})
-            db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
+            session = db.get_session(self.sid)
+            if session:
+                db.add_memory("task_result", f"{session['title']}: {summary[:500]}", self.sid)
             await s.emit("done", {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")

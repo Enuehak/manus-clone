@@ -1,10 +1,12 @@
 import base64
 import sqlite3
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent import loop
 from app.agent.loop import relevant_memory
 from app.agent.tools import save_generated, save_screenshot
 from app.config import settings
@@ -118,6 +120,35 @@ def test_deleted_task_memory_is_not_supplied_to_planner(workspace, use_fts):
     assert removed not in {row["id"] for row in db.list_memories()}
     if use_fts:
         assert not db.x("SELECT id FROM memories_fts WHERE id=?", (removed,))
+
+
+@pytest.mark.asyncio
+async def test_task_result_is_searchable_by_title_renamed_during_run(workspace, monkeypatch):
+    _, db = workspace
+    sid = db.create_session()
+
+    async def plan(_):
+        return {"title": "Obsolete Label", "steps": [{"description": "Independent step"}]}
+
+    async def start():
+        return {}
+
+    async def stop():
+        pass
+
+    async def step(*_):
+        db.update_session(sid, title="Borealis Ledger", manual_title=True)
+        return True, "Synthetic summary"
+
+    monkeypatch.setattr(loop, "get_llm", lambda *a, **kw: SimpleNamespace(model="mock", json=plan))
+    monkeypatch.setattr(loop, "make_sandbox", lambda _: SimpleNamespace(start=start, stop=stop))
+    monkeypatch.setattr(loop.Runner, "_step", step)
+    await loop.Runner(sid, thinking_mode="fast").run("Do the task")
+
+    rows = relevant_memory("Borealis Ledger", db.search_memory("Borealis Ledger"))
+    assert len(rows) == 1
+    assert rows[0]["session_id"] == sid and rows[0]["content"].startswith("Borealis Ledger: ")
+    assert not db.search_memory("Obsolete Label")
 
 
 def test_search_title_and_message_content(workspace):
