@@ -1,0 +1,7 @@
+[
+  {"job_id": "win-chain", "mode": "shell", "runner_os": "windows-latest", "command": "echo windows-ok; python -V"},
+  {"job_id": "win-pytest-workers", "mode": "shell", "runner_os": "windows-latest", "workdir": "repo", "timeout_seconds": 1200, "command": "pip install -q -r backend/requirements-dev.txt; python -m pytest tests/test_worker_modules.py tests/test_distributed_workers.py -q -p no:warnings"},
+  {"job_id": "win-vite-build", "mode": "shell", "runner_os": "windows-latest", "workdir": "repo", "timeout_seconds": 1200, "command": "cd frontend; npm ci --no-audit --no-fund; npx vite build"},
+  {"job_id": "linux-pytest-all", "mode": "shell", "runner_os": "ubuntu-latest", "workdir": "repo", "timeout_seconds": 1800, "command": "pip install -q -r backend/requirements-dev.txt && python -m playwright install --with-deps chromium >/dev/null && python -m pytest tests -q -p no:warnings"},
+  {"job_id": "linux-vite-build", "mode": "shell", "runner_os": "ubuntu-latest", "workdir": "repo", "timeout_seconds": 1200, "command": "cd frontend && npm ci --no-audit --no-fund && npx vite build"}
+]

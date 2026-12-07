@@ -768,6 +768,7 @@ def test_ws_subagents_dispatch_to_remote_worker(monkeypatch):
     assert TOKEN not in json.dumps(evs)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="local sandbox shell_exec needs bash")
 def test_ws_subagents_local_when_dispatch_off(monkeypatch):
     monkeypatch.setattr(settings, "worker_mode", "off")
     dw.reset()

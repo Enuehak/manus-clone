@@ -1,0 +1,106 @@
+name: worker-fanout
+
+# Parallel fan-out of worker jobs: one matrix leg per payload, each on its own runner.
+#   inputs.fanout_id  id for this batch (run-name worker-fanout-<id>)
+#   inputs.jobs       JSON array of payloads, each {"job_id","mode","command",...,"runner_os"?}; no credentials
+# Also runs on a push to worker-run/** with the same array in qa/worker-jobs.json, for callers that can
+# push but hold no actions:write token.
+# Every leg uploads worker-result-<job_id>/result.json, the same contract as worker-dispatch.yml.
+run-name: "worker-fanout-${{ inputs.fanout_id || github.ref_name }}"
+
+on:
+  push:
+    branches: ["worker-run/**"]
+  workflow_dispatch:
+    inputs:
+      fanout_id:
+        description: "batch id"
+        required: true
+        type: string
+      jobs:
+        description: "JSON array of job payloads"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        env:
+          JOBS: ${{ inputs.jobs }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          raw = os.environ.get("JOBS") or open("qa/worker-jobs.json", encoding="utf-8").read()
+          jobs = json.loads(raw)
+          assert isinstance(jobs, list) and jobs and all(isinstance(j, dict) and j.get("job_id") for j in jobs)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("jobs=" + json.dumps(jobs, separators=(",", ":")) + "\n")
+          PY
+
+  run:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    name: ${{ matrix.job.job_id }}
+    runs-on: ${{ matrix.job.runner_os || 'windows-latest' }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install worker dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run worker job
+        continue-on-error: true
+        env:
+          PYTHONPATH: backend
+          DATA_DIR: ${{ runner.temp }}/data
+          SANDBOX_MODE: local
+          SCHEDULER_ENABLED: "0"
+          MC_WORKER_PAYLOAD: ${{ toJSON(matrix.job) }}
+          MC_WORKER_NAME: gha-${{ github.run_id }}-${{ strategy.job-index }}
+          MC_WORKER_REPO: ${{ github.workspace }}
+          MC_WORKER_LLM_MODEL: ${{ vars.MC_WORKER_LLM_MODEL }}
+          MC_WORKER_LLM_API_KEY: ${{ secrets.MC_WORKER_LLM_API_KEY }}
+          MC_WORKER_LLM_API_BASE: ${{ vars.MC_WORKER_LLM_API_BASE }}
+        run: python -m app.workers.entrypoint --env --result-out result.json
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-result-${{ matrix.job.job_id }}
+          path: result.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Fail the job when the payload failed
+        run: |
+          $r = Get-Content result.json -Raw | ConvertFrom-Json
+          Write-Host "status=$($r.status) exit_code=$($r.exit_code) elapsed_ms=$($r.elapsed_ms)"
+          if ($r.status -ne 'completed') { exit 1 }
