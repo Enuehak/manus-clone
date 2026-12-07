@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 import pytest
+from qa.patterns.checks import browser_controls
 
 BROWSERD = os.path.join(os.path.dirname(__file__), "..", "backend", "app", "sandbox", "browserd.py")
 
@@ -25,7 +26,12 @@ class FakePage:
         self.calls = []
         self.timeout = None
         self.captcha = False
-        self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)))
+        self.elements = []
+        self.mouse = SimpleNamespace(
+            click=lambda x, y: self.calls.append(("mouse.click", x, y)),
+            move=lambda x, y: self.calls.append(("mouse.move", x, y)),
+            wheel=lambda dx, dy: self.calls.append(("mouse.wheel", dx, dy)),
+        )
 
     def evaluate(self, js, selector):
         return self.captcha
@@ -34,10 +40,12 @@ class FakePage:
         return False
 
     def locator(self, selector):
-        def wait_for(**_):
+        def wait_for(state, **_):
+            self.calls.append(("wait_for", selector, state))
             if selector == "#missing":
                 raise TimeoutError("selector #missing not found")
-        return SimpleNamespace(first=SimpleNamespace(wait_for=wait_for, click=lambda: self.click(selector),
+        return SimpleNamespace(element_handles=lambda: self.elements,
+                               first=SimpleNamespace(wait_for=wait_for, click=lambda: self.click(selector),
                                fill=lambda text: self.fill(selector, text), press=lambda key: self.press(selector, key)))
 
     def set_default_timeout(self, ms):
@@ -89,6 +97,7 @@ def load_browserd(monkeypatch):
         def launch(self, **kw):
             launched.update(kw)
             context = SimpleNamespace(pages=[page], new_page=lambda: page, set_default_timeout=page.set_default_timeout)
+            page.context = context
             return SimpleNamespace(new_context=lambda **kw2: context)
 
     fake.sync_playwright = lambda: SimpleNamespace(start=lambda: SimpleNamespace(chromium=Chromium()))
@@ -186,6 +195,12 @@ def test_captcha_blocks_agent_only_until_explicit_clearance(daemon):
     assert daemon.bd._post(click)["requires_user"] == "captcha"
     assert daemon.bd._post({"action": "challenge_status"})["requires_user"] is None
     assert "requires_user" not in daemon.bd._post(click)
+
+
+def test_browser_controls(daemon):
+    popup = FakePage()
+    popup.url = "https://example.invalid/popup"
+    browser_controls(daemon.bd._post, daemon.page, popup)
 
 
 def test_close_answers_and_would_end_the_process(daemon, monkeypatch):

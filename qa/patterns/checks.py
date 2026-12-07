@@ -1,8 +1,33 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
 
 from app.agent import recovery, web
+
+
+def browser_controls(post, page, popup):
+    def element(label, visible):
+        return SimpleNamespace(
+            is_visible=lambda: visible,
+            evaluate=lambda _: label,
+            wait_for_element_state=lambda state, **_: page.calls.append(("element.wait", label, state)),
+            click=lambda: page.context.pages.append(popup),
+        )
+
+    page.elements = [element("Hidden control", False), element("Open popup", True)]
+    assert post({"action": "inspect"})["elements"] == [{"index": 1, "label": "Open popup"}]
+    assert "error" not in post({"action": "wait", "index": 1})
+    assert ("element.wait", "Open popup", "visible") in page.calls
+    assert "error" not in post({"action": "wait", "selector": "#missing", "alternatives": ["#ready"]})
+    assert page.calls[-3:-1] == [("wait_for", "#missing", "visible"), ("wait_for", "#ready", "visible")]
+    assert "error" not in post({"action": "scroll", "dy": 320, "x": 20, "y": 30})
+    assert page.calls[-3:-1] == [("mouse.move", 20.0, 30.0), ("mouse.wheel", 0, 320.0)]
+    opened = post({"action": "click", "index": 1})
+    assert opened["popup"] is True and opened["url"] == popup.url
+    assert ("wait_for_load_state", "domcontentloaded") in popup.calls
+    assert post({"action": "screenshot"})["url"] == popup.url
+    assert "error" in post({"action": "wait", "index": 1})
 
 
 async def search_changes_source():

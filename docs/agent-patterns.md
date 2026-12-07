@@ -34,7 +34,7 @@
 |---|---|---|---|
 | All-Hands-AI/OpenHands | `ac72fb50e0d53d3f45f821bfd9c819b3c7e41161` / MIT | Canvas의 서버 SDK `8d806dc2013070807f9666785c4e3f463ea1708a`, `context/condenser`: 오래된 컨텍스트 축약 | 축약 원리 반영: `backend/app/agent/recovery.py`, C. SDK 목표 판정 및 SDK 직접 통합은 미반영. |
 | FoundationAgents/OpenManus | `3309bf4e416fb1c74b008f3e86494439a31bad53` / MIT | `app/agent/base.py`: 동일 응답 정체 탐지 | 반복 도구 호출 차단 반영: `backend/app/agent/loop.py`, R. 동일 메시지 개수 휴리스틱은 미반영: 도구와 인자를 비교한다. |
-| browser-use/browser-use | `51b3cf3062e88fb3aec5223ef8ec6e47bf58dac9` / MIT | `agent/loop.py`, `ax.py`: 종료 시 부분 결과, 접근성 트리 인덱스 | 기한 반영: `backend/app/agent/recovery.py`, B. 요소 번호·대기·스크롤·팝업은 구현했지만 이 비교의 결정적 QA에는 미반영. REPL 및 접근성 트리 이전도 미반영. |
+| browser-use/browser-use | `51b3cf3062e88fb3aec5223ef8ec6e47bf58dac9` / MIT | `agent/loop.py`, `ax.py`: 종료 시 부분 결과, 접근성 트리 인덱스 | 기한 반영: `backend/app/agent/recovery.py`, B. 요소 번호·대기·스크롤·팝업 반영: `backend/app/sandbox/browserd.py`, D. REPL 및 접근성 트리 이전은 미반영. |
 | huggingface/smolagents | `d70f95ee6f03f670b05db903504b5d4c31d388c2` / Apache-2.0 | `agents.py`: 실행 중 계획 갱신, 최종 검사 | 재계획 반영: `backend/app/agent/loop.py`, R. 주기적 갱신은 미반영: 관측된 실패 후에만 재계획한다. |
 | agent0ai/agent-zero | `a6e41ca5330af21371f15fc62798f09f0393eedb` / MIT | `plugins/_memory`, `plugins/_chat_compaction`: 장기 기억 회수와 문맥 정리 | `backend/app/agent/loop.py`, `backend/app/db.py`(기존 FTS5), `backend/app/agent/recovery.py`, M·C. 벡터 저장소는 미반영. |
 | cline/cline | `fa6a3452b84b64cf6b04c59aebdb42f1386c540a` / 루트 Apache-2.0 | `sdk/packages/core/src/extensions/context`: 컨텍스트 제한 | `backend/app/agent/recovery.py`, C. 공급자별 빈 응답 재시도는 미반영: 기존 모델 어댑터 유지. |
@@ -49,7 +49,7 @@
 | google/adk-python | `c6e23e1e79444b4d6958646dc655c6af5ad2104c` / Apache-2.0 | `src/google/adk/apps/compaction.py`: 슬라이딩 윈도 및 토큰 상한 내 이벤트 축약 | `backend/app/agent/recovery.py`, C. 별도 LLM 요약 이벤트는 미반영: 추가 호출 없이 이전 관찰을 압축한다. |
 | OpenInterpreter/open-interpreter | `cc09c2e27612fd23e3247d7e390d53a3a4bcb4d9` / Apache-2.0 | 현재 Rust/Codex 포크의 `codex-rs/core/src/tools/orchestrator.rs`: 승인 요청 후에만 해당 작업을 수행 | 사람 우선 게이트 원리를 CAPTCHA에 반영: `backend/app/agent/loop.py`, `backend/app/sandbox/browserd.py`, H. 셸 권한 승인 프로토콜은 미반영. |
 | pydantic/pydantic-ai | `3c33b26bc671a6c4bd9f064cb03fc380eff27394` / MIT | `pydantic_ai_slim/pydantic_ai/usage.py`: 요청·도구 호출을 예산으로 제한 | `backend/app/agent/recovery.py`, B. 공급자 토큰 사용량 연동은 미반영: 현재는 바이트 추정치. |
-| browserbase/stagehand | `e9c01b35120b944ed9fd92c5b86d1797ec577c87` / MIT | `packages/extension/services/actService.ts`: 동작 실패 후 새 페이지 스냅샷으로 재선택 | 자동 DOM·LLM 재선택은 미반영. 우리 대체 선택자 지원은 명시적 후보 순회이며, 이 비교의 결정적 QA에는 미반영. |
+| browserbase/stagehand | `e9c01b35120b944ed9fd92c5b86d1797ec577c87` / MIT | `packages/extension/services/actService.ts`: 동작 실패 후 새 페이지 스냅샷으로 재선택 | 명시적 대체 선택자 순회 반영: `backend/app/sandbox/browserd.py`, D. 자동 DOM·LLM 재선택은 미반영. |
 | FoundationAgents/MetaGPT | `11cdf466d042aece04fc6cfd13b28e1a70341b1f` / MIT | `metagpt/roles/role.py`: 제한된 think/act 반복 횟수 | `backend/app/agent/loop.py`, `backend/app/agent/recovery.py`, B. 고정 직무와 SOP는 미반영. |
 | continuedev/continue | `5522c6f44ca0ac3528b37244818fbfa39b5af470` / Apache-2.0 | `core/llm/countTokens.ts`: 시스템 및 마지막 상호작용을 남기고 오래된 메시지를 정리 | `backend/app/agent/recovery.py`, C. 공급자별 토크나이저는 미반영. |
 
@@ -57,4 +57,5 @@
 - 공개 소스만 비교했다. Manus·Devin·Operator의 비공개 코드나 유출 프롬프트, CAPTCHA 우회/외부 풀이, DeepAI는 사용하지 않았다.
 - **R**(동일 호출 차단, 대안 도구·전략), **M**(새 작업의 FTS5 기억 회수), **H**(사람 인계·이른 재개 거부·인계 후 완료): [결정적 전후 측정](../qa/patterns/measure.py).
 - **C**(목표와 최신 근거를 보존하는 축약), **B**(시간·추정 토큰 한도), 검색원 전환: [가짜 입력·도구 검사](../qa/patterns/checks.py). 이 검사는 현재 코드에 대한 단언이며 전후 수치로 환산하지 않았다. 실제 값과 미측정 범위는 [측정 결과](../qa/patterns/results.md)를 참조한다.
+- **D**(보이는 요소 인덱싱, 인덱스 및 대체 선택자로 대기, 스크롤 전달, 팝업 전환 및 이전 인덱스 폐기): [브라우저 데몬 검사](../tests/test_browserd_unit.py)의 `test_browser_controls`에서 가짜 Playwright 페이지로 검증한다.
 - 사용자 본인 IMAP 연동과 이메일 인증코드 자동 입력은 미반영이다.
