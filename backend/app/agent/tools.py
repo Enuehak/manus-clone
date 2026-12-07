@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64, json, os, shutil, subprocess, sys, time, uuid
 from contextlib import nullcontext
 from ..config import settings
-from . import media, web
+from . import media, playbooks, web
 
 TOOLS = {
     "shell_exec": "Run a bash command in your computer's working folder. args: {command, timeout?: seconds<=120}",
@@ -26,6 +26,7 @@ TOOLS = {
     "preview_port": "Make a web server you started (listening on 0.0.0.0:<port>) viewable by the user. args: {port}",
     "spawn_subagents": "Split independent work across parallel workers; results are merged. args: {tasks: [str, ...]}",
     "schedule_task": "Schedule a task to run later or repeatedly. args: {prompt, delay_seconds?, interval_seconds?}",
+    "chaehomdan": "Korean 체험단 (product-testing campaign) playbook: eligible platforms, the exclusion rules, the application steps and when to hand over to the user. args: {platform?, campaign?, limit?}",
     "generate_image": "Create an image for the user: a data chart, a flow diagram or a designed poster. args: {prompt, title?, subtitle?, kind?: auto|chart|diagram|poster, data?: {labels:[str], values:[num], chart?: bar|line|donut}, steps?: [str], width?, height?}",
     "create_slides_doc": "Create a slide deck or a document the user can open. args: {title, kind?: slides|doc, slides?: [{title, bullets:[str]}], content?: markdown (## or --- starts a slide)}",
     "message_notify": "Send a short progress note to the user. args: {text}",
@@ -36,7 +37,7 @@ TOOLKIT = {"shell_exec": "shell", "file_read": "file", "file_write": "file", "me
            "generate_image": "image", "create_slides_doc": "deck",
            "message_ask_user": "message", "step_complete": "plan", "code_exec": "code",
            "web_search": "search", "web_fetch": "fetch", "preview_port": "preview",
-           "spawn_subagents": "subagent", "schedule_task": "schedule",
+           "spawn_subagents": "subagent", "schedule_task": "schedule", "chaehomdan": "chaehomdan",
            **{t: "browser" for t in TOOLS if t.startswith("browser_")}}
 SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_user", "schedule_task")]
 
@@ -46,6 +47,10 @@ SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_
 # other real tool still runs (see loop._act), it just isn't advertised in the prompt.
 ESSENTIAL_TOOLS = ("shell_exec", "file_read", "file_write", "step_complete")
 TOOL_GROUPS: dict[str, tuple[str, ...]] = {
+    # the playbook group sits first: a 체험단 request also matches "신청" and would otherwise be
+    # pushed out of the prompt by the browser tools
+    "chaehomdan": ("체험단", "리뷰단", "기자단", "레뷰", "리뷰플레이스", "리뷰노트", "클라우드리뷰", "디너의여왕",
+                    "campaign", "제품 협찬"),
     "browser": ("web", "browse", "website", "click", "screenshot", "chromium", "page", "login", "form", "sign up", "웹",
                 "사이트", "브라우저", "브라저", "클릭", "쿨릭", "누르", "눌러", "입력", "캡처", "로그인", "신청", "가입"),
     "code": ("python", "node", "script", "code", "코드", "스크립트", "계산", "파싱"),
@@ -64,7 +69,7 @@ GROUP_TOOLS: dict[str, tuple[str, ...]] = {
                 "browser_screenshot", "browser_inspect"),
     "code": ("code_exec",), "search": ("web_search",), "fetch": ("web_fetch",),
     "preview": ("preview_port",), "subagent": ("spawn_subagents",), "schedule": ("schedule_task",),
-    "image": ("generate_image",), "deck": ("create_slides_doc",),
+    "image": ("generate_image",), "deck": ("create_slides_doc",), "chaehomdan": ("chaehomdan",),
 }
 
 
@@ -416,6 +421,8 @@ async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
         return await create_slides_doc(args, ctx)
     if name == "schedule_task":
         return schedule_task(args, getattr(ctx, "sid", ""))
+    if name == "chaehomdan":
+        return playbooks.checklist(args)
     raise ValueError(f"unknown tool {name}")
 
 

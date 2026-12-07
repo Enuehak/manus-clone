@@ -17,6 +17,7 @@ export function toolChip(t={}){
   if(f==='browser_extract') return {tool:'browser',verb:'Reading page',arg:a.url||''}
   if(f==='browser_screenshot') return {tool:'browser',verb:'Viewing page',arg:a.url||''}
   if(t.name==='browser') return {tool:'browser',verb:'Browsing',arg:a.url||''}
+  if(f==='chaehomdan'||t.name==='chaehomdan') return {tool:'search',verb:'Checking campaign rules',arg:a.campaign||a.platform||''}
   if(t.name==='preview') return {tool:'browser',verb:'Exposing port',arg:String(a.port||'')}
   if(t.name==='subagent') return {tool:'other',verb:'Running sub-tasks',arg:''}
   if(t.name==='schedule') return {tool:'other',verb:'Scheduling task',arg:a.prompt||''}

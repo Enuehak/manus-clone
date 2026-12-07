@@ -79,7 +79,7 @@ const view = computed(() => {
       // thinking events are the live thought stream: pre-plan ones (step_id null) used to land in a bucket
       // nobody rendered, so the agent looked silent until its first tool. They now hang under the message.
       if (!agent) { agent = { kind: 'agent', key, text: '', attachments: [], plan: null }; out.push(agent) }
-      if (d.text) (agent.thoughts ||= []).push({ key, text: d.text, detail: d.detail || '', step: d.step_id ?? null, deep: d.depth === 'deep', retry: !!d.retry })
+      if (d.text) (agent.thoughts ||= []).push({ key, text: d.text, detail: d.detail || '', step: d.step_id ?? null, deep: d.depth === 'deep', retry: !!d.retry, meta: d.meta || null })
     } else if (e.event === 'step') {
       const s = cur.find(x => x.id === d.id)
       if (s) Object.assign(s, d); else cur.push({ ...d })
@@ -87,6 +87,10 @@ const view = computed(() => {
     } else if (e.event === 'agent_activity') {
       out.push({ kind: 'activity', key, activity: d.kind, count: d.count, reason: d.reason })
     } else if (e.event === 'wait') {
+      if (agent) agent.wait = true
+    } else if (e.event === 'needs_user_action') {
+      // the agent stopped for a decision only the user can make (money, deletion, a password, identity)
+      out.push({ kind: 'user-action', key, action: d.kind || 'confirm', text: d.text || '' })
       if (agent) agent.wait = true
     } else if (e.event === 'done') {
       if (agent) agent.done = true
@@ -103,7 +107,16 @@ const activityLabels = {
   retry: 'Retrying with a different approach',
   replan: 'Changing strategy',
   memory: 'Using related memories',
-  takeover: 'Human confirmation required'
+  takeover: 'Human confirmation required',
+  escalate: 'Thinking one level deeper',
+  playbook: 'Applying the campaign rules'
+}
+const actionLabels = {
+  payment: 'Payment needs your approval',
+  destructive: 'Deletion needs your approval',
+  credentials: 'Password change needs your approval',
+  verification: 'Identity check needs you',
+  confirm: 'Waiting for your decision'
 }
 const lastTakeover = computed(() => [...blocks.value].reverse().find(b => b.activity === 'takeover')?.key)
 const dateTs = computed(() => view.value.dateTs)
@@ -258,9 +271,12 @@ defineExpose({ scroller })
               </button>
               <Transition name="th-fold">
                 <ol v-if="thoughtsOpen(b)" class="thoughts__list" data-test="thought-list">
-                  <li v-for="(th, i) in thoughtsOf(b)" :key="th.key" class="thoughts__item" :class="{ 'is-last': i === thoughtsOf(b).length - 1 && live && !b.done, 'is-deep': th.deep, 'is-retry': th.retry }">
+                  <li v-for="(th, i) in thoughtsOf(b)" :key="th.key" class="thoughts__item" :class="{ 'is-last': i === thoughtsOf(b).length - 1 && live && !b.done, 'is-deep': th.deep, 'is-retry': th.retry, 'is-meta': !!th.meta }">
                     <span class="thoughts__rail" aria-hidden="true" />
-                    <p class="thoughts__text">{{ th.text }}</p>
+                    <span v-if="th.meta" class="thoughts__tag" aria-hidden="true">
+                      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l1.2 3.6 3.6 1.2-3.6 1.2L8 11.4 6.8 7.8 3.2 6.6l3.6-1.2z"/></svg>
+                    </span>
+                    <p class="thoughts__text" :class="{ 'has-tag': !!th.meta }">{{ th.text }}</p>
                     <p v-if="th.detail" class="thoughts__detail">{{ th.detail }}</p>
                   </li>
                 </ol>
@@ -396,6 +412,15 @@ defineExpose({ scroller })
               : 'Complete the CAPTCHA in the browser to continue.') }}</span>
             <button v-if="!readonly && takeover && b.key === lastTakeover" type="button" @click="emit('take-control')">{{ t('Take control') }}</button>
           </div>
+          <div v-else-if="b.kind === 'user-action'" class="uact" role="alert" :data-test="'needs-user-action-' + b.action">
+            <span class="uact__ico" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 2.7 20h18.6L12 3.6z"/><path d="M12 9.6v4.2M12 17h.01"/></svg>
+            </span>
+            <span class="uact__body">
+              <b>{{ t(actionLabels[b.action] || actionLabels.confirm) }}</b>
+              <span v-if="b.text">{{ b.text }}</span>
+            </span>
+          </div>
           <div v-else-if="b.kind === 'done'" class="notice notice--done"><span class="notice__main"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg><span>{{ t('Task completed') }}</span></span></div>
           <div v-else-if="b.kind === 'error'" class="notice notice--err">{{ b.text }}</div>
         </template>
@@ -413,8 +438,16 @@ defineExpose({ scroller })
 .att__meta{display:flex;flex-direction:column;min-width:0}
 .att__name{font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .att__size{font-size:12px;line-height:16px;color:var(--text-3)}
-.activity{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text-2);font-size:14px}
+.activity{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text-2);font-size:14px;
+  box-shadow:0 1px 1px rgba(0,0,0,.02),0 8px 20px -16px rgba(0,0,0,.18)}
 .activity button{justify-self:start;padding:5px 10px;border:1px solid var(--border);border-radius:8px;color:inherit}
+/* the agent stopped for the user's own decision: money, deletion, a password, identity */
+.uact{display:flex;align-items:flex-start;gap:10px;margin:10px 0;padding:12px 14px;border:1px solid rgba(200,120,40,.22);border-radius:14px;
+  background:linear-gradient(180deg,rgba(200,120,40,.06),rgba(200,120,40,.03));color:var(--text);
+  box-shadow:0 1px 1px rgba(0,0,0,.02),0 10px 24px -18px rgba(160,90,20,.5)}
+.uact__ico{flex:none;width:22px;height:22px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:#b4691f;background:rgba(200,120,40,.12)}
+.uact__body{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13.5px;line-height:19px;color:var(--text-2)}
+.uact__body b{font-size:13.5px;line-height:19px;font-weight:600;color:var(--text)}
 /* Live-measured (share page, 1440x900): column 752 wide centred (672 with the computer panel open),
    wrapper padding 16 24, 190 to the bottom so the tail sits at y=710 above the planner/composer. */
 .chatcolscroll{position:absolute;inset:0;overflow:hidden}
@@ -474,6 +507,13 @@ defineExpose({ scroller })
 .thoughts__item.is-last .thoughts__text{color:var(--text-2)}
 .thoughts__detail{margin:1px 0 0;font-size:12px;line-height:18px;color:var(--text-3);opacity:.85}
 .thoughts__item.is-retry .thoughts__text{color:var(--accent)}
+/* metacognition lines (verified / assumed / unchecked): quieter type, a small accent seal, a hairline
+   glow on the rail so the eye finds them without them shouting over the work lines */
+.thoughts__item.is-meta .thoughts__text{color:var(--text-2);font-size:12.5px;letter-spacing:-.006em}
+.thoughts__item.is-meta .thoughts__rail{background:linear-gradient(to bottom,var(--ac28),transparent)}
+.thoughts__item.is-meta::before{content:"";position:absolute;left:-2.5px;top:9px;width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--ac04);opacity:.75}
+.thoughts__tag{position:absolute;left:10px;top:6px;width:13px;height:13px;border-radius:50%;background:var(--ac06);color:var(--accent);display:inline-flex;align-items:center;justify-content:center}
+.thoughts__text.has-tag{padding-left:18px}
 .th-fold-enter-active,.th-fold-leave-active{overflow:hidden;transition:max-height 280ms cubic-bezier(.4,0,.2,1),opacity 200ms}
 .th-fold-enter-from,.th-fold-leave-to{max-height:0;opacity:0}
 .th-fold-enter-to,.th-fold-leave-from{max-height:640px;opacity:1}
@@ -486,10 +526,10 @@ defineExpose({ scroller })
 .step .th-chevron{color:var(--text-3);opacity:0;transition:opacity 150ms,transform 300ms cubic-bezier(.4,0,.2,1)}
 .step:hover .th-chevron,.step[aria-expanded="true"] .th-chevron{opacity:1}
 .step-icon{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--text-2)}
-.check{width:17px;height:17px;border-radius:9999px;background:var(--fill-tsp);display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
-.todo{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--text-disable)}
-.fail{width:17px;height:17px;border-radius:50%;background:var(--err-tsp);color:var(--err);font-size:11px;display:inline-flex;align-items:center;justify-content:center}
-.step__title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.check{width:17px;height:17px;border-radius:9999px;background:linear-gradient(180deg,var(--a06),var(--a03));border:1px solid var(--a06);display:inline-flex;align-items:center;justify-content:center;color:var(--text-2);box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+.todo{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--text-disable);opacity:.7}
+.fail{width:17px;height:17px;border-radius:50%;background:var(--err-tsp);color:var(--err);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px rgba(220,60,60,.16)}
+.step__title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;letter-spacing:-.008em}
 .step__items{list-style:none;margin:0;padding:0 0 0 24px;position:relative;display:flex;flex-direction:column;align-items:flex-start}
 .step__items::before{content:'';position:absolute;left:9.5px;top:0;bottom:0;width:1px;border-left:1px dashed var(--a10)}
 .step__item{max-width:100%;padding:4px 0}

@@ -60,3 +60,20 @@
 - **D**(보이는 요소 인덱싱, 인덱스 및 대체 선택자로 대기, 스크롤 전달, 팝업 전환 및 이전 인덱스 폐기): [브라우저 데몬 검사](../tests/test_browserd_unit.py)의 `test_browser_controls`에서 가짜 Playwright 페이지로 검증한다.
 - 가입 페이지의 표시된 인증코드 입력란(`autocomplete="one-time-code"` 및 일부 명시적인 OTP 필드 이름)을 감지하면 에이전트가 멈춘다. 사용자가 브라우저에서 직접 입력·제출하고 **인증 완료**를 눌러야 재개되며 입력란이 여전히 보이면 재개를 거부한다. 이는 브라우저 상태 검사이지 사이트의 인증 성공을 독립적으로 보증하지 않는다. 구현: `backend/app/sandbox/browserd.py`, `backend/app/agent/loop.py`, `frontend/src/components/task/ChatColumn.vue`, `frontend/src/views/TaskView.vue`. 검증: `qa/patterns/measure.py` 및 `qa/e2e_test.py`.
 - **IMAP 미반영:** 메일 자격증명과 인증코드를 에이전트가 조회·보관하지 않도록 사용자가 직접 입력하는 방식을 택했다. IMAP 전후 수치는 미측정이다.
+
+## 20개 두뇌의 실제 배선 (2026-12-08)
+
+위 표의 채택 항목은 문서가 아니라 코드로 남아 있다. `backend/app/agent/patterns.py`가 20개 저장소를
+각각 하나의 훅(`module:attr`)으로 가리키고, `tests/test_guardrails_metacog.py::test_all_twenty_patterns_point_at_code_that_exists`가
+20개 훅을 import로 해석해 누락이면 실패한다. 새 저장소를 추가하면 그 훅도 같이 생겨야 한다.
+
+| 묶음 | 이번에 새로 붙은 것 | 파일 |
+|---|---|---|
+| 자기검증·가짜 완료 차단 | `file_write`는 다시 읽어 내용을 대조하고, 코드 파일은 `py_compile`/`node --check`를 통과해야 단계가 끝난다. 목표 판정(`GOAL_CHECK`)이 완료 직전에 한 번 돌고, 실패하면 보완 단계를 **한 번만** 쓴다 | `guard.py`, `metacog.py`, `loop.py` |
+| 위험·인증 경계 | 결제·계정 삭제·비밀번호 변경·OTP/캡차/PASS는 `needs_user_action` 이벤트로 멈추고 `wait` 상태가 된다. 추측으로 진행하지 않는다 | `guard.py`, `loop.py`, `events.py` |
+| 실패 처리 | 일시 오류(타임아웃·502/503/504·연결 끊김)만 같은 호출을 **1회** 재시도하고, 그 밖의 오류는 인자·도구·전략을 바꾼다. 끝내 실패하면 그대로 실패로 보고한다 | `guard.py`, `loop.py` |
+| 메타인지 | 실행 전·실패 시·완료 직전에 확인/추정/미확인을 갈라 사고 스트림에 남기고, 성공 가능성과 막힌 원인을 평가해 `continue / change_tool / escalate / ask_user` 중 하나를 고른다. 상향은 `instant→fast→balanced→deep→max` 한 단계씩 | `metacog.py`, `loop.py` |
+| 맥락 보존 | 요청·사용자 제약·실행 중 지시·도구로 확인된 사실을 핀으로 고정해 매 호출에 다시 넣고, 오래된 관찰만 요약한다 | `context.py` |
+| 5단계 사고 | `instant / fast / balanced / deep / max` (기존 `fast/balanced/deep` 요청은 그대로 동작) | `thinking.py`, `frontend/src/stores/prefs.js` |
+| 체험단 워크플로우 | 얼굴 케어 무료 배송형 전용, 선결제 페이백·성인·질환·얼굴 노출 제외, 인증 화면은 사용자에게 인계 | `playbooks.py`, `tools.py`(`chaehomdan`) |
+

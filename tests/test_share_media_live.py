@@ -239,8 +239,8 @@ def test_tool_routing_finds_image_and_deck_tools():
     assert "generate_image" in tools.tools_for_task("이지 좀 만들어줘")
     assert "create_slides_doc" in tools.tools_for_task("build a slide deck about Q3")
     assert "create_slides_doc" in tools.tools_for_task("발표 자료 만들어줘")
-    assert len(tools.TOOLS) == 23 and {"generate_image", "create_slides_doc", "browser_control",
-                                     "browser_inspect", "browser_wait", "browser_scroll"} <= tools.TOOLS.keys()
+    assert len(tools.TOOLS) == 24 and {"generate_image", "create_slides_doc", "browser_control",
+                                     "browser_inspect", "browser_wait", "browser_scroll", "chaehomdan"} <= tools.TOOLS.keys()
     assert tools.TOOLKIT["generate_image"] == "image" and tools.TOOLKIT["create_slides_doc"] == "deck"
 
 

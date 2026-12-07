@@ -102,10 +102,18 @@ The plaintext key never appears in an event, the event log/replay, or a model pr
 ### 3. New/changed event fields (additive only)
 | event | new field | meaning |
 |---|---|---|
-| `plan` | `thinking_mode` | which mode this run uses (`fast`/`balanced`/`deep`) |
+| `plan` | `thinking_mode` | which mode this run uses (`instant`/`fast`/`balanced`/`deep`/`max`; the older three keep their meaning) |
 | `thinking` | `mode` | the mode, on plan/step thinking lines |
 | `thinking` | `depth: "deep"`, `detail` | deep mode only: the model's reasoning line for the turn (the existing `text` stays the short thought) |
+| `thinking` | `depth: "meta"`, `meta: pre\|fail\|strategy\|escalate\|goal` | metacognition lines: before acting, after a failure, before the answer, and a thinking-depth escalation. `text` is already user-facing ("확인 3 · 추정 1 · 미확인 0") |
+| `needs_user_action` | `kind: payment\|destructive\|credentials\|verification`, `step_id`, `text` | the agent stopped for the user's own decision (money, deletion, a password change, OTP/CAPTCHA/PASS). Followed by `wait`; the run resumes on the user's next message |
 | `model_selected` | `model_id`, `provider`, `key_last4?` | present when the event follows a key registration |
+
+### 4. `thinking_mode` now has five depths (2026-12-08)
+`instant` (one step, no checks) · `fast` · `balanced` (default) · `deep` · `max` (metacognition every turn,
+goal check before the answer, three verifications). The three older names are unchanged, an unknown name
+still falls back to `balanced`, and a key placed on the three tiers routes `instant→fast` and `max→deep`.
+`GET /api/v1/thinking` returns the catalogue when a client wants to render it.
 
 ## Frontend bindings — CHANGED 2026-12-07 (5단계: UI for the new events + e2e)
 

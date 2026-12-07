@@ -19,6 +19,8 @@ from ..db import DB, get_db
 from . import catalog
 
 TIERS = ("fast", "balanced", "deep")
+# a thinking depth without its own placement uses the tier beside it
+MODE_TIER = {"instant": "fast", "fast": "fast", "balanced": "balanced", "deep": "deep", "max": "deep"}
 # nearest depth first, when a depth has no model of its own
 NEAREST = {"fast": ("balanced", "deep"), "balanced": ("fast", "deep"), "deep": ("balanced", "fast")}
 
@@ -138,8 +140,14 @@ def row_tiers(row) -> dict[str, str]:
 
 
 def model_for(row, thinking_mode: str | None) -> str | None:
-    """The model id this key runs at `thinking_mode`: its placed model, else the row's default_model."""
-    return row_tiers(row).get(str(thinking_mode or "").strip().lower()) or row["default_model"]
+    """The model id this key runs at `thinking_mode`: its placed model, else the row's default_model.
+
+    The five depths share three placements: `instant` uses the fast model and `max` uses the deep one,
+    so a key placed before the five depths existed keeps answering exactly as it did.
+    """
+    mode = str(thinking_mode or "").strip().lower()
+    tiers = row_tiers(row)
+    return tiers.get(mode) or tiers.get(MODE_TIER.get(mode, ""), "") or row["default_model"]
 
 
 def describe(row, db: DB | None = None) -> dict:

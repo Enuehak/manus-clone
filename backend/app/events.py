@@ -31,6 +31,7 @@ EVENT_TYPES = {
     "image_generated",  # generate_image result: {tool_call_id, url, width, height, kind, title, prompt}
     "preview",         # preview_port result: {port, mode: route|proxy, url, proxy_url?, route_error?}
     "worker",          # distributed worker dispatch: {status, worker_id, kind, job_id, ...}
+    "needs_user_action",  # the agent stopped for a decision only the user can make: {kind: payment|destructive|credentials|verification, text, step_id}
 }
 EPHEMERAL = {"browser_frame"}
 AGENT_STATUS = {"pending", "running", "waiting", "completed", "error"}

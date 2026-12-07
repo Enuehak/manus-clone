@@ -16,6 +16,8 @@ from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from ..workers.security import redact_text
 from . import thinking
+from . import context as ctxmod
+from . import guard, metacog, patterns, playbooks
 from . import answer as quick
 from .reply import ack_for, final_report, is_korean, keep_user_script, sanitize
 from .recovery import Budget, BudgetExceeded
@@ -235,27 +237,9 @@ def _descriptions(plan: object, cap: int) -> list[str]:
 
 
 def _bounded_messages(messages: list[dict], budget: int = 12000) -> list[dict]:
-    if sum(len(m["content"]) for m in messages) <= budget or len(messages) < 4:
-        return messages
-    head = messages[:2]
-    tail = []
-    left = max(2000, budget - sum(len(m["content"]) for m in head) - 1600)
-    for m in reversed(messages[2:]):
-        if len(m["content"]) > left and tail:
-            break
-        tail.append({**m, "content": m["content"][:left]})
-        left -= len(tail[-1]["content"])
-        if left <= 0:
-            break
-    old = messages[2:len(messages) - len(tail)]
-    notes = []
-    for m in old:
-        text = m["content"]
-        if text.startswith(("Tool result:", "New instruction from user", "Verifier found")):
-            notes.append(text[:260])
-    summary = {"role": "user", "content": "Earlier observations were compacted; workspace state is retained.\n"
-               + "\n".join(notes)[-1400:]}
-    return [*head, summary, *reversed(tail)]
+    """One compaction path (see context.trim): system prompt, first instruction, latest exchange and a
+    quoted summary of what was shortened."""
+    return ctxmod.trim(messages, budget=budget)
 
 
 class ToolCtx:
@@ -273,6 +257,10 @@ class Runner:
         self.planner = get_llm(planner) if planner and planner != executor else self.llm
         self.s = streams.get(sid)
         self.thinking = thinking.resolve(thinking_mode)
+        self.mode = self.thinking     # current depth: metacognition may raise it mid-run (fast -> deep)
+        self.ledger = metacog.Ledger()
+        self.pinned = ctxmod.Pinned()
+        self.tool_budget = guard.ToolBudget(settings.max_turns_per_step * 3)
         self.criteria = ""      # what "finished" looks like, from intent expansion (used by the verifier)
         self.steering: list[str] = []
         self._overloaded: set[int] = set()
@@ -294,6 +282,7 @@ class Runner:
         self._browser_index_epoch = 0
         self.fact_question = False      # short factual question: answer from search results when they state it
         self.final_answer: dict | None = None
+        self._repairs = 0
         self._prefetch_search = False   # fact question: the first tool call is a search with the user's own words
         self.blocked_hosts: dict[str, str] = {}  # host -> why it refused (403/401/429): never opened again
         self.sbx = None                    # the task's computer while it runs (mid-task attachments go here)
@@ -382,6 +371,10 @@ class Runner:
         self.distinct_request_timeouts = len(limits) > 1
         self.interactive = interactive
         self.request_text = message
+        self.mode = self.thinking
+        self.ledger = metacog.Ledger(korean=is_korean(message))
+        self.pinned = ctxmod.Pinned(message, is_korean(message))
+        self.tool_budget = guard.ToolBudget(max(8, settings.max_turns_per_step * 3))
         self.fact_question = self._prefetch_search = quick.is_fact_question(message) and not attachments
         await s.emit("status_update", {"agent_status": "running"})
         user_event = {"role": "user", "content": message}
@@ -415,10 +408,13 @@ class Runner:
                         "or transliterate them into another language.")
             if context:
                 ctx += "\n\n" + context
+            if playbooks.is_request(message):  # 체험단: the user's own campaign rules travel with the plan
+                ctx += "\n\n" + playbooks.guide(is_korean(message))
+                await s.emit("agent_activity", {"kind": "playbook", "count": len(playbooks.PLATFORMS)})
             preferences = agent_preferences()
             if preferences:
                 ctx += f"\n\nPersonal preferences and skills (use only when relevant to the task):\n{preferences}"
-            mode = self.thinking
+            mode = self.mode
             cap = thinking.step_cap(mode, settings.max_steps)
             if settings.intent_expansion and mode.intent and not self.fact_question:
                 await s.emit("thinking", {"step_id": None, "text": "Understanding what you need", "mode": mode.name})
@@ -434,6 +430,9 @@ class Runner:
                     if isinstance(crit, (list, tuple)):
                         crit = "; ".join(str(c) for c in crit if str(c).strip())
                     self.criteria = str(crit or "")[:500]
+                    self.pinned.criteria = self.criteria
+                    for a in (intent.get("assumptions") or [])[:4]:
+                        self.ledger.assume(a)
                     ctx += "\n\nExpanded intent: " + json.dumps(intent, ensure_ascii=False)
                     if self.criteria:
                         ctx += f"\nDone means: {self.criteria}"
@@ -468,6 +467,10 @@ class Runner:
                 st = steps[idx]
                 st["status"] = "running"
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
+                if self.mode.metacognition:  # say what is known before acting, not after
+                    self.ledger.start(st["description"])
+                    await s.emit("thinking", {"step_id": st["id"], "text": self.ledger.pre_line(st["description"]),
+                                              "meta": "pre", "depth": "meta"})
                 res = await self._recover(sbx, st, ctx, history, remaining - (len(steps) - idx))
                 if res is None:
                     return  # waiting for user
@@ -492,8 +495,16 @@ class Runner:
                         st["replanned"] = True
                         await s.emit("plan", self._plan_ev(steps))
                 idx += 1
+            if self.mode.goal_check and await self._goal_repair(sbx, steps, history):
+                return  # a repair step needed the user: the run is waiting, not finished
+            if self.mode.metacognition:
+                await s.emit("thinking", {"step_id": None, "text": self.ledger.post_line(), "meta": "post",
+                                          "depth": "meta"})
             summary = (quick.format_answer(self.final_answer, is_korean(message)) if self.final_answer
                        else _without_preview_links(final_report(steps, message)).rstrip())
+            truth = self.ledger.report_lines()  # checked vs not checked, never mixed in one sentence
+            if truth and not self.final_answer:
+                summary += "\n\n" + "\n".join(truth)
             if self.preview_urls:
                 korean = is_korean(message)
                 label = "미리보기" if korean else "Preview"
@@ -589,6 +600,14 @@ class Runner:
         seen = {goal.casefold()}
         while result is not None and not result[0] and available > 0:
             diagnosis = "\n".join([result[1], st.get("obstacle", ""), *st.get("evidence", [])])[:1000]
+            # metacognition: judge the approach before spending another attempt on it
+            if self.mode.metacognition:
+                decision = await self._judge(st, diagnosis)
+                if decision == "ask_user":
+                    await self._need_user(st, "confirm")
+                    return None
+                if decision == "escalate":
+                    await self._escalate(st)
             try:
                 alt = await self._json([{"role": "system", "content": REPLAN_SYS},
                                         {"role": "user", "content": f"{ctx[:3000]}\nUnmet goal: {goal}\n"
@@ -647,10 +666,103 @@ class Runner:
         except Exception:
             return {"ok": False, "issue": "verification was unavailable"}
 
+    async def _assess(self, st, diagnosis: str) -> dict:
+        """deep/max: the model's own read of its state. It can relabel the ledger, never add a fact."""
+        try:
+            reply = await self._model_json(self.llm, [
+                {"role": "system", "content": metacog.META_SYS},
+                {"role": "user", "content": (f"Task: {self.request_text[:800]}\nStep: {st['description']}\n"
+                                             f"Last failure: {diagnosis[:600]}\n"
+                                             f"State:\n{self.ledger.prompt_block()}\n"
+                                             f"Confidence so far: {self.ledger.confidence()}")}])
+        except BudgetExceeded:
+            raise
+        except Exception:
+            return {}
+        return metacog.assess(reply, self.ledger)
+
+    async def _judge(self, st, diagnosis: str) -> str:
+        """Decide the next lever: continue, change tool, think deeper, or ask the user."""
+        state = await self._assess(st, diagnosis) if self.mode.deep_meta else {}
+        attempts = int(st.get("replans", 0)) + 1
+        decision = metacog.decide(state, self.ledger, can_escalate=self.mode.level < thinking.MAX.level,
+                                  attempts=attempts)
+        await self.s.emit("thinking", {"step_id": st["id"], "meta": "strategy", "depth": "meta",
+                                       "text": metacog.meta_line(state, self.ledger, decision)})
+        for fact in (state.get("verified") or [])[:3]:
+            self.pinned.add_fact(fact)
+        return decision
+
+    async def _escalate(self, st) -> None:
+        nxt = thinking.escalate(self.mode)
+        if nxt.level <= self.mode.level:
+            return
+        prev, self.mode = self.mode, nxt
+        await self.s.emit("thinking", {"step_id": st["id"], "meta": "escalate", "depth": "meta",
+                                       "mode": nxt.name, "text": (
+                                           "한 단계 더 깊게 생각하고 다시 해볼게요: " if self.ledger.korean
+                                           else "Thinking one level deeper: ") + f"{prev.name} → {nxt.name}"})
+        await self.s.emit("agent_activity", {"kind": "escalate", "step_id": st["id"], "count": nxt.level})
+
+    async def _need_user(self, st, kind: str, extra: dict | None = None) -> None:
+        """Stop for the decision only the user can make: money, deletion, a password, an identity check."""
+        text = guard.risk_question(kind, self.ledger.korean)
+        self.ledger.open(text)
+        await self.s.emit("needs_user_action", {"kind": kind, "step_id": st.get("id"), "text": text, **(extra or {})})
+        await self.s.emit("message", {"role": "assistant", "content": text})
+        await self.s.emit("wait", {})
+        await self.s.emit("status_update", {"agent_status": "waiting"})
+        get_db().update_session(self.sid, status="waiting")
+
+    async def _goal_repair(self, sbx, steps, history) -> bool:
+        """deep/max: judge the whole task against the success criteria, then spend at most one extra step
+        on what the judgment says is missing. Returns True when that step needed the user."""
+        try:
+            v = metacog.goal_verdict(await self._model_json(self.planner, [
+                {"role": "system", "content": metacog.GOAL_SYS},
+                {"role": "user", "content": metacog.goal_check_prompt(self.request_text, self.criteria,
+                                                                         steps, self.ledger)}]))
+        except BudgetExceeded:
+            raise
+        except Exception:
+            return False
+        if v is None:
+            return False
+        if v["done"]:
+            await self.s.emit("thinking", {"step_id": None, "depth": "meta", "meta": "goal",
+                                            "text": ("목표 확인 — 끝난 것이 맞아요. " if self.ledger.korean
+                                                     else "Goal check — this is done. ") + self.ledger.meter()})
+            return False
+        missing = [*v.get("missing", []), *v.get("unverified", [])]
+        for m in missing:
+            self.ledger.open(m)
+        if not missing or self._repairs >= 1:
+            return False
+        self._repairs += 1
+        st = {"id": str(len(steps) + 1), "description": ("보완" if self.ledger.korean else "Repair") + ": "
+              + "; ".join(missing)[:200], "status": "running"}
+        steps.append(st)
+        await self.s.emit("step", dict(st)); await self.s.emit("plan", self._plan_ev(steps))
+        await self.s.emit("thinking", {"step_id": st["id"], "depth": "meta", "meta": "goal",
+                                       "text": self.ledger.fail_line("; ".join(missing), 1, 1)})
+        res = await self._recover(sbx, st, self.request_text, history, 2)
+        if res is None:
+            st.update(status="failed", result="user input needed")
+            await self.s.emit("step", dict(st))
+            return True
+        st.update(status="completed" if res[0] else "failed", result=res[1])
+        if res[0]:
+            self.ledger.resolve(missing)  # the repair step answered them
+        else:
+            self.ledger.open(res[1])
+        history.append(f"Step {st['id']} ({st['description']}) {st['status']}: {res[1][:1200]}")
+        await self.s.emit("step", dict(st)); await self.s.emit("plan", self._plan_ev(steps))
+        return False
+
     async def _act(self, sbx, st, task, ctx, history, subagent_id=None):
         """One worker loop. Main step: subagent_id=None. Sub-agent: no steering, no ask_user, no nesting."""
         s, sub = self.s, subagent_id is not None
-        mode = self.thinking
+        mode = self.mode
         deep = mode.think_pass
         names = [n for n in tools_for_task(task, subagent=sub) if n not in self.disabled_tools]
         if not sub and any(x in f"{task} {ctx}".lower() for x in
@@ -662,8 +774,10 @@ class Runner:
         if not sub and self.steering:
             ctx += "\n\nLatest user instructions (override earlier requests):\n" + "\n".join(self.steering[-8:])
         msgs = [{"role": "system", "content": exec_sys(task, names, deep=deep)},
-                {"role": "user", "content": ctx + ("\nDone so far:\n" + "\n".join(history) if history
+                {"role": "user", "content": ((self.pinned.block() + "\n\n") if self.pinned.block() else "")
+                 + ctx + ("\nDone so far:\n" + "\n".join(history) if history
                                                    else "\nDone so far: nothing yet.")
+                 + ((self.ledger.prompt_block() + "\n\n") if self.mode.metacognition and self.ledger.prompt_block() else "")
                  + f"\n\nDo this step now, with a tool: {task}"}]
         if self.distinct_request_timeouts:
             msgs[1]["content"] += "\nSet each execution tool's timeout to the limit requested for that command."
@@ -751,14 +865,7 @@ class Runner:
                 if bad >= 3:
                     return incomplete("model could not produce a valid tool call (no tool)")
                 continue
-            key_args = args
-            if tool in ("browser_inspect", "browser_extract", "browser_screenshot"):
-                key_args = (self._browser_epoch, args)
-            elif tool.startswith("browser_") and args.get("index") is not None:
-                key_args = (self._browser_index_epoch, args)
-            elif tool == "file_read":
-                key_args = {"path": str(args.get("path", ""))}
-            call_key = (tool, json.dumps(key_args, sort_keys=True, ensure_ascii=False, default=str))
+            call_key = guard.call_key(tool, args, self._browser_epoch, self._browser_index_epoch)
             retry_navigation = (tool == "browser_navigate" and call_key not in navigation_retries
                                 and self.calls.get(call_key, (None, "")) == (False, last_error) and bool(last_error))
             if retry_navigation:
@@ -786,6 +893,9 @@ class Runner:
                     return incomplete(f"{host} refused access ({self.blocked_hosts[host]})")
                 continue
             extra = {"detail": str(d["reasoning"])[:400]} if (deep and d.get("reasoning")) else {}
+            if not sub and self.interactive and (risk_kind := guard.risk(tool, args)):
+                await self._need_user(st, risk_kind, extra)
+                return None
             await s.emit("thinking", {"step_id": st["id"], "text": sanitize(d.get("thought", ""), limit=200), **tag, **depth_tag, **extra})
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
             if tool == "step_complete":
@@ -841,17 +951,37 @@ class Runner:
             t0 = time.time()
             epoch = self._browser_epoch
             self.calls[call_key] = (False, "call already attempted")
-            try:
+
+            async def _invoke():
                 if sub and tool not in SUBAGENT_TOOLS:
                     raise ValueError(f"tool {tool} not available to sub-agents")
                 if tool in self.disabled_tools:
                     raise ValueError(f"the user switched {tool} off for this task; use another way")
                 if tool == "spawn_subagents":
-                    content = await self.budget.run(self._subagents, sbx, st, args.get("tasks") or [], ctx, cid)
-                else:
-                    content = await self.budget.run(run_tool, sbx, tool, args, ToolCtx(s, self.sid, cid, st["id"], subagent_id))
+                    return await self.budget.run(self._subagents, sbx, st, args.get("tasks") or [], ctx, cid)
+                return await self.budget.run(run_tool, sbx, tool, args,
+                                             ToolCtx(s, self.sid, cid, st["id"], subagent_id))
+
+            try:
+                content = await _invoke()
+                # a transient failure (timeout/429/503) may repeat the same call once; anything else must change
+                verdict, delay = (guard.retry_decision(content.get("error") or "", 1)
+                                  if isinstance(content, dict) else ("change", 0.0))
+                if verdict == "retry" and tool != "spawn_subagents":
+                    await guard.backoff(delay)
+                    await s.emit("thinking", {"step_id": st["id"], "text": (
+                        "일시적인 오류라 같은 요청을 한 번 더 보낼게요" if is_korean(self.request_text)
+                        else "Transient error - retrying the same call once"), "retry": True, **tag})
+                    content = await _invoke()
                 if tool == "file_write" and not content.get("error") and args.get("path"):
                     self.delivered.append(str(args["path"]))
+                    if problem := await guard.syntax_problem(sbx, str(args["path"]), str(args.get("content", ""))):
+                        content = {**content, "syntax_error": problem}
+                    elif problem := await guard.effect_problem(sbx, tool, args, content):
+                        content = {**content, "error": f"the tool reported success but nothing confirmed it: {problem}"}
+                elif tool in ("create_slides_doc", "generate_image", "preview_port") and not content.get("error"):
+                    if problem := await guard.effect_problem(sbx, tool, args, content):
+                        content = {**content, "error": f"the tool reported success but nothing confirmed it: {problem}"}
                 if tool == "preview_port" and content.get("url"):
                     self.preview_urls[content["port"]] = content["url"]
                 obs = observation(content)
@@ -881,7 +1011,8 @@ class Runner:
                 self._browser_index_epoch += 1
             evidence = (evidence + [obs])[-3:]
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
-                bool(content.get("error")) or content.get("exit_code") not in (None, 0)
+                bool(content.get("error")) or bool(content.get("syntax_error"))
+                or content.get("exit_code") not in (None, 0)
                 or any(c.get("exit_code") not in (None, 0) for c in content.get("console") or [] if isinstance(c, dict))))
             if tool in ("browser_navigate", "web_fetch") and host:
                 code = content.get("status") if isinstance(content, dict) else None
@@ -896,9 +1027,16 @@ class Runner:
             if failed:
                 last_error = obs[:500]
                 failures.append(obs)
+                self.ledger.failed(tool, obs)
+                if self.mode.metacognition:  # the user watches the agent notice its own mistake
+                    await s.emit("thinking", {"step_id": st["id"], "meta": "fail", "depth": "meta",
+                                              "text": self.ledger.fail_line(obs, len(failures), settings.max_turns_per_step),
+                                              **tag})
                 await s.emit("agent_activity", {"kind": "retry", "step_id": st["id"], **tag})
             else:
                 last_error = ""
+                self.ledger.verified_by(tool, obs)
+                self.pinned.add_fact(f"{tool}: {obs[:140]}")
                 facts = (facts + [obs])[-3:]
                 if tool == "file_write":
                     path = normpath(str(args.get("path", "")))

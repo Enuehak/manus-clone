@@ -161,6 +161,13 @@ def health():
             "worker_mode": settings.worker_mode}
 
 
+@app.get("/api/v1/thinking")
+def thinking_levels():
+    """The five thinking depths a chat frame may send, so a client can render them without hard-coding."""
+    from .agent import thinking as thinkingmod
+    return {"default": thinkingmod.resolve(None).name, "modes": thinkingmod.catalogue()}
+
+
 @app.get("/api/session")
 def app_session(request: Request):
     requires_token = bool(settings.app_token)

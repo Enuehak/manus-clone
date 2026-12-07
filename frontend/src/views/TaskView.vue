@@ -147,6 +147,21 @@ const filesList = computed(() => {
   const last = [...(s.value?.events || [])].reverse().find(e => e.event === 'message' && e.data?.role === 'assistant' && e.data?.attachments?.length)
   return last?.data.attachments || []
 })
+// The chat column scrolls *under* the floating bottom stack (thinking line + progress card + composer).
+// Its tail has to match the stack's real height, or the last message's name row and plan rows peek out
+// from behind the card. Measured, not guessed, because the stack grows with the progress card, the
+// attachment tray and the taller composer.
+const bottomEl = ref(null)
+const bottomH = ref(0)
+let stackObserver = null
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined') return
+  stackObserver = new ResizeObserver(() => { bottomH.value = bottomEl.value?.offsetHeight || 0 })
+  if (bottomEl.value) { stackObserver.observe(bottomEl.value); bottomH.value = bottomEl.value.offsetHeight || 0 }
+})
+onBeforeUnmount(() => stackObserver?.disconnect())
+watch(showComputer, () => { bottomH.value = bottomEl.value?.offsetHeight || bottomH.value })
+const chatTail = computed(() => (bottomH.value ? bottomH.value + 28 : (showComputer.value ? 144 : 190)))
 </script>
 
 <template>
@@ -178,10 +193,10 @@ const filesList = computed(() => {
       <div v-else class="chatwrap">
         <ChatColumn :events="s.events" :steps="s.plan" :step-items="s.stepItems" :tools="s.tools"
           :subagents="s.subagents" :model-short="modelShort"
-          :tail="showComputer ? 144 : 190" :split="showComputer"
+          :tail="chatTail" :split="showComputer"
           :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
           :takeover="s.takeover" :live="running" @take-control="openTakeover" @share="share" @pick-models="pickModels" @retry="retryLast" :session-id="s?.id" />
-        <div class="bottom">
+        <div class="bottom" ref="bottomEl">
           <div class="bbar">
             <ThinkingLine v-if="running" class="thinking" :text="t(s.thinking || 'Thinking')" />
             <PlanSteps v-if="planSteps.length" class="planner" :steps="planSteps" :default-open="false"
@@ -263,15 +278,24 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .task.split .model{display:none}
 /* chat column */
 .chatwrap{position:relative;flex:1;min-height:0}
-.bottom{position:absolute;left:0;right:0;bottom:0;padding:0 0 12px;pointer-events:none}
+/* The floating bottom stack: a scrim so text scrolling underneath fades out instead of colliding with
+   the progress card, then the stack itself. The chat column's tail is measured from this element. */
+.bottom{position:absolute;left:0;right:0;bottom:0;padding:22px 0 12px;pointer-events:none;
+  background:linear-gradient(to bottom,transparent 0,var(--bg) 66px)}
 .bbar{width:calc(100% - 48px);max-width:776px;margin:0 auto;pointer-events:auto}
-.thinking{padding:0 12px 8px;font-size:14px;color:var(--text-3)}
-.planner{margin-bottom:-20px;position:relative;z-index:2}
-.inp{position:relative;display:flex;align-items:center;gap:8px;height:56px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:9px 12px 9px 16px;box-shadow:0 8px 16px rgba(0,0,0,.02)}
+.thinking{padding:0 14px 9px;font-size:13px;line-height:18px;letter-spacing:-.005em;color:var(--text-3)}
+.planner{margin-bottom:-20px;position:relative;z-index:2;filter:drop-shadow(0 -6px 14px rgba(0,0,0,.035))}
+.inp{position:relative;display:flex;align-items:center;gap:8px;height:56px;border:1px solid var(--a10);border-radius:14px;
+  background:var(--surface);padding:9px 12px 9px 16px;
+  box-shadow:0 1px 1px rgba(0,0,0,.02),0 10px 24px -12px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.6);
+  transition:border-color 200ms var(--ease-out-quint),box-shadow 240ms var(--ease-out-quint)}
+.inp:focus-within{border-color:var(--ac28);box-shadow:0 1px 1px rgba(0,0,0,.02),0 14px 30px -14px rgba(0,0,0,.20),0 0 0 3px var(--ac04)}
 .inp input{flex:1;border:0;outline:0;font:inherit;font-size:16px;line-height:24px;background:transparent;min-width:0;color:var(--text);padding:0}
 .inp input::placeholder{color:var(--text-disable)}
-.att{width:32px;height:32px;flex:none;border-radius:50%;border:1px solid var(--a06);background:var(--surface);color:var(--icon-2);display:inline-flex;align-items:center;justify-content:center;padding:0}
-.att:hover{background:var(--a03)}
+.att{width:32px;height:32px;flex:none;border-radius:50%;border:1px solid var(--a06);background:var(--surface);color:var(--icon-2);display:inline-flex;align-items:center;justify-content:center;padding:0;
+  transition:background 180ms,border-color 180ms,transform 180ms var(--ease-out-quint)}
+.att:hover{background:var(--a03);border-color:var(--a12)}
+.att:active{transform:scale(.94)}
 .tray{background:var(--surface);border:1px solid var(--border);border-bottom:0;border-radius:12px 12px 0 0;padding-bottom:8px;margin-bottom:-6px}
 .send,.stop{width:32px;height:32px;border-radius:9999px;border:0;color:#fff;flex:none;display:inline-flex;align-items:center;justify-content:center}
 .send{background:var(--fill-tsp);color:var(--text-4);cursor:default}
