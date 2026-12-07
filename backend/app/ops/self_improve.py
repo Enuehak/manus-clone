@@ -42,6 +42,10 @@ class Reject(Exception):
     pass
 
 
+class GuardReject(Reject):
+    pass
+
+
 class GitHubKey(BaseModel):
     token: SecretStr = Field(max_length=300)
 
@@ -142,18 +146,18 @@ class Editor:
 
 def apply_edits(repo, edits, *, reproduce=False):
     if not 0 < len(edits) <= (1 if reproduce else MAX_FILES):
-        raise Reject("change_limit")
+        raise GuardReject("change_limit")
     for relative, content in edits.items():
         if not allowed(relative, new_test=reproduce) or (reproduce and not relative.startswith("tests/")):
-            raise Reject("protected_path")
+            raise GuardReject("protected_path")
         path = repo / relative
         if path.resolve() != path or not path.parent.is_dir() or (path.exists() if reproduce else not path.is_file()):
-            raise Reject("protected_path")
+            raise GuardReject("protected_path")
         if (not isinstance(content, str) or len(content) > 100000 or "\0" in content
                 or redact_text(content) != content):
-            raise Reject("unsafe_content")
+            raise GuardReject("unsafe_content")
         if reproduce and SKIP.search(content):
-            raise Reject("test_suppression")
+            raise GuardReject("test_suppression")
         path.write_text(content, encoding="utf-8")
     git(repo, "add", "--", *edits)
     stats = git(repo, "diff", "--cached", "--numstat").decode().splitlines()
@@ -161,13 +165,13 @@ def apply_edits(repo, edits, *, reproduce=False):
     for row in stats:
         added, removed, path = row.split("\t", 2)
         if added == "-" or removed == "-" or not allowed(path, new_test=True):
-            raise Reject("protected_path")
+            raise GuardReject("protected_path")
         lines += int(added) + int(removed)
     diff = git(repo, "diff", "--cached", "--no-ext-diff").decode()
     if any(SKIP.search(line[1:]) for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")):
-        raise Reject("test_suppression")
+        raise GuardReject("test_suppression")
     if len(stats) > MAX_FILES or not 0 < lines <= MAX_LINES:
-        raise Reject("change_limit")
+        raise GuardReject("change_limit")
 
 
 @dataclass
@@ -324,20 +328,23 @@ class GitHub:
 async def attempt(attempt_id, remote, base, editor, checks, publisher, *,
                   patch_dir, bug=None, automerge=False):
     db = get_db()
+    if bug:
+        target = {name: bug[name] for name in ("source", "kind", "location")}
+        if any(DENIED.search(value) for value in target.values()):
+            raise GuardReject("protected_target")
     with tempfile.TemporaryDirectory(prefix="manus-improve-") as temp:
         repo = Path(temp) / "repo"
         await asyncio.to_thread(git, temp, "clone", "--quiet", "--no-local", "--single-branch",
                                 "--branch", base, "--", remote, str(repo))
         if bug:
-            target = {name: bug[name] for name in ("source", "kind", "location")}
-            if any(DENIED.search(value) for value in target.values()):
-                raise Reject("protected_target")
             try:
                 edits = await editor.edit(repo, target, reproduce=True)
                 apply_edits(repo, edits, reproduce=True)
                 test = next(iter(edits))
                 reproduction = await asyncio.to_thread(checks.run, repo, test)
                 status = "reproduced" if reproduction.pytest == 1 and reproduction.failed else "unreproducible"
+            except GuardReject:
+                raise
             except Reject:
                 status = "unreproducible"
             db.x("UPDATE bug_records SET status=? WHERE fingerprint=?", (status, bug["fingerprint"]))
@@ -365,7 +372,7 @@ async def attempt(attempt_id, remote, base, editor, checks, publisher, *,
                 db.x("UPDATE improvement_attempts SET before_score=? WHERE id=?", (before.summary(), attempt_id))
                 return "healthy", None
         if not bug and any(DENIED.search(str(value)) for value in target.values()):
-            raise Reject("protected_target")
+            raise GuardReject("protected_target")
         db.x("UPDATE improvement_attempts SET before_score=?,target=? WHERE id=?",
              (before.summary(), target_id, attempt_id))
         apply_edits(repo, await editor.edit(repo, target))
@@ -405,13 +412,16 @@ async def tick():
     reserved = db.x("INSERT INTO improvement_attempts(id,started,status) SELECT ?,?,'running' "
                     "WHERE NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE status='running' OR started>?) "
                     "AND (SELECT count(*) FROM improvement_attempts WHERE started>=?) < ? "
-                    "AND (SELECT count(*) FROM (SELECT status FROM improvement_attempts ORDER BY started DESC LIMIT ?) "
+                    "AND (SELECT count(*) FROM (SELECT status FROM improvement_attempts "
+                    "WHERE status NOT IN ('protected_target','protected_path','change_limit','unsafe_content','test_suppression') "
+                    "ORDER BY started DESC LIMIT ?) "
                     "WHERE status NOT IN ('healthy','patch','pr','pr_automerge_unavailable')) < ? RETURNING id",
                     (aid, now, now - INTERVAL, now - now % 86400, DAILY_LIMIT, FAILURE_LIMIT, FAILURE_LIMIT))
     if not reserved:
         return
     proposal = None
     status = "interrupted"
+    bug = None
     try:
         repo = os.environ.get("SELF_IMPROVE_REPOSITORY", "")
         base = os.environ.get("SELF_IMPROVE_BASE", "")
@@ -426,11 +436,17 @@ async def tick():
         bugs = db.x("SELECT * FROM bug_records WHERE trusted=1 AND status IN ('new','reproduced') "
                     "AND NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE target=fingerprint AND status='patch') "
                     "ORDER BY impact DESC,occurrences DESC,updated DESC LIMIT 1")
+        bug = dict(bugs[0]) if bugs else None
         status, proposal = await attempt(
             aid, f"https://github.com/{repo}.git", base, Editor(get_llm()),
             Checks(os.environ.get("SELF_IMPROVE_SANDBOX_IMAGE")), publisher,
-            patch_dir=Path(settings.data_dir) / "improvement-patches", bug=dict(bugs[0]) if bugs else None,
+            patch_dir=Path(settings.data_dir) / "improvement-patches", bug=bug,
             automerge=enabled("SELF_IMPROVE_AUTOMERGE"))
+    except GuardReject as exc:
+        status = str(exc)
+        if bug:
+            db.x("UPDATE bug_records SET status='blocked' WHERE fingerprint=?", (bug["fingerprint"],))
+            db.x("UPDATE improvement_attempts SET target=? WHERE id=?", (bug["fingerprint"], aid))
     except Reject as exc:
         status = str(exc)
     except Exception:

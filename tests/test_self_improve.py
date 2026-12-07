@@ -274,3 +274,22 @@ def test_scheduler_is_disabled_by_default_and_respects_daily_cap_and_breaker(db,
     now += 3601
     asyncio.run(improve.tick())
     assert [r["status"] for r in improve.history()["attempts"]] == ["repository_configuration_required"] * 3
+
+
+def test_guard_rejections_block_bugs_without_tripping_breaker(db, monkeypatch):
+    monkeypatch.setenv("SELF_IMPROVE_ENABLED", "1")
+    monkeypatch.setenv("SELF_IMPROVE_REPOSITORY", "fixture/repo")
+    monkeypatch.setenv("SELF_IMPROVE_BASE", "main")
+    monkeypatch.setenv("SELF_IMPROVE_SANDBOX_IMAGE", "fixture")
+    monkeypatch.setattr(improve, "get_llm", lambda: None)
+    now = 86400 * 100
+    monkeypatch.setattr(improve.time, "time", lambda: now)
+    for i in range(improve.FAILURE_LIMIT + 1):
+        bugs.record("backend", "ValueError", f"backend/app/security.py:{i}")
+        asyncio.run(improve.tick())
+        now += 86400
+    assert {row["status"] for row in bugs.list_bugs()["bugs"]} == {"blocked"}
+    attempts = improve.history()["attempts"]
+    assert len(attempts) == improve.FAILURE_LIMIT + 1
+    assert {row["status"] for row in attempts} == {"protected_target"}
+    assert len({row["target"] for row in attempts}) == len(attempts)
