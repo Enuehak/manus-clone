@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick } from 'vue'
 import ToolChip from '../thinking/ToolChip.vue'
 import WebCard from './WebCard.vue'
 import SubagentGroup from './SubagentGroup.vue'
+import ManusBrand from '../ManusBrand.vue'
 import { toolChip } from '../../lib/toolLabel.js'
 import { md } from '../../lib/markdown.js'
 import { isKo, t } from '../../lib/i18n.js'
@@ -20,7 +21,6 @@ const props = defineProps({
   stepItems: { type: Object, default: () => ({}) },
   tools: { type: Object, default: () => ({}) },
   subagents: { type: Object, default: () => ({}) },   // subagent_id -> {parent_tool_call_id,task,status,items,result}
-  agentName: { type: String, default: 'Agent' },
   modelShort: { type: String, default: 'Local' },     // agent badge: follows `model_selected`
   selectedToolId: { type: String, default: null },
   dateTs: { type: Number, default: null },
@@ -28,7 +28,7 @@ const props = defineProps({
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
   readonly: { type: Boolean, default: false }  // shared replay: no retry / share actions
 })
-const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'branch'])
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share'])
 const scroller = ref(null)
 
 // ---- blocks -------------------------------------------------------------------------------
@@ -148,10 +148,16 @@ const html = s => md(s)
 // the card header already shows the document title, so the body starts after the leading H1
 const cardHtml = a => {
   const src = textOf(a).replace(/^\s*#\s+.*(\n|$)/, '')
-  return md(src) || '<p class="ph">Preview unavailable</p>'
+  return md(src) || `<p class="ph">${t('Preview unavailable')}</p>`
 }
-const copyText = t => { try { navigator.clipboard?.writeText(t) } catch {} }
-const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
+const copied = ref(null)
+async function copyText(text, key) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = key
+  } catch {}
+}
+const copyLink = () => copyText(location.href, null)
 
 const atBottom = ref(true)
 const onScroll = () => { const el = scroller.value; if (el) atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }
@@ -183,7 +189,7 @@ defineExpose({ scroller })
           </div>
 
           <div v-else-if="b.kind === 'agent'" class="row row--agent msg">
-            <div class="agent__name"><span class="logo" aria-hidden="true">◆</span><span class="who">{{ agentName.toLowerCase() }}</span><span class="badge" data-test="model-badge">{{ modelShort }}</span></div>
+            <div class="agent__name"><ManusBrand /><ManusBrand word /><span class="badge" data-test="model-badge">{{ modelShort }}</span></div>
             <div class="md" v-html="html(b.text)" />
 
             <div v-if="rowsOf(b).length" class="steps">
@@ -211,7 +217,7 @@ defineExpose({ scroller })
                       <button v-if="toolKind(tools[x.id]) === 'preview' && previewUrl(x.id)" type="button" class="openprev"
                         data-test="open-preview" @click="emit('select-tool', x.id)">
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3H3.4v9.6H13V9.6"/><path d="M9.4 2.6h4v4M13.4 2.6L7.6 8.4"/></svg>
-                        <span>Open preview</span><code class="openprev__port">:{{ tools[x.id]?.args?.port || '' }}</code>
+                        <span>{{ t('Open preview') }}</span><code class="openprev__port">:{{ tools[x.id]?.args?.port || '' }}</code>
                       </button>
                       <SubagentGroup v-if="toolKind(tools[x.id]) === 'subagent'" :workers="workersOf(x.id)"
                         :tools="tools" :selected-tool-id="selectedToolId" @select-tool="emit('select-tool', $event)" />
@@ -223,14 +229,14 @@ defineExpose({ scroller })
 
             <div v-if="imagesOfGen(b).length" class="genimgs" data-test="generated-images">
               <a v-for="im in imagesOfGen(b)" :key="im.key" class="genimg" :href="im.url" target="_blank" rel="noopener"
-                :title="im.title || im.prompt" :data-test="'gen-image-' + im.kind">
+                :title="im.title || im.prompt" :data-file-url="im.url" :data-test="'gen-image-' + im.kind">
                 <img :src="im.url" :alt="im.title || im.prompt" loading="lazy" data-test="gen-image" />
               </a>
             </div>
 
             <div v-if="artifactsOf(b).length" class="dcards">
               <a v-for="a in artifactsOf(b)" :key="a.key" class="dcard" :href="a.url" target="_blank" rel="noopener"
-                data-test="deck-card">
+                :data-file-url="a.url" data-test="deck-card">
                 <span class="dcard__peek" aria-hidden="true">
                   <b>{{ a.preview?.title || a.title }}</b>
                   <span v-for="(x, i) in (a.preview?.bullets || []).slice(0, 3)" :key="i" class="dcard__b">{{ x }}</span>
@@ -246,12 +252,13 @@ defineExpose({ scroller })
             </div>
 
             <div v-if="b.attachments.length" class="atts" data-test="attachments">
-              <div v-if="previewOf(b)" class="pcard" data-test="file-preview">
+              <div v-if="previewOf(b)" class="pcard" data-test="file-preview" :data-file-name="previewOf(b).filename">
                 <div class="pcard__head">
                   <span class="pcard__ico" aria-hidden="true">
                     <svg width="18" height="20" viewBox="0 0 18 20" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
                   </span>
-                  <span class="pcard__title" :title="previewTitle(previewOf(b))">{{ previewTitle(previewOf(b)) }}</span>
+                  <button v-if="readonly" class="pcard__title pcard__title--open" :title="previewTitle(previewOf(b))" @click="emit('open-file', previewOf(b))">{{ previewTitle(previewOf(b)) }}</button>
+                  <span v-else class="pcard__title" :title="previewTitle(previewOf(b))">{{ previewTitle(previewOf(b)) }}</span>
                   <a class="pcard__btn" :href="previewOf(b).asset" :download="previewOf(b).filename" aria-label="Download">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5M4.8 7l3.2 3.2L11.2 7M2.8 13.2h10.4"/></svg></a>
                   <button class="pcard__btn" aria-label="Open in computer" @click="emit('open-file', previewOf(b))">
@@ -264,13 +271,13 @@ defineExpose({ scroller })
               </div>
 
               <div v-if="imagesOf(b).length" class="imgs">
-                <a v-for="(im, i) in imagesOf(b)" :key="i" class="img" :href="im.asset" target="_blank" rel="noopener" @click.prevent="emit('open-file', im)">
+                <a v-for="(im, i) in imagesOf(b)" :key="i" class="img" :href="im.asset" :data-file-name="im.filename" target="_blank" rel="noopener" @click.prevent="emit('open-file', im)">
                   <img :src="im.asset" :alt="im.filename" loading="eager" />
                 </a>
               </div>
 
               <div v-if="chipsOf(b).length || filesOf(b).length > 1" class="fchips">
-                <button v-for="f in chipsOf(b)" :key="f.filename" class="fchip" :title="f.title || f.filename" @click="emit('open-file', f)">
+                <button v-for="f in chipsOf(b)" :key="f.filename" class="fchip" :title="f.title || f.filename" :data-file-name="f.filename" @click="emit('open-file', f)">
                   <span class="fchip__ico" aria-hidden="true">
                     <svg width="32" height="32" viewBox="-1.285 -.285 20.57 20.57" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
                   </span>
@@ -292,14 +299,17 @@ defineExpose({ scroller })
                 <span>{{ t('Task completed') }}</span>
               </span>
               <span class="mfdiv" />
-              <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
-              <button v-if="readonly" class="mib" aria-label="Start a new task" title="Start a new task" data-test="done-branch" @click="emit('branch')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg></button>
+              <button class="mib" :aria-label="readonly ? t('Copy message') : 'Copy task link'" data-test="done-copy"
+                @click="readonly ? copyText(b.text, b.key) : copyLink()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path v-if="copied === b.key" d="m5 12 4 4L19 6"/><template v-else><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></template></svg>
+              </button>
+              <button v-if="readonly" class="mib mib--branch" aria-label="Start a new task" aria-disabled="true" data-test="done-branch"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg><span class="mib__tip" role="tooltip">{{ t('Only the task owner can branch from here') }}</span></button>
               <button v-if="!readonly" class="mib" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
             </div>
-            <div v-else-if="b.wait" class="notice">Waiting for your reply…</div>
+            <div v-else-if="b.wait" class="notice">{{ t('Waiting for your reply…') }}</div>
             <div v-else class="mfoot">
-              <button class="mib" aria-label="Copy message" @click="copyText(b.text)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
-              <button v-if="readonly" class="mib" aria-label="Start a new task" title="Start a new task" data-test="msg-branch" @click="emit('branch')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg></button>
+              <button class="mib" :aria-label="t('Copy message')" @click="copyText(b.text, b.key)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path v-if="copied === b.key" d="m5 12 4 4L19 6"/><template v-else><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></template></svg></button>
+              <button v-if="readonly" class="mib mib--branch" aria-label="Start a new task" aria-disabled="true" data-test="msg-branch"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg><span class="mib__tip" role="tooltip">{{ t('Only the task owner can branch from here') }}</span></button>
               <button v-if="!readonly" class="mib" aria-label="Retry"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
             </div>
           </div>
@@ -329,8 +339,7 @@ defineExpose({ scroller })
 /* live: every link in a user message carries a 1em site icon + 4px gap (lucide "earth" as the neutral icon) */
 .bubble--user .md :deep(a)::before{content:"";display:inline-block;width:1em;height:1em;margin-inline-end:4px;vertical-align:-2px;background:var(--icon-tertiary,#858481);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat}
 .agent__name{display:flex;align-items:center;gap:8px;height:24px;margin:1px 0 1px -2px;color:var(--text)}
-.agent__name .logo{width:24px;text-align:center;font-size:15px;line-height:20px;color:var(--text);transform:translateY(-1px)}
-.agent__name .who{min-width:59px;margin-right:3px;font-family:var(--font-serif);font-size:17px;line-height:24px;font-weight:700;letter-spacing:.1px}
+.agent__name .brand--word{margin-right:3px}
 .agent__name .badge{font-family:var(--font-ui);font-size:12px;line-height:16px;font-weight:400;color:var(--accent);border:1px solid var(--ac28);border-radius:6px;padding:0 6px;height:20px;box-sizing:border-box;display:inline-flex;align-items:center}
 .md{font-size:16px;line-height:24px;word-break:break-word;margin-top:8px}
 .md :deep(p){margin:0;padding:2px 0}
@@ -377,6 +386,9 @@ defineExpose({ scroller })
 .mfoot{display:flex;align-items:center;gap:14px;height:28px;margin:0 0 20px;color:var(--icon-tertiary,var(--text-3))}
 .mib,.pcard__btn{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:inherit;cursor:pointer}
 .mib:hover{color:var(--text-3)}
+.mib--branch{position:relative;cursor:default}
+.mib__tip{position:absolute;z-index:4;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:280px;padding:4px 8px;border-radius:6px;background:#050505;color:#fff;font-size:12px;line-height:18px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 100ms linear}
+.mib--branch:hover .mib__tip,.mib--branch:focus-visible .mib__tip{opacity:1;visibility:visible}
 .fall{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px 2px 16px;height:56px;width:280px;background:var(--surface);border:1px solid var(--a14);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
 .fall:hover{border-color:var(--a20)}
 /* attachments */
@@ -386,6 +398,7 @@ defineExpose({ scroller })
 .pcard__ico{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none}
 .pcard__btn+.pcard__btn{margin-left:-4px}
 .pcard__title{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard__title--open{padding:0;border:0;background:none;text-align:left}
 .pcard__btn{color:var(--text-2);width:32px;height:32px;border-radius:8px;flex:none}
 .pcard__btn:hover{background:var(--a04)}
 .pcard__body{position:relative;max-height:320px;overflow:hidden;padding:8px 16px}

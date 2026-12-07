@@ -25,12 +25,14 @@ ap.add_argument('--targets', default='')
 ap.add_argument('--dist', default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'frontend', 'dist'))
 ap.add_argument('--port', type=int, default=4185)
 ap.add_argument('--scheme', default='light', choices=['light', 'dark'])
+ap.add_argument('--locale', default='en-US', choices=['en-US', 'ko-KR'])
+ap.add_argument('--clone-base', help='Use an already running clone instead of serving --dist')
 ap.add_argument('--out', default='/workspace/tmp/qa-capture')
 A = ap.parse_args()
 OUT = f'{A.out}/{A.w}x{A.h}/run{A.run}'
 os.makedirs(OUT, exist_ok=True)
 SHARE = 'https://manus.im/share/lR2i9COtWc3esId2bPF0B0'
-CLONE = f'http://127.0.0.1:{A.port}'
+CLONE = A.clone_base or f'http://127.0.0.1:{A.port}'
 
 TARGETS = [
     dict(name='real-home', url='https://manus.im/', kind='real', wait=8000),
@@ -127,7 +129,7 @@ JS_INSPECT = r"""
 """
 
 JS_OPEN_PANEL = r"""() => {
-  const els = [...document.querySelectorAll('body *')].filter(e => /Step\s*\d+\s*\/\s*\d+/.test(e.textContent || '') && (e.textContent || '').length < 200);
+  const els = [...document.querySelectorAll('body *')].filter(e => /(?:Step|단계)\s*\d+\s*\/\s*\d+/.test(e.textContent || '') && (e.textContent || '').length < 200);
   els.sort((a, b) => a.textContent.length - b.textContent.length);
   const el = els[0]; if (!el) return null;
   let bar = el;
@@ -149,13 +151,13 @@ def serve(directory, port):
 def ready(p, target):
     if target['kind'] == 'real':
         if '/share' in target['url']:
-            p.wait_for_function("() => [...document.images].filter(i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).every(i => i.complete && i.naturalWidth > 0) && /Step\\s*\\d/.test(document.body.innerText)", timeout=40000)
+            p.get_by_text('다시 보기' if A.locale == 'ko-KR' else 'Watch again', exact=True).wait_for(timeout=40000)
         else:
             p.wait_for_function("() => !!document.querySelector('p[data-placeholder=\"Assign a task or ask anything\"]')", timeout=40000)
     else:
         if '/share/' in target['url']:
             p.wait_for_selector('[data-test=replay-done]', timeout=40000)
-            p.wait_for_function("() => [...document.images].every(i => i.complete && i.naturalWidth > 0)", timeout=20000)
+            p.wait_for_function("() => [...document.images].every(i => i.complete)", timeout=20000)
         elif 'task' in target['url']:
             p.wait_for_selector('[data-test=task-done]', timeout=40000)
             p.wait_for_function("() => [...document.images].every(i => i.complete && i.naturalWidth > 0)", timeout=20000)
@@ -163,12 +165,12 @@ def ready(p, target):
 
 
 def main():
-    srv = serve(A.dist, A.port) if any(t['kind'] == 'clone' for t in TARGETS) else None
+    srv = serve(A.dist, A.port) if not A.clone_base and any(t['kind'] == 'clone' for t in TARGETS) else None
     log = {}
     with sync_playwright() as pw:
         b = pw.chromium.launch(args=['--disable-gpu', '--no-sandbox', '--font-render-hinting=none'])
         for t in TARGETS:
-            ctx = b.new_context(viewport={'width': A.w, 'height': A.h}, device_scale_factor=1, locale='en-US',
+            ctx = b.new_context(viewport={'width': A.w, 'height': A.h}, device_scale_factor=1, locale=A.locale,
                                 timezone_id='America/Los_Angeles', color_scheme=A.scheme)
             p = ctx.new_page()
             try:
@@ -180,15 +182,20 @@ def main():
                     p.add_style_tag(content=FONT_NORM)
                     time.sleep(0.8)
                 if t.get('panel'):
+                    p.evaluate(JS_SCROLLERS, ['bottom', t['kind']])
                     pt = p.evaluate(JS_OPEN_PANEL)
                     if pt:
                         p.mouse.click(pt[0], pt[1]); time.sleep(4)
-                        opened = p.evaluate("() => /is using/i.test(document.body.innerText)")
+                        opened = p.evaluate("() => /is using|사용 중입니다/i.test(document.body.innerText)")
                     else:
                         opened = False
                     t['panel_opened'] = bool(opened)
+                    if not opened:
+                        raise RuntimeError('Live computer panel did not open')
+                if t['name'] == 'clone-task' and not p.locator('[data-test=computer]').count():
+                    p.locator('[data-test=panel-open],[data-test=share-show-computer]').first.click()
                 if t.get('close'):
-                    p.evaluate("() => document.querySelector('[data-test=computer] [aria-label=Close]')?.click()")
+                    p.evaluate("() => document.querySelector('[data-test=computer] .pc__x')?.click()")
                     time.sleep(0.8)
                 if t.get('state'):
                     n = p.evaluate(JS_SCROLLERS, [t['state'], t['kind']])
@@ -200,13 +207,14 @@ def main():
                 info = p.evaluate(JS_INSPECT, t['kind'])
                 st = p.evaluate("() => ({scrollY, t: new Date().toISOString()})")
                 p.screenshot(path=f"{OUT}/{t['name']}.png", timeout=60000)
-                log[t['name']] = {'url': t['url'], 'kind': t['kind'], 'state': t.get('state'), 'panel': t.get('panel_opened'), 'fonts': t.get('fonts', 'raw'),
+                log[t['name']] = {'kind': t['kind'], 'state': t.get('state'), 'panel': t.get('panel_opened'), 'fonts': t.get('fonts', 'raw'),
+                                  'locale': A.locale, 'scheme': A.scheme, 'device_scale_factor': 1,
                                   'scrollers': t.get('scrollers'), **st, **info}
                 print(t['name'], 'ok', 'masks=%d' % len(info['masks']),
                       ' '.join(f'{k}:{v}' for k, v in info['regions'].items() if v), flush=True)
             except Exception as e:
-                log[t['name']] = {'url': t['url'], 'error': str(e)[:400]}
-                print(t['name'], 'ERROR', str(e)[:300], flush=True)
+                log[t['name']] = {'error': type(e).__name__}
+                print(t['name'], 'ERROR', type(e).__name__, flush=True)
             ctx.close()
         b.close()
     if srv:

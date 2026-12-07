@@ -1,8 +1,8 @@
 <script setup>
 import '../thinking/animations.css'
 import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
-import { mdSource } from '../../lib/markdown.js'
-import { isKo, t } from '../../lib/i18n.js'
+import { md, mdSource } from '../../lib/markdown.js'
+import { isKo, objectParticle, t } from '../../lib/i18n.js'
 import WebCard from './WebCard.vue'
 import LiveControl from './LiveControl.vue'
 
@@ -12,14 +12,17 @@ import LiveControl from './LiveControl.vue'
 //   45px playback timeline (⏮⏭ 24x24 + 4px track), 52px step bar with a "Task progress" shelf.
 const props = defineProps({
   events: { type: Array, default: () => [] },
-  ownerName: { type: String, default: 'Agent' },
   tickMs: { type: Number, default: 100 },
   selectedToolId: { type: String, default: null },
   steps: { type: Array, default: () => [] },         // [{id,description,status}]
   fileToOpen: { type: Object, default: null },        // attachment/file requested from the chat
+  fileTabs: { type: Array, default: () => [] },
+  images: { type: Array, default: () => [] },
+  maximized: Boolean,
+  readonly: Boolean,
   sessionId: { type: String, default: '' }            // needed by take-control (/api/v1/sandbox/{sid})
 })
-const emit = defineEmits(['close', 'maximize', 'update:step'])
+const emit = defineEmits(['close', 'maximize', 'update:step', 'open-computer', 'open-file', 'close-file', 'show-files'])
 
 const frames = computed(() => props.events.filter(e => e.type === 'tool'))
 const total = computed(() => frames.value.length)
@@ -30,11 +33,6 @@ let timer = null
 const isLive = computed(() => index.value < 0 || index.value >= total.value - 1)
 const curIdx = computed(() => (index.value < 0 ? total.value - 1 : Math.min(index.value, total.value - 1)))
 const current = computed(() => frames.value[curIdx.value] || null)
-watch(() => props.selectedToolId, id => {
-  if (!id) return
-  const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
-  if (i >= 0) { opened.value = null; stop(); index.value = i }
-})
 
 function toolKind(f) {
   const n = (f?.data?.name || f?.data?.tool || f?.data?.function || '').toLowerCase()
@@ -51,26 +49,61 @@ function toolKind(f) {
 const mode = ref('auto')                  // auto follows the running tool; a manual pick sticks
 // A file opened from the chat takes the panel over (image -> picture, anything else -> editor) until a tool or tab is picked.
 const opened = ref(null)                // cleared by any tab pick, timeline move or tool selection
+const fileTabStrip = ref(null)
+function revealOpenedTab() {
+  fileTabStrip.value?.querySelector('[aria-pressed="true"]')?.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+watch(opened, revealOpenedTab, { flush: 'post' })
 const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
-const openedIsImage = computed(() => !!opened.value && (/^image\//.test(opened.value.mime || opened.value.content_type || '')
+const openedIsImage = computed(() => !!opened.value && (opened.value.type === 'image' || /^image\//.test(opened.value.mime || opened.value.content_type || '')
   || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
+const readingFile = computed(() => props.readonly && !!opened.value)
+const openedIsHtml = computed(() => readingFile.value && !!openedSrc.value &&
+  (/^text\/html(?:\s*;|$)/i.test(opened.value.mime || opened.value.content_type || '') || /\.html?$/i.test(opened.value.filename || '')))
 const openedText = ref('')
+const openedHtml = ref('')
+function htmlPreview(text, url) {
+  const doc = new DOMParser().parseFromString(text, 'text/html')
+  const base = doc.createElement('base')
+  base.href = url
+  base.target = '_blank'
+  doc.head.prepend(base)
+  return '<!doctype html>' + doc.documentElement.outerHTML
+}
+const zoom = ref(100)
+const setZoom = n => { zoom.value = Math.min(250, Math.max(50, n)) }
+const srcOf = a => a.asset || a.url || ''
+watch(() => props.selectedToolId, id => {
+  if (!id) return
+  const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
+  if (i >= 0) { opened.value = null; stop(); index.value = i }
+}, { immediate: true })
 watch(() => props.fileToOpen, a => {
   opened.value = a || null
   openedText.value = ''
+  openedHtml.value = ''
+  zoom.value = 100
   if (!a) return
   stop(); mode.value = 'auto'
   if (!openedIsImage.value && openedSrc.value) {
-    fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
+    fetch(openedSrc.value).then(async response => {
+      if (!response.ok) return
+      const text = await response.text()
+      if (opened.value !== a) return
+      if (openedIsHtml.value) openedHtml.value = htmlPreview(text, response.url)
+      else openedText.value = text
+    }).catch(() => {})
   }
 }, { immediate: true })
 const view = computed(() => (mode.value !== 'auto' ? mode.value
   : opened.value ? (openedIsImage.value ? 'image' : 'editor')
   : current.value ? toolKind(current.value) : 'editor'))
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
-const computerTitle = computed(() => t(`${props.ownerName}'s computer`))
-const usingPrefix = computed(() => t(`${props.ownerName} is using`))
-const usingTitle = computed(() => isKo ? `${usingPrefix.value} ${t(viewLabel.value)}를 사용 중입니다` : null)
+const computerTitle = t("Manus's computer")
+const usingPrefix = t('Manus is using')
+const toolLabel = computed(() => t(viewLabel.value))
+const toolSuffix = computed(() => `${objectParticle(toolLabel.value)} 사용 중입니다`)
+const usingTitle = computed(() => isKo ? `${usingPrefix} ${toolLabel.value}${toolSuffix.value}` : null)
 const d = computed(() => current.value?.data || {})
 // The preview tab loads the last port the agent exposed (`preview` event) or the selected preview tool's url.
 const previewUrl = computed(() => {
@@ -133,7 +166,16 @@ const menu = ref(false)
 const pick = m => { opened.value = null; mode.value = m; menu.value = false }
 const menuRef = ref(null)
 const away = e => { if (menu.value && menuRef.value && !menuRef.value.contains(e.target)) menu.value = false }
-onMounted(() => document.addEventListener('mousedown', away))
+function closeMenu(e) {
+  if (e.key !== 'Escape' || !menu.value) return
+  e.stopPropagation()
+  menu.value = false
+  menuRef.value?.querySelector('.pc__pill')?.focus()
+}
+onMounted(() => {
+  document.addEventListener('mousedown', away)
+  revealOpenedTab()
+})
 onBeforeUnmount(() => { document.removeEventListener('mousedown', away); stop() })
 
 function seek(i) { opened.value = null; stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
@@ -154,6 +196,11 @@ const onTrack = e => {
   const p = Math.max(0, Math.min(1, (e.clientX - el.left) / el.width))
   if (p > 0.985) jumpToLive(); else seek(Math.round(p * (total.value - 1)))
 }
+const dragTrack = e => {
+  if (e.button !== 0) return
+  e.currentTarget.setPointerCapture(e.pointerId)
+  onTrack(e)
+}
 // take control of the live machine (kubernetes noVNC, or the screenshot+input fallback)
 const live = ref(false)
 watch(() => view.value, v => { if (v !== 'browser') live.value = false })
@@ -161,16 +208,25 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 
 <template>
   <aside class="pc" data-test="pc">
-    <header class="pc__head">
-      <div ref="menuRef" class="pc__pillwrap">
-        <button class="pc__pill" :aria-expanded="menu" :title="computerTitle" @click="menu = !menu">
+    <header class="pc__head" @keydown="closeMenu">
+      <div v-if="fileTabs.length" ref="fileTabStrip" class="pc__filetabs">
+        <div v-for="f in fileTabs" :key="srcOf(f) || f.filename" class="pc__pillwrap pc__filetab">
+          <button class="pc__pill" :aria-pressed="opened === f" :title="f.title || f.filename" @click="emit('open-file', f)">
+            <span class="pc__fileico" aria-hidden="true">▤</span>
+            <span class="pc__plabel">{{ f.title || f.filename }}</span>
+          </button>
+          <button class="pc__x" :aria-label="t('Close') + ': ' + (f.title || f.filename)" @click="emit('close-file', f)">×</button>
+        </div>
+      </div>
+      <div v-if="!readingFile || fileTabs.length > 1" ref="menuRef" class="pc__pillwrap">
+        <button class="pc__pill" :aria-expanded="menu" :title="computerTitle" @click="readingFile ? emit('open-computer') : menu = !menu">
           <span class="pc__pico" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           </span>
           <span class="pc__plabel">{{ computerTitle }}</span>
-          <span class="pc__x" role="button" tabindex="0" aria-label="Close" @click.stop="emit('close')" @keydown.enter.stop="emit('close')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-          </span>
+        </button>
+        <button class="pc__x" :aria-label="t('Close')" @click="emit('close')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
         <div v-if="menu" class="pc__menu" role="menu">
           <button v-for="m in [['auto', 'Auto (follow the tool)'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['browser', 'Browser'], ['web', 'Web results'], ['preview', 'Preview'], ['image', 'Image'], ['deck', 'Deck']]" :key="m[0]"
@@ -178,61 +234,98 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         </div>
       </div>
       <span class="pc__spacer" />
-      <button class="pc__ib" aria-label="Maximize" title="Maximize" @click="emit('maximize')">
+      <button class="pc__ib" :aria-label="t(maximized ? 'Restore' : 'Maximize')" :title="t(maximized ? 'Restore' : 'Maximize')" data-test="pc-maximize" @click="emit('maximize')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
-      <button class="pc__ib" aria-label="Hide panel" title="Hide panel" data-test="pc-hide" @click="emit('close')">
+      <button class="pc__ib" :aria-label="t('Hide panel')" :title="t('Hide panel')" data-test="pc-hide" @click="emit('close')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
     </header>
 
+    <template v-if="readingFile">
+      <div class="pc__fhead">
+        <span class="pc__fname">{{ opened.title || opened.filename }}</span>
+        <a v-if="openedSrc" class="pc__ib" :aria-label="t('Download')" :title="t('Download')" :href="openedSrc" :download="opened.filename">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg>
+        </a>
+        <button class="pc__ib" :aria-label="t('Files in this task')" :title="t('Files in this task')" @click="emit('show-files')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </button>
+      </div>
+      <div v-if="openedIsImage" class="pc__photo" data-test="pc-image">
+        <div class="pc__photocanvas">
+          <img v-if="openedSrc" :src="openedSrc" :alt="opened.title || opened.filename" data-test="pc-image-img" :style="{ width: zoom + '%', height: zoom + '%' }" />
+          <p v-else>{{ t('No image yet.') }}</p>
+        </div>
+        <div v-if="images.length > 1" class="pc__thumbs">
+          <button v-for="im in images" :key="srcOf(im)" :aria-label="im.title || im.filename" :aria-pressed="srcOf(im) === openedSrc" @click="emit('open-file', im)">
+            <img :src="srcOf(im)" alt="" />
+          </button>
+        </div>
+        <div class="pc__zoom">
+          <button :aria-label="t('Zoom out')" :disabled="zoom <= 50" @click="setZoom(zoom - 25)">−</button>
+          <button @click="setZoom(100)">{{ zoom }}%</button>
+          <button :aria-label="t('Zoom in')" :disabled="zoom >= 250" @click="setZoom(zoom + 25)">+</button>
+        </div>
+      </div>
+      <iframe v-else-if="openedIsHtml && openedHtml" class="pc__iframe pc__html" :title="opened.title || opened.filename"
+        :sandbox="'allow-popups allow-popups-to-escape-sandbox' + (opened.kind === 'slides' ? ' allow-scripts' : '')"
+        :srcdoc="openedHtml" data-test="pc-file-preview" />
+      <div v-else class="pc__filebody" data-test="pc-file-preview">
+        <div v-if="!openedIsHtml && docText" class="pc__markdown" v-html="md(docText)" />
+        <p v-else>{{ t('Preview unavailable') }}</p>
+      </div>
+    </template>
+    <template v-else>
     <div class="pc__status" :title="usingTitle || undefined" data-test="pc-status">
       <span class="pc__using">{{ usingPrefix }}</span>
-      <span class="pc__tool" data-test="pc-tool"><template v-if="isKo"><b>{{ t(viewLabel) }}</b>를 사용 중입니다</template><template v-else>{{ viewLabel }}</template></span>
+      <span class="pc__tool" data-test="pc-tool"><template v-if="isKo"><b>{{ toolLabel }}</b>{{ toolSuffix }}</template><template v-else>{{ toolLabel }}</template></span>
       <span class="pc__sep" aria-hidden="true" />
-      <span class="pc__act" data-test="pc-action">{{ current ? verb : 'Waiting for the first tool' }}</span>
+      <span class="pc__act" data-test="pc-action">{{ current ? verb : t('Waiting for the first tool') }}</span>
       <code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
     </div>
 
     <div class="pc__body">
-      <div v-if="!total" class="pc__empty" data-test="pc-empty">{{ ownerName }}'s computer is idle — the terminal, files and browser appear here as tools run.</div>
-      <pre v-else-if="view === 'terminal'" class="pc__term">{{ terminalText || 'No terminal output yet.' }}</pre>
+      <div v-if="!total && !opened" class="pc__empty" data-test="pc-empty">{{ t("Manus's computer is idle — the terminal, files and browser appear here as tools run.") }}</div>
+      <pre v-else-if="view === 'terminal'" class="pc__term">{{ terminalText || t('No terminal output yet.') }}</pre>
       <div v-else-if="view === 'browser'" class="pc__browser">
         <LiveControl v-if="live" :session-id="sessionId" :frame="isLive ? (screenshot || '') : ''" @close="live = false" />
         <template v-else>
-          <button class="pc__take" data-test="take-control" @click="live = true">
+          <button v-if="sessionId" class="pc__take" data-test="take-control" @click="live = true">
             <span class="pc__takedot" aria-hidden="true" />
-            <span>Take control</span>
+            <span>{{ t('Take control') }}</span>
           </button>
           <img v-if="screenshot" :src="screenshot" alt="Screenshot of the agent's browser" class="pc__shot" data-test="pc-shot" />
-          <div v-else class="pc__empty">No screenshot yet.</div>
+          <div v-else class="pc__empty">{{ t('No screenshot yet.') }}</div>
         </template>
       </div>
       <div v-else-if="view === 'web'" class="pc__web" data-test="pc-web">
         <WebCard v-if="current" :tool="d" />
-        <div v-else class="pc__empty">No web results yet.</div>
+        <div v-else class="pc__empty">{{ t('No web results yet.') }}</div>
       </div>
       <div v-else-if="view === 'preview'" class="pc__prev" data-test="pc-preview">
         <iframe v-if="previewUrl" class="pc__iframe" :src="previewUrl" :title="'Preview of ' + previewUrl" data-test="pc-iframe" />
-        <div v-else class="pc__empty">No preview yet — the agent exposes a port with preview_port.</div>
+        <div v-else class="pc__empty">{{ t('No preview yet — the agent exposes a port with preview_port.') }}</div>
       </div>
       <div v-else-if="view === 'image'" class="pc__img" data-test="pc-image">
         <img v-if="madeSrc" :src="madeSrc" :alt="(opened ? opened.filename : d.content?.title) || 'Generated image'" class="pc__made" data-test="pc-image-img" />
-        <div v-else class="pc__empty">No image yet.</div>
+        <div v-else class="pc__empty">{{ t('No image yet.') }}</div>
       </div>
       <div v-else-if="view === 'deck'" class="pc__prev" data-test="pc-deck">
         <iframe v-if="d.content?.url" class="pc__iframe" :src="d.content.url" :title="d.content.title || 'Deck'" data-test="pc-deck-frame" />
-        <div v-else class="pc__empty">No deck yet.</div>
+        <div v-else class="pc__empty">{{ t('No deck yet.') }}</div>
       </div>
       <div v-else class="pc__doc" data-test="pc-editor">
-        <pre class="code"><code v-html="docText ? mdSource(docText) : 'No file open.'"></code></pre>
+        <pre class="code"><code v-if="docText" v-html="mdSource(docText)"></code><code v-else>{{ t('No file open.') }}</code></pre>
       </div>
     </div>
 
     <div v-if="total" class="pc__tl" data-test="timeline">
-      <button class="pc__tb" aria-label="Previous frame" :disabled="total < 2" @click="prev">
+      <button class="pc__tb" :aria-label="t('Previous frame')" :disabled="total < 2" @click="prev">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"/><path d="M3 20V4"/></svg></button>
-      <button class="pc__tb" :aria-label="playing ? 'Pause' : 'Next frame'" :disabled="total < 2" @click="next">
+      <button class="pc__tb" :aria-label="t(playing ? 'Pause' : 'Next frame')" :disabled="total < 2" @click="next">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v16"/><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/></svg></button>
-      <div class="pc__track" role="slider" tabindex="0" aria-label="Timeline" :aria-valuenow="curIdx + 1" aria-valuemin="1" :aria-valuemax="total" @click="onTrack" @keydown.left.prevent="prev" @keydown.right.prevent="next">
+      <div class="pc__track" role="slider" tabindex="0" :aria-label="t('Timeline')" :aria-valuenow="curIdx + 1" aria-valuemin="1" :aria-valuemax="total"
+        @pointerdown="dragTrack" @pointermove="e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onTrack(e) }"
+        @keydown.left.prevent="prev" @keydown.right.prevent="next" @keydown.home.prevent="seek(0)" @keydown.end.prevent="jumpToLive">
         <div class="pc__fill" :style="{ width: progress + '%' }" />
         <span class="pc__knob" :style="{ left: progress + '%' }" />
       </div>
@@ -272,22 +365,47 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
     </template>
 
     <button v-else class="pc__stepbar" disabled data-test="stepbar">
-      <span class="pc__sbrow"><span class="pc__sblabel">No plan yet</span></span>
+      <span class="pc__sbrow"><span class="pc__sblabel">{{ t('No plan yet') }}</span></span>
       <span class="pc__sbcount">{{ stepLabel(0, 0) }}</span>
     </button>
+    </template>
   </aside>
 </template>
 
 <style scoped>
+.pc__filetabs{display:flex;align-items:center;gap:12px;height:100%;min-width:0;padding-left:8px;overflow-x:auto;scrollbar-width:none}
+.pc__filetab{flex:none;max-width:155px}
+.pc__head>.pc__pillwrap,.pc__head>.pc__ib{flex:none}
+.pc__filetab .pc__pill{margin-left:0}
+.pc__fileico{color:#f1aa3b}
+.pc__fhead{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 12px 0 20px;border-bottom:1px solid var(--border)}
+.pc__fname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.pc__photo{position:relative;flex:1;min-height:0;background:#080808;color:#e6e6e6}
+.pc__photocanvas{height:100%;padding:24px 88px 68px 38px;overflow:auto;display:grid;place-items:safe center}
+.pc__photocanvas img{display:block;object-fit:contain;border-radius:8px;min-height:0;max-width:none}
+.pc__thumbs{position:absolute;right:16px;top:50%;transform:translateY(-50%);display:grid;gap:8px}
+.pc__thumbs button{border:0;padding:0;width:44px;height:44px;border-radius:8px;opacity:.55;background:#444;overflow:hidden}
+.pc__thumbs button[aria-pressed=true]{opacity:1;outline:2px solid #aaa}
+.pc__thumbs img{width:100%;height:100%;object-fit:cover}
+.pc__zoom{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;align-items:center;height:36px;padding:0 8px;border-radius:12px;background:#242424}
+.pc__zoom button{background:none;border:0;padding:2px 3px;color:inherit;font-size:14px}
+.pc__zoom button:disabled{opacity:.4}
+.pc__filebody{flex:1;overflow:auto;padding:16px 14px}
+.pc__html{flex:1;min-height:0}
+.pc__markdown :deep(h1){font-size:28px;line-height:1.3;margin:4px 0 36px}
+.pc__markdown :deep(h2){font-size:24px;line-height:1.35;margin:24px 0 14px}
+.pc__markdown :deep(h3){font-size:20px;line-height:1.4;margin:18px 0 4px}
+.pc__markdown :deep(a){color:var(--accent)}
+.pc__track{touch-action:none}
 .pc{display:flex;flex-direction:column;height:100%;min-width:0;background:var(--bg);box-shadow:inset 1px 0 var(--pc-edge);color:var(--text);overflow:hidden}
 /* header 48px */
 .pc__head{display:flex;align-items:center;gap:4px;height:48px;padding:0 12px 1px 0;box-sizing:border-box;flex:none;box-shadow:inset 0 -1px var(--pc-head-line)}
 .pc__pillwrap{position:relative;display:flex;align-items:center;height:100%}
-.pc__pill{display:flex;align-items:center;gap:2px;height:32px;max-width:160px;margin-left:12px;padding:0 5px 0 8px;border:0;border-radius:8px;background:var(--t06);color:var(--text)}
+.pc__pill{display:flex;align-items:center;gap:2px;height:32px;max-width:160px;margin-left:12px;padding:0 29px 0 8px;border:0;border-radius:8px;background:var(--t06);color:var(--text)}
 .pc__pill:hover{background:var(--t09)}
 .pc__pico{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
 .pc__plabel{font-size:13px;line-height:19.5px;color:var(--text);white-space:nowrap;flex:1;min-width:0;overflow:hidden;padding:0 4px 0 5px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent)}
-.pc__x{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--icon-tertiary,var(--text-3))}
+.pc__x{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;background:none;border-radius:4px;color:var(--icon-tertiary,var(--text-3))}
 .pc__x:hover{background:var(--a06)}
 .pc__spacer{flex:1}
 .pc__ib{width:32px;height:32px;border:0;background:none;border-radius:6px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}

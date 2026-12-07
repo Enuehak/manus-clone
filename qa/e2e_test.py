@@ -442,7 +442,7 @@ def chat_key_model_selected_syncs_ui(c):
 @test
 def share_link_creates_a_readonly_replay(c):
     """Share button -> POST /api/v1/sessions/{sid}/share -> #/share/<token> opens read-only for anyone
-    (no sign-in, no local task list), the replay bar steps through the recorded events, and revoking the
+    (no sign-in, no local task list), the replay card replays the recorded events, and revoking the
     token stops the link."""
     p = c.page; sid = start_task(p, 'Write hello')
     wait_done(p)
@@ -469,25 +469,40 @@ def share_link_creates_a_readonly_replay(c):
     assert q.locator('[data-test=rail]').count() == 0
     assert q.locator('.inp input').count() == 0, 'a shared view must not accept messages'
     assert q.locator('[data-test=share-btn]').count() == 0, 'a viewer cannot re-share anonymously'
-    # a finished task opens on the "replay completed" card; the header's … button brings the scrubber
+    # The header menu is separate from replay. The computer panel owns the recording timeline.
     expect(q.locator('[data-test=replay-done]')).to_be_visible()
     q.locator('[data-test=share-more]').click()
+    expect(q.get_by_role('menuitem', name='Report')).to_be_visible()
+    q.keyboard.press('Escape')
+    expect(q.get_by_role('menuitem', name='Report')).to_have_count(0)
+    q.locator('[data-test=panel-open]').click()
+    panel = q.locator('[data-test=computer]')
+    track = panel.get_by_role('slider')
+    expect(track).to_be_visible()
+    track.press('Home')
+    expect(track).to_have_attribute('aria-valuenow', '1')
+    panel.locator('[data-test=pc-maximize]').click()
+    expect(panel.locator('[data-test=pc-maximize]')).to_have_attribute('aria-label', 'Restore')
+    panel.locator('[data-test=pc-maximize]').click()
+    panel.locator('[data-test=pc-hide]').click()
+    expect(q.locator('[data-test=share-signin]')).to_be_visible()
+    q.locator('[data-test=share-files]').click()
+    dialog = q.get_by_role('dialog', name='Files in this task')
+    expect(dialog).to_be_visible()
+    dialog.get_by_role('button', name='Images').click()
+    expect(dialog.get_by_role('button', name='Images')).to_have_attribute('aria-pressed', 'true')
+    q.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    q.locator('[data-test=replay-again]').click()
     bar = q.locator('[data-test=replay-bar]'); expect(bar).to_be_visible()
-    count = q.locator('[data-test=replay-count]').inner_text()
-    total = int(count.split('/')[1].strip())
-    assert total >= 5, count
-    # stepping back removes events from the view; End brings the finished task back
-    q.locator('[data-test=replay-back]').click()
-    expect(q.locator('[data-test=replay-count]')).to_have_text(f'{total - 1} / {total}')
-    box = q.locator('[data-test=replay-track]').bounding_box()
-    q.mouse.click(box['x'] + 1, box['y'] + box['height'] / 2)
-    expect(q.locator('[data-test=replay-count]')).to_have_text(f'0 / {total}')
-    expect(q.locator('.bubble--user')).to_have_count(0)
+    expect(q.locator('[data-test=task-done]')).to_have_count(0)
     q.locator('[data-test=replay-live]').click()
     expect(q.locator('[data-test=replay-done]')).to_be_visible()
     expect(q.locator('.bubble--user')).to_have_count(1)
     expect(q.locator('.notice--done')).to_be_visible()
     # the split header drops Sign in, like the live share page; closing the computer brings it back
+    q.locator('[data-test=panel-open]').click()
+    expect(q.locator('[data-test=share-signin]')).to_be_hidden()
     q.locator('[data-test=computer] .pc__x').click()
     expect(q.locator('[data-test=share-signin]')).to_be_visible()
     q.screenshot(path=f'{A.shots}/share-replay.png')
@@ -500,6 +515,104 @@ def share_link_creates_a_readonly_replay(c):
     gone.goto(BASE + '/#/share/' + token)
     expect(gone.locator('[data-test=share-error]')).to_be_visible(timeout=10000)
     assert gone.locator('.bubble--user').count() == 0
+
+
+@test
+def share_locates_generated_files_in_chat(c):
+    p = c.page
+    url = '/api/v1/share/test-locate'
+    p.route('**' + url, lambda route: route.fulfill(json={'events': [
+        {'event': 'message', 'data': {'role': 'assistant', 'content': 'Generated files'}},
+        {'event': 'artifact', 'data': {'title': 'Test deck', 'kind': 'slides', 'url': url + '/files/deck',
+                                      'filename': 'deck.html', 'mime': 'text/html'}},
+        {'event': 'image_generated', 'data': {'title': 'Test chart', 'kind': 'chart', 'url': url + '/files/chart',
+                                             'mime': 'image/svg+xml'}},
+        {'event': 'message', 'data': {'role': 'assistant', 'content': '\n\n'.join(['Later content'] * 90)}},
+        {'event': 'done', 'data': {}},
+    ]}))
+    p.route('**' + url + '/files/chart', lambda route: route.fulfill(
+        content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>'))
+    p.goto(BASE + '/#/share/test-locate')
+    for name, selector in [('Test deck', 'deck-card'), ('Test chart', 'gen-image-chart')]:
+        card = p.locator(f'[data-test={selector}]')
+        expect(card).to_be_visible()
+        p.locator('.chat__scroll').evaluate('e => { e.scrollTop = e.scrollHeight }')
+        expect(card).not_to_be_in_viewport()
+        p.locator('[data-test=share-files]').click()
+        p.locator('.fditem').filter(has_text=name).get_by_role('button', name='More', exact=True).click()
+        p.get_by_role('button', name='Locate in chat').click()
+        expect(p.get_by_role('dialog')).to_have_count(0)
+        expect(card).to_be_in_viewport()
+
+
+@test
+def share_file_tabs_keep_panel_controls_visible(c):
+    p = c.page
+    p.goto(BASE + '/?demo=1#/share/demo')
+    p.locator('[data-test=share-files]').click()
+    names = p.locator('.fdname').all_text_contents()
+    assert len(names) == 4
+    for i, name in enumerate(names):
+        if i:
+            p.locator('.pc__fhead').get_by_role('button', name='Files in this task').click()
+        p.locator('.fdrow').filter(has_text=name).click()
+    expect(p.locator('.pc__filetab')).to_have_count(4)
+    expect(p.get_by_role('button', name=f'Close: {names[-1]}', exact=True)).to_be_in_viewport(ratio=1)
+    for control in ('pc-maximize', 'pc-hide'):
+        expect(p.locator(f'[data-test={control}]')).to_be_in_viewport(ratio=1)
+    p.locator('[data-test=pc-maximize]').click()
+    expect(p.locator('[data-test=pc-maximize]')).to_have_attribute('aria-label', 'Restore')
+    p.locator('[data-test=pc-hide]').click()
+    expect(p.locator('[data-test=computer]')).to_have_count(0)
+
+
+@test
+def share_zoom_keeps_image_edges_reachable(c):
+    p = c.page
+    p.goto(BASE + '/?demo=1#/share/demo')
+    p.locator('[data-test=share-files]').click()
+    p.locator('.fdrow').filter(has_text='sentiment_dashboard.png').click()
+    for _ in range(6):
+        p.get_by_role('button', name='Zoom in').click()
+    expect(p.get_by_role('button', name='250%')).to_be_visible()
+    edges = p.locator('.pc__photocanvas').evaluate("""e => {
+        const view = e.getBoundingClientRect()
+        const img = e.querySelector('img')
+        e.scrollTo(0, 0)
+        const start = img.getBoundingClientRect()
+        e.scrollTo(e.scrollWidth, e.scrollHeight)
+        const end = img.getBoundingClientRect()
+        return {left: start.left - view.left, top: start.top - view.top,
+                right: view.right - end.right, bottom: view.bottom - end.bottom,
+                x: e.scrollLeft, y: e.scrollTop}
+    }""")
+    assert edges['x'] > 0 and edges['y'] > 0, edges
+    assert min(edges['left'], edges['top'], edges['right'], edges['bottom']) >= -1, edges
+
+
+@test
+def share_html_preview_opens_citations_in_a_new_tab(c):
+    p = c.page
+    url = '/api/v1/share/test-citations'
+    p.route('**' + url, lambda route: route.fulfill(json={'events': [
+        {'event': 'artifact', 'data': {'title': 'Cited report', 'kind': 'doc', 'url': url + '/files/report',
+                                      'filename': 'report.html', 'mime': 'text/html'}},
+        {'event': 'done', 'data': {}},
+    ]}))
+    p.route('**' + url + '/files/report', lambda route: route.fulfill(content_type='text/html',
+        body='<!doctype html><h1>Report</h1><a href="../refs/article">Reference</a>'))
+    c.ctx.route('**' + url + '/refs/article', lambda route: route.fulfill(content_type='text/html',
+        headers={'X-Frame-Options': 'DENY'}, body='<h1>Reference article</h1>'))
+    p.goto(BASE + '/#/share/test-citations')
+    p.locator('[data-test=share-files]').click()
+    p.locator('.fdrow').filter(has_text='Cited report').click()
+    preview = p.locator('iframe[data-test=pc-file-preview]')
+    expect(preview).to_have_attribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
+    with p.expect_popup() as popup:
+        preview.content_frame.get_by_role('link', name='Reference').click()
+    expect(popup.value.get_by_role('heading', name='Reference article')).to_be_visible()
+    assert popup.value.evaluate('window.opener === null')
+    expect(preview.content_frame.get_by_role('heading', name='Report')).to_be_visible()
 
 
 @test
@@ -537,6 +650,19 @@ def image_generation_and_slide_deck_cards(c):
     expect(p.locator('[data-test=pc-tool]')).to_have_text('Image')
     expect(p.locator('[data-test=pc-image-img]')).to_be_visible()
     p.screenshot(path=f'{A.shots}/task-image-deck.png')
+
+    p.locator('[data-test=share-btn]').click()
+    link = p.locator('[data-test=share-toast] code').inner_text()
+    p.goto(BASE + '/#/share/' + link.split('#/share/')[1])
+    p.locator('[data-test=share-files]').click()
+    p.locator('.fdrow').filter(has_text='Q4 Plan').click()
+    preview = p.locator('iframe[data-test=pc-file-preview]')
+    expect(preview).to_have_attribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox allow-scripts')
+    deck = preview.content_frame
+    expect(deck.get_by_role('heading', name='Where we are')).to_be_visible()
+    box = preview.bounding_box()
+    p.mouse.click(box['x'] + box['width'] * .8, box['y'] + box['height'] * .5)
+    expect(deck.get_by_role('heading', name='What ships')).to_be_visible()
 
 
 @test

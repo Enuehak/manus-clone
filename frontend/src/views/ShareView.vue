@@ -7,6 +7,8 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import ChatColumn from '../components/task/ChatColumn.vue'
 import ComputerPanel from '../components/task/ComputerPanel.vue'
+import ShareFilesDialog from '../components/task/ShareFilesDialog.vue'
+import ManusBrand from '../components/ManusBrand.vue'
 import PlanSteps from '../components/thinking/PlanSteps.vue'
 import '../components/thinking/animations.css'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
@@ -15,19 +17,18 @@ import { t } from '../lib/i18n.js'
 
 const props = defineProps({ token: { type: String, required: true } })
 
-const wide = typeof window === 'undefined' ? true : window.innerWidth > 900
-const showComputer = ref(wide)
+const showComputer = ref(false)
 const maximized = ref(false)
+const loginUrl = 'https://manus.im/login'
 
 const payload = ref(null)
 const events = ref([])          // [{event, data, ts}]
 const err = ref('')
 const loading = ref(true)
 const shown = ref(0)            // events revealed so far
-const playing = ref(false)
-const speed = ref(1)
 const chosenTool = ref(null)
 const openFile = ref(null)
+const openTabs = ref([])
 let timer = null
 
 const state = ref(newState('shared', 'Shared task'))
@@ -54,19 +55,17 @@ const modelShort = computed(() => payload.value?.session?.model_badge || modelBa
 const modelText = computed(() => payload.value?.session?.model_label
   || modelLabel(s.value.model))
 const currentStep = computed(() => { const pl = s.value.plan || []; return pl.find(p => p.status === 'running') || [...pl].reverse().find(p => p.status === 'completed' || p.status === 'failed') })
-const pct = computed(() => (total.value ? (shown.value / total.value) * 100 : 0))
 const atEnd = computed(() => shown.value >= total.value)
-const replaying = ref(false)     // transport controls are up (Watch again pressed, or scrubbing)
-const home = () => { location.hash = '#/' }
+const replaying = ref(false)
 
-function stop() { playing.value = false; clearInterval(timer); timer = null }
+function stop() { clearTimeout(timer); timer = null }
 
 function gapAfter(i) {
   const a = events.value[i]?.ts || 0, b = events.value[i + 1]?.ts || a
-  return Math.max(140, Math.min(1400, (b - a) / speed.value))
+  return Math.max(140, Math.min(1400, b - a))
 }
 function tick() {
-  if (shown.value >= total.value) { stop(); replaying.value = false; return }
+  if (shown.value >= total.value) { jumpEnd(); return }
   const wait = gapAfter(shown.value)
   shown.value++
   clearTimeout(timer)
@@ -75,40 +74,75 @@ function tick() {
 function play() {
   if (atEnd.value) shown.value = 0
   replaying.value = true
-  playing.value = true
+  scroller?.scrollTo({ top: 0 })
   clearTimeout(timer)
-  clearInterval(timer)
   timer = setTimeout(tick, 200)
 }
-function toggle() { playing.value ? stop() : play() }
-function stepBy(d) { stop(); shown.value = Math.max(0, Math.min(total.value, shown.value + d)) }
 function jumpEnd() { stop(); shown.value = total.value; replaying.value = false }
-function onTrack(e) {
-  stop()
-  const r = e.currentTarget.getBoundingClientRect()
-  shown.value = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total.value)
+const fileKey = f => f.asset || f.url || f.filename
+const selectTool = id => { chosenTool.value = id; openComputer() }
+function openComputer() { openFile.value = null; showComputer.value = true }
+function openInPanel(a) {
+  const existing = openTabs.value.find(f => fileKey(f) === fileKey(a))
+  if (!existing) openTabs.value.push(a)
+  openFile.value = existing || a
+  filesShown.value = false
+  showComputer.value = true
 }
-function setSpeed(v) { speed.value = v; if (playing.value) { stop(); play() } }
-const selectTool = id => { chosenTool.value = id; openFile.value = null; showComputer.value = true }
-const openInPanel = a => { openFile.value = { ...a };   // a fresh object, so clicking the same file again reopens it
-   chosenTool.value = null; filesShown.value = null; showComputer.value = true }
-const filesShown = ref(null)   // attachments listed by "View all files in this task" (a page-wide dialog, as on the live share page)
-const fdEl = ref(null)
-let fdBack = null
-watch(filesShown, (v, was) => {
-  if (v && !was) { fdBack = document.activeElement; nextTick(() => fdEl.value?.querySelector('button')?.focus()) }
-  else if (!v && was) { fdBack?.focus?.(); fdBack = null }
+function closeFile(a) {
+  const idx = openTabs.value.findIndex(f => fileKey(f) === fileKey(a))
+  if (idx < 0) return
+  openTabs.value.splice(idx, 1)
+  if (openFile.value && fileKey(openFile.value) === fileKey(a)) {
+    openFile.value = openTabs.value[Math.max(0, idx - 1)] || null
+    if (!openFile.value) closePanel()
+  }
+}
+const filesShown = ref(false)
+const shareFiles = computed(() => {
+  const files = new Map()
+  for (const e of s.value.events) {
+    const data = e.data || {}
+    const attachments = data.attachments || (['image_generated', 'artifact'].includes(e.event) && data.url
+      ? [{ ...data, filename: data.filename || data.title || t('Image') }] : [])
+    for (const f of attachments) files.set(fileKey(f), { ...f, timestamp: e.ts || data.ts_ms })
+  }
+  for (const f of payload.value?.files || []) {
+    if (!files.has(f.url) && !replaying.value) {
+      files.set(f.url, { ...f, filename: f.name, content_type: f.mime, bytes: f.size, timestamp: s.value.startedAt })
+    }
+  }
+  return [...files.values()].sort((a, b) => Number(isImage(a)) - Number(isImage(b)))
 })
-function fdKey(e) {
-  if (e.key === 'Escape') { filesShown.value = null; return }
-  if (e.key !== 'Tab') return
-  const els = [...(fdEl.value?.querySelectorAll('button') || [])]
-  if (!els.length) return
-  const first = els[0], last = els[els.length - 1]
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+const isImage = f => f.type === 'image' || (f.content_type || f.mime || '').startsWith('image/')
+const photoFiles = computed(() => shareFiles.value.filter(isImage))
+function locateFile(f) {
+  filesShown.value = false
+  nextTick(() => {
+    const url = f.asset || f.url
+    const byUrl = url && col.value?.querySelector(`[data-file-url="${CSS.escape(url)}"]`)
+    const card = byUrl || col.value?.querySelector(`[data-file-name="${CSS.escape(f.filename)}"]`)
+    card?.scrollIntoView({ block: 'center' })
+  })
 }
-const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
+const copied = ref(false)
+let copyTimer
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(location.href)
+    copied.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => { copied.value = false }, 1600)
+  } catch {}
+}
+const popover = ref('')
+const header = ref(null)
+function togglePopover(key) { popover.value = popover.value === key ? '' : key }
+function dismissHeader(e) { if (!header.value?.contains(e.target)) popover.value = '' }
+function onPageKey(e) {
+  if (e.defaultPrevented || e.key !== 'Escape' || filesShown.value) return
+  popover.value = ''
+}
 const closePanel = () => { showComputer.value = false; maximized.value = false }
 
 async function load() {
@@ -141,8 +175,17 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
-onBeforeUnmount(stop)
+onMounted(() => {
+  load()
+  document.addEventListener('pointerdown', dismissHeader)
+  document.addEventListener('keydown', onPageKey)
+})
+onBeforeUnmount(() => {
+  stop()
+  clearTimeout(copyTimer)
+  document.removeEventListener('pointerdown', dismissHeader)
+  document.removeEventListener('keydown', onPageKey)
+})
 
 // Overlay scrollbar (live: 4px thumb, 2px from the edge, sized against the whole column incl. the header)
 const col = ref(null)
@@ -165,6 +208,7 @@ function bindBar() {
   ro = new ResizeObserver(syncBar)
   ro.observe(el)
   if (el.firstElementChild) ro.observe(el.firstElementChild)
+  el.scrollTop = el.scrollHeight
   syncBar()
 }
 watch([loading, shown, showComputer], () => nextTick(bindBar), { flush: 'post' })
@@ -175,25 +219,42 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
   <div class="share" :class="{ split: showComputer && s && !err, max: maximized }">
     <div ref="col" class="chatcol" data-test="chat-col">
       <div v-if="bar.show" class="sbar" aria-hidden="true" :style="{ height: bar.height + 'px', transform: `translateY(${bar.top}px)` }" />
-      <header data-test="share-header">
+      <header ref="header" data-test="share-header">
         <a class="mark" href="#/" aria-label="Home" title="Home">
-          <svg width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
+          <ManusBrand />
         </a>
-        <button class="model" data-test="share-badge" title="Shared task"><span>{{ modelText }}</span>
+        <button class="model" data-test="share-badge" :aria-expanded="popover === 'model'" @click="togglePopover('model')"><span>{{ modelText }}</span>
           <svg width="16" height="16" viewBox="0 0 24 25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg>
         </button>
+        <div v-if="popover === 'model'" class="head-pop model-info" role="dialog" :aria-label="modelText">
+          <div v-for="[name, detail] in [
+            ['Manus 2.0 Max', 'Reviews the plan, verifies twice, model thinks'],
+            ['Manus 2.0', 'Plan, act, verify once'],
+            ['Manus 2.0 Lite', 'Short plan, no self-check'],
+            ['Manus Flex', 'Bring your own model API key to power Manus.'],
+          ]" :key="name">
+            <strong>{{ name }}</strong><p>{{ t(detail) }}</p>
+          </div>
+        </div>
         <p class="ttl" :title="title" data-test="share-title">{{ title }}</p>
         <div class="hr">
-          <button class="ib" aria-label="Copy share link" title="Copy share link" data-test="share-copy" @click="copyLink">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <button class="ib with-tip" :aria-label="t('Copy link')" data-test="share-copy" @click="copyLink">
+            <svg v-if="copied" class="copied" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+            <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <span v-if="copied" class="tip" role="status">{{ t('Link copied') }}</span>
+            <span v-else class="tip" role="tooltip">{{ t('Copy link') }}</span>
           </button>
-          <button class="ib" :aria-label="showComputer ? 'Hide computer' : 'Show computer'" title="Files and computer" data-test="share-show-computer" @click="showComputer = !showComputer">
+          <button class="ib with-tip" :aria-label="t('Files in this task')" data-test="share-files" @click="popover = ''; filesShown = true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.1 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.589 3.588A2.4 2.4 0 0 1 20 8v3.25"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m21 22-2.88-2.88"/><circle cx="16" cy="17" r="3"/></svg>
+            <span class="tip" role="tooltip">{{ t('Files in this task') }}</span>
           </button>
-          <button class="ib" aria-label="Replay controls" title="Replay controls" data-test="share-more" @click="replaying = !replaying">
+          <button class="ib" :aria-label="t('More')" :aria-expanded="popover === 'more'" data-test="share-more" @click="togglePopover('more')">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
           </button>
-          <a class="signin" href="#/" data-test="share-signin">{{ t('Sign in') }}</a>
+          <a class="signin" :href="loginUrl" rel="noreferrer" data-test="share-signin">{{ t('Sign in') }}</a>
+          <div v-if="popover === 'more'" class="head-pop more-menu" role="menu">
+            <button role="menuitem" @click="popover = ''">{{ t('Report') }}</button>
+          </div>
         </div>
       </header>
 
@@ -204,61 +265,35 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
         <ChatColumn :events="s.events" :steps="s.plan" :step-items="s.stepItems" :tools="s.tools"
           :subagents="s.subagents" :model-short="modelShort" :readonly="true"
           :tail="showComputer ? 148 : 150" :split="showComputer"
-          :selected-tool-id="chosenTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="l => filesShown = l || []" @branch="home" />
+          :selected-tool-id="chosenTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="filesShown = true" />
         <div class="bottom">
-          <div v-if="atEnd && !replaying" class="bbar" data-test="replay-done">
-            <PlanSteps v-if="planSteps.length && !showComputer" class="planner" :steps="planSteps" :default-open="false"
-              title="Task progress" :current="currentStep?.description || ''" />
-            <div class="done" :class="{ attached: planSteps.length && !showComputer }">
-              <svg class="done__mark" width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg>
-              <p>{{ t('Agent task replay completed.') }}</p>
-              <button class="again" data-test="replay-again" @click="play">{{ t('Watch again') }}</button>
-              <button class="try" data-test="replay-try" @click="home">{{ t('Try it yourself') }}</button>
+          <div class="bbar" :data-test="replaying ? 'replay-bar' : 'replay-done'">
+            <PlanSteps v-if="!replaying && planSteps.length && (!showComputer || openFile)" class="planner" :steps="planSteps" :default-open="false"
+              title="Task progress" :current="currentStep?.description || ''" show-computer @open-computer="openComputer" />
+            <div class="done" :class="{ attached: !replaying && planSteps.length && (!showComputer || openFile) }">
+              <ManusBrand class="done__mark" />
+              <p>{{ t(replaying ? 'Manus is replaying the task…' : 'Manus task replay completed.') }}</p>
+              <button v-if="replaying" class="again" data-test="replay-live" @click="jumpEnd">{{ t('Skip to results') }}</button>
+              <button v-else class="again" data-test="replay-again" @click="play">{{ t('Watch again') }}</button>
+              <a class="try" :href="loginUrl" rel="noreferrer" data-test="replay-try">
+                <svg width="28" height="22" viewBox="0 0 28 22" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="1" y="3" width="14" height="16" rx="5"/><path d="M12 16l10-12a3 3 0 0 1 5 2v10a3 3 0 0 1-3 3h-7"/><path d="m20 7 4 7m-6-3h8"/></svg>
+                {{ t('Try it yourself') }}
+              </a>
             </div>
           </div>
-          <div v-else class="rbar" data-test="replay-bar">
-            <button class="rb" aria-label="Back one event" data-test="replay-back" @click="stepBy(-1)">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 3v10"/><path d="M12.6 3.6L5.8 8l6.8 4.4z"/></svg>
-            </button>
-            <button class="rb" :aria-label="playing ? 'Pause' : 'Play'" data-test="replay-play" @click="toggle">
-              <svg v-if="playing" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="4" y="3" width="3" height="10" rx="1"/><rect x="9" y="3" width="3" height="10" rx="1"/></svg>
-              <svg v-else width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.4l8 4.6-8 4.6z"/></svg>
-            </button>
-            <button class="rb" aria-label="Forward one event" data-test="replay-next" @click="stepBy(1)">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 3v10"/><path d="M3.4 3.6L10.2 8l-6.8 4.4z"/></svg>
-            </button>
-            <div class="track" role="slider" tabindex="0" aria-label="Replay position" data-test="replay-track"
-              :aria-valuenow="shown" aria-valuemin="0" :aria-valuemax="total"
-              @click="onTrack" @keydown.left.prevent="stepBy(-1)" @keydown.right.prevent="stepBy(1)">
-              <div class="fill" :style="{ width: pct + '%' }" />
-              <span class="knob" :style="{ left: pct + '%' }" />
-            </div>
-            <span class="count" data-test="replay-count">{{ shown }} / {{ total }}</span>
-            <div class="speeds">
-              <button v-for="v in [1, 2, 4]" :key="v" class="sp" :class="{ on: speed === v }" :data-test="'speed-' + v"
-                @click="setSpeed(v)">{{ v }}×</button>
-            </div>
-            <button class="live" :class="{ on: atEnd }" data-test="replay-live" @click="jumpEnd">End</button>
-          </div>
-          <p v-if="!atEnd || replaying" class="ro-note">Read-only shared task · credentials are masked</p>
+          <p v-if="replaying" class="sr-only">{{ t('Read-only shared task · credentials are masked') }}</p>
         </div>
       </div>
     </div>
 
-    <div v-if="filesShown" class="filesdialog" data-test="files-dialog" @click.self="filesShown = null">
-      <div ref="fdEl" class="fd" role="dialog" aria-modal="true" aria-label="Files in this task" @keydown="fdKey">
-        <header><b>Files in this task</b><button aria-label="Close" @click="filesShown = null">✕</button></header>
-        <button v-for="f in filesShown" :key="f.filename" class="fdrow" @click="openInPanel(f)">
-          <span class="fdname">{{ f.title || f.filename }}</span><span class="fdmeta">{{ f.filename }}</span>
-        </button>
-        <p v-if="!filesShown.length" class="fdempty">No files yet.</p>
-      </div>
-    </div>
+    <ShareFilesDialog v-if="filesShown" :files="shareFiles" @close="filesShown = false" @open="openInPanel" @locate="locateFile" />
 
     <Transition name="pc">
       <aside v-if="showComputer && !err && !loading" class="computer" data-test="computer">
-        <ComputerPanel owner-name="Agent" :events="s.events" :steps="panelSteps" :selected-tool-id="chosenTool"
-          :file-to-open="openFile" @close="closePanel" @maximize="maximized = !maximized" />
+        <ComputerPanel :events="s.events" :steps="panelSteps" :selected-tool-id="chosenTool"
+          :file-to-open="openFile" :file-tabs="openTabs" :images="photoFiles" :maximized="maximized" readonly
+          @close="closePanel" @maximize="maximized = !maximized" @open-computer="openComputer"
+          @open-file="openInPanel" @close-file="closeFile" @show-files="filesShown = true" />
       </aside>
     </Transition>
   </div>
@@ -275,19 +310,34 @@ onBeforeUnmount(() => { scroller?.removeEventListener('scroll', syncBar); ro?.di
 header{position:relative;display:flex;align-items:center;gap:8px;height:52px;padding:10px 20px;flex:none;background:var(--bg)}
 .share.split header{height:48px;padding:10px 16px}
 .share.split .mark{width:28px;height:28px}
-.share.split .mark svg{width:22px;height:22px}
+.share.split .mark .brand{width:22px;height:22px}
 .share.split .ib{width:28px;height:28px;border-radius:6px}
-.share.split .signin,.share.split [data-test=share-copy],.share.split [data-test=share-show-computer]{display:none}
+.share.split .signin,.share.split [data-test=share-copy],.share.split [data-test=share-files]{display:none}
 .share.split .bbar{width:calc(100% - 24px);max-width:none}
-.mark{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--text);flex:none;text-decoration:none}
+.mark{width:20px;height:24px;display:inline-flex;align-items:center;justify-content:center;color:var(--text);flex:none;text-decoration:none;border-radius:6px}
+.mark:hover{background:var(--a04)}
 .model{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 0 0 12px;border:0;background:none;font-size:18px;line-height:22px;font-weight:500;color:var(--text)}
 .model svg{color:var(--text-3);margin-top:1px}
 .share.split .model{display:none}
+.head-pop{position:absolute;z-index:10;top:calc(100% - 6px);background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 24px #0003;animation:share-pop 150ms ease both}
+@keyframes share-pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.model-info{left:52px;width:300px;max-width:calc(100vw - 58px);padding:8px}
+.model-info div{min-height:62px;padding:8px 10px}
+.model-info strong{font-size:14px}
+.model-info p{margin:6px 0 0;color:var(--text-3);font-size:13px;line-height:19px}
+.more-menu{right:48px;min-width:140px;padding:4px}
+.more-menu button{display:block;text-align:left;width:100%;border:0;background:none;padding:5px 9px;border-radius:6px;font-size:14px}
+.more-menu button:hover{background:var(--a04)}
 .ttl{position:absolute;left:0;right:0;margin:0;padding:0 240px;text-align:center;font-size:16px;line-height:22px;font-weight:600;letter-spacing:-.304px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .share.split .ttl{position:static;padding:0;text-align:left;flex:1;min-width:0;margin-left:-4px}
 .hr{position:relative;margin-left:auto;display:flex;align-items:center;gap:4px;z-index:1}
 .ib{width:32px;height:32px;border:0;background:none;border-radius:8px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}
 .ib:hover{background:var(--a04)}
+.with-tip{position:relative}
+.tip{position:absolute;top:calc(100% + 6px);right:0;width:max-content;padding:3px 7px;line-height:18px;z-index:12;border-radius:6px;background:#050505;color:#fff;font-size:12px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 100ms linear,visibility 100ms linear}
+.with-tip:hover .tip,.with-tip:focus-visible .tip,.tip[role=status]{opacity:1;visibility:visible;transition-delay:250ms}
+.tip[role=status]{transition-delay:0ms}
+.copied{animation:th-fade-in 100ms cubic-bezier(.4,0,1,1)}
 .signin{margin-left:6px;height:28px;min-width:64px;padding:0 8px;border-radius:8px;background:var(--btn-black);color:var(--on-black);font-size:13px;line-height:18px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;white-space:nowrap}
 .signin:hover{opacity:.9}
 .state{padding:64px 24px;text-align:center;color:var(--text-3);font-size:14px}
@@ -298,46 +348,23 @@ header{position:relative;display:flex;align-items:center;gap:8px;height:52px;pad
 .planner{margin-bottom:-20px;position:relative;z-index:2}
 .done{position:relative;display:flex;align-items:center;gap:8px;height:56px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:9px 12px 9px 16px}
 .done.attached{z-index:3}
-.done__mark{flex:none;width:24px;color:var(--text)}
+.done__mark{width:24px;height:20px;color:var(--text)}
 .done p{flex:1;min-width:0;margin:0 0 0 -6px;font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .again,.try{flex:none;height:36px;font:inherit;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap}
 .again{padding:6px 14px;border:1px solid var(--a12);border-radius:8px;background:var(--surface);color:var(--text)}
 .again:hover{background:var(--a04)}
-.try{padding:8px 12px;border:0;border-radius:10px;background:var(--btn-black);color:var(--on-black)}
+.try{padding:7px 12px;border:0;border-radius:10px;background:var(--btn-black);color:var(--on-black);display:inline-flex;align-items:center;gap:6px;text-decoration:none}
 .try:hover{opacity:.9}
-.rbar{pointer-events:auto;width:calc(100% - 48px);max-width:776px;margin:0 auto;display:flex;align-items:center;gap:8px;height:48px;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 16px rgba(0,0,0,.03)}
-.rb{width:24px;height:24px;border:0;background:none;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
-.rb:hover{color:var(--text)}
-.track{position:relative;flex:1;height:4px;border-radius:9999px;background:var(--t08);cursor:pointer;min-width:60px}
-.fill{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:9999px}
-.knob{position:absolute;top:50%;width:12px;height:12px;margin-left:-6px;transform:translateY(-50%);border-radius:9999px;background:var(--accent);pointer-events:none}
-.count{font-size:12px;line-height:16px;color:var(--text-3);font-variant-numeric:tabular-nums;flex:none;min-width:52px;text-align:right}
-.speeds{display:flex;gap:2px;flex:none}
-.sp{border:0;background:none;border-radius:6px;padding:3px 6px;font-size:12px;line-height:16px;color:var(--text-3)}
-.sp.on{background:var(--t08);color:var(--text)}
-.live{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12px;line-height:16px;color:var(--text-2);flex:none}
-.live.on{border-color:var(--ac28);color:var(--accent)}
-.ro-note{margin:6px auto 0;max-width:776px;width:calc(100% - 48px);font-size:11px;line-height:16px;color:var(--text-3);text-align:center}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .computer{position:relative;min-width:0;height:100%;overflow:hidden}
 .pc-enter-active,.pc-leave-active{transition:opacity var(--dur-panel) var(--ease-panel)}
 .pc-enter-from,.pc-leave-to{opacity:0}
-.filesdialog{animation:th-fade-in var(--dur-mask) ease both;position:fixed;inset:0;z-index:60;background:var(--mask);display:flex;align-items:center;justify-content:center;padding:24px}
-.fd{animation:th-fade-in var(--dur-dialog) var(--ease-out-quint) both;width:420px;max-width:100%;max-height:80%;background:var(--surface);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:10px;gap:2px;overflow:auto}
-.fd header{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 4px 0 8px;background:none}
-.fd header b{font-size:14px;font-weight:600}
-.fd header button{border:0;background:none;color:var(--text-3);width:24px;height:24px;border-radius:6px}
-.fdrow{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:none;border-radius:8px;padding:8px;font:inherit}
-.fdrow:hover{background:var(--a04)}
-.fdname{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fdmeta{font-size:12px;line-height:16px;color:var(--text-3)}
-.fdempty{color:var(--text-3);font-size:14px;padding:8px;margin:0}
 @media (max-width:900px){
   .share.split{grid-template-columns:1fr}
   .share.split .chatcol{display:none}
   header{padding:10px 12px}
   .ttl{position:static;flex:1;min-width:0;padding:0;font-size:15px;text-align:left}
-  .rbar,.ro-note,.bbar{width:calc(100% - 24px)}
+  .bbar{width:calc(100% - 24px)}
   .model{font-size:16px;padding-left:8px}
-  .speeds{display:none}
 }
 </style>
