@@ -19,6 +19,7 @@ from . import thinking
 from . import answer as quick
 from .reply import ack_for, final_report, is_korean, keep_user_script, sanitize
 from .recovery import Budget, BudgetExceeded
+from . import deliver
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, browser, tools_for_task, run_tool, observation
 from .web import SearchBlocked
 
@@ -295,6 +296,9 @@ class Runner:
         self.final_answer: dict | None = None
         self._prefetch_search = False   # fact question: the first tool call is a search with the user's own words
         self.blocked_hosts: dict[str, str] = {}  # host -> why it refused (403/401/429): never opened again
+        self.sbx = None                    # the task's computer while it runs (mid-task attachments go here)
+        self.disabled_tools: set[str] = set()   # switched off in the composer's connector menu
+        self.delivered: list[str] = []     # files the agent wrote with file_write, attached to the final answer
 
     async def _model_json(self, model, messages):
         messages = _bounded_messages(messages)
@@ -387,11 +391,12 @@ class Runner:
         await s.emit("message", {"role": "assistant", "content": ack_for(message)})  # instant ack, no LLM
         await s.emit("model_selected", {"model": self.llm.model})
         db.update_session(self.sid, status="running")
-        sbx = make_sandbox(self.sid)
+        sbx = self.sbx = make_sandbox(self.sid)
         try:
             await s.emit("sandbox", await self.budget.run(sbx.start))
             if prepare:
                 await self.budget.run(prepare, sbx)
+            await deliver.mark_start(sbx)
             rows = relevant_memory(message, db.search_memory(message, limit=20))[:5]
             mem = "\n".join(m["content"][:700] for m in rows)
             if rows:
@@ -489,7 +494,14 @@ class Runner:
                             if korean else "Preview links work only while the sandbox is running and close when the task ends.")
                 summary += f"\n\n{lifetime}\n\n" + "\n".join(
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
-            await s.emit("message", {"role": "assistant", "content": summary})
+            final = {"role": "assistant", "content": summary}
+            try:
+                cards = await deliver.collect(sbx, self.sid, self.delivered)
+            except Exception:
+                cards = []
+            if cards:
+                final["attachments"] = cards
+            await s.emit("message", final)
             if not self._had_takeover and steps and all(st["status"] == "completed" for st in steps) \
                     and not _FAILED_NOTE.search(summary):
                 steering = " ".join(self.steering[-3:])
@@ -629,7 +641,7 @@ class Runner:
         s, sub = self.s, subagent_id is not None
         mode = self.thinking
         deep = mode.think_pass
-        names = tools_for_task(task, subagent=sub)
+        names = [n for n in tools_for_task(task, subagent=sub) if n not in self.disabled_tools]
         if not sub and any(x in f"{task} {ctx}".lower() for x in
                            ("captcha", "conflict", "ambiguous", "confirm", "delete", "payment", "send",
                             "결제", "삭제", "발송", "확인", "어느", "충돌")):
@@ -674,7 +686,11 @@ class Runner:
             if gate is not None:
                 await gate.wait()
             for m in ([] if sub else self._drain()):  # mid-task steering
-                await s.emit("message", {"role": "user", "content": m})
+                if isinstance(m, dict):  # a steering message that carried attachments (already in the computer)
+                    await s.emit("message", {"role": "user", "content": m["text"], "attachments": m["attachments"]})
+                    m = f"{m['text']}\n\n{m['note']}"
+                else:
+                    await s.emit("message", {"role": "user", "content": m})
                 self.steering.append(m)
                 msgs.append({"role": "user", "content": f"New instruction from user (fold in now): {m}"})
             try:
@@ -817,10 +833,14 @@ class Runner:
             try:
                 if sub and tool not in SUBAGENT_TOOLS:
                     raise ValueError(f"tool {tool} not available to sub-agents")
+                if tool in self.disabled_tools:
+                    raise ValueError(f"the user switched {tool} off for this task; use another way")
                 if tool == "spawn_subagents":
                     content = await self.budget.run(self._subagents, sbx, st, args.get("tasks") or [], ctx, cid)
                 else:
                     content = await self.budget.run(run_tool, sbx, tool, args, ToolCtx(s, self.sid, cid, st["id"], subagent_id))
+                if tool == "file_write" and not content.get("error") and args.get("path"):
+                    self.delivered.append(str(args["path"]))
                 if tool == "preview_port" and content.get("url"):
                     self.preview_urls[content["port"]] = content["url"]
                 obs = observation(content)

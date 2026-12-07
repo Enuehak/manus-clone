@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { route } from '../router.js'
 import { api, taskUrl } from '../stores/workspace.js'
 import { t } from '../lib/i18n.js'
 
@@ -13,10 +14,19 @@ const type = ref('All')
 const selected = ref(null)
 const expanded = ref(new Set())
 const preview = ref(null)
-const types = ['All', 'Images', 'Documents', 'Other files']
+const types = ['All', 'Images', 'Documents', 'Websites', 'Slides', 'Videos', 'Other files']
+// rail Websites / Slides / Video open this page on that kind (#/library/websites|slides|videos)
+const ROUTE_TYPE = { websites: 'Websites', slides: 'Slides', videos: 'Videos' }
+watch(() => route.value.kind, k => { type.value = ROUTE_TYPE[k] || 'All' }, { immediate: true })
+const heading = computed(() => ({ Websites: 'Websites', Slides: 'Slides', Videos: 'Videos' })[type.value] || 'Library')
+const EMPTY = { Websites: 'No websites yet. Ask for one, e.g. "Build a website for my bakery".',
+  Slides: 'No slides yet. Ask for a deck, e.g. "Create slides about our Q3 results".',
+  Videos: 'No videos yet. Video files the agent makes show up here.' }
 const mime = file => file.mime.split(';')[0].toLowerCase()
-const kind = file => mime(file).startsWith('image/') ? 'Images'
-  : /^(text\/|application\/(pdf|json|msword|vnd\.))/.test(mime(file)) ? 'Documents' : 'Other files'
+const BY_KIND = { slides: 'Slides', website: 'Websites', video: 'Videos', image: 'Images', doc: 'Documents' }
+const kind = file => BY_KIND[file.artifact_kind] || (mime(file).startsWith('image/') ? 'Images'
+  : mime(file).startsWith('video/') ? 'Videos'
+  : /^(text\/|application\/(pdf|json|msword|vnd\.))/.test(mime(file)) ? 'Documents' : 'Other files')
 const url = file => '/api/v1/files/' + file.id
 const canFrame = file => ['text/html', 'text/plain', 'text/markdown', 'text/csv', 'application/json'].includes(mime(file))
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
@@ -55,7 +65,7 @@ function open(file) {
 </script>
 <template>
   <section class="library-page">
-    <header><h1>{{ t('Library') }}</h1></header>
+    <header><h1 data-test="library-title">{{ t(heading) }}</h1></header>
     <div class="library-scroll">
       <div class="toolbar">
         <select v-model="type" :aria-label="t('File type')">
@@ -74,7 +84,7 @@ function open(file) {
       </div>
       <p v-if="error" class="state error" role="alert">{{ error }}</p>
       <p v-else-if="loading" class="state" role="status">{{ t('Loading…') }}</p>
-      <p v-else-if="!groups.length" class="state">{{ t(files.length ? 'No matching files' : 'No generated files yet') }}</p>
+      <p v-else-if="!groups.length" class="state" data-test="library-empty">{{ t(EMPTY[type] || (files.length ? 'No matching files' : 'No generated files yet')) }}</p>
       <section v-for="group in groups" :key="group.id" class="file-group">
         <div v-if="group.id" class="group-heading">
           <a :href="'#' + taskUrl(group.id)">{{ group.title === 'New task' ? t('New task') : group.title }}</a>

@@ -1,5 +1,6 @@
 // Two UI languages for the home screen: Korean when the browser asks for it, English otherwise.
 import { ref } from 'vue'
+import { FEATURES_KO } from './i18n-features.js'
 
 const browserKo = /^ko\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '')
 export const isKo = ref(browserKo)
@@ -200,6 +201,7 @@ const KO = {
   'Go home': '홈으로', 'Coming soon': '준비 중이에요',
   'Share link copied': '공유 링크를 복사했어요', 'Could not create a share link': '공유 링크를 만들지 못했어요',
 }
+for (const [k, v] of Object.entries(FEATURES_KO)) if (!(k in KO)) KO[k] = v
 export const t = s => (isKo.value && KO[s]) || s
 
 export function objectParticle(label) {

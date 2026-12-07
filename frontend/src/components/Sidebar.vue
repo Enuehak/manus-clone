@@ -10,6 +10,12 @@ import { openSettings } from '../lib/settings.js'
 import { t } from '../lib/i18n.js'
 import { soon } from '../lib/soon.js'
 import WorkspaceLists from './WorkspaceLists.vue'
+import NotificationsMenu from './composer/NotificationsMenu.vue'
+import UseAnywhereMenu from './composer/UseAnywhereMenu.vue'
+import { unread } from '../stores/notify.js'
+const RAIL_KIND = { library: '', web: 'websites', slides: 'slides', video: 'videos' }
+const railOn = k => k in RAIL_KIND ? route.value.name === 'library' && (route.value.kind || '') === RAIL_KIND[k] : k === route.value.name
+const pop = ref(''), bellEl = ref(null), castEl = ref(null)
 const flyout = ref('')
 watch(route, () => { flyout.value = '' })
 const P = {
@@ -32,8 +38,8 @@ const top = [
   { k: 'search', label: 'Search', act: showSearch },
   { k: 'library', label: 'Library', act: () => { flyout.value = ''; go('/library') } }, { k: 'plugins', label: 'Plugins & skills', act: () => openSettings('skills') },
   { k: 'auto', label: 'Automations', act: () => openSettings('automations') },
-  { k: 'browser', label: 'My Browser', act: () => openSettings('computer') }, { k: 'web', label: 'Websites' },
-  { k: 'slides', label: 'Slides' }, { k: 'video', label: 'Video' },
+  { k: 'browser', label: 'My Browser', act: () => openSettings('computer') }, { k: 'web', label: 'Websites', act: () => go('/library/websites') },
+  { k: 'slides', label: 'Slides', act: () => go('/library/slides') }, { k: 'video', label: 'Video', act: () => go('/library/videos') },
 ]
 const mid = [{ k: 'projects', label: 'Projects' }, { k: 'tasks', label: 'Tasks' }]
 const toggle = k => { flyout.value = flyout.value === k ? '' : k }
@@ -46,7 +52,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', close))
     <a class="logo" href="#/" :aria-label="t('Home')" :data-tip="t('Home')">
       <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg></a>
     <nav class="stack first">
-      <button v-for="it in top" :key="it.k" class="ri" :data-k="it.k" :data-tip="t(it.label)" :aria-label="t(it.label)" :class="{ on: it.k === route.name }" @click="it.act?.()">
+      <button v-for="it in top" :key="it.k" class="ri" :data-k="it.k" :data-tip="t(it.label)" :aria-label="t(it.label)" :class="{ on: railOn(it.k) }" @click="it.act?.()">
         <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P[it.k]"/></svg></button>
     </nav>
     <hr/>
@@ -55,12 +61,14 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', close))
         <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P[it.k]"/></svg></button>
     </nav>
     <div class="bot">
-      <button class="ri sm" :data-tip="t('Use anywhere')" :aria-label="t('Use anywhere')" @click="soon(t('Use anywhere'))">
+      <button ref="castEl" class="ri sm" :data-tip="t('Use anywhere')" :aria-label="t('Use anywhere')" :aria-expanded="pop === 'anywhere'" @click="pop = pop === 'anywhere' ? '' : 'anywhere'">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.cast"/></svg></button>
-      <button class="ri sm bell" :data-tip="t('Notifications')" :aria-label="t('Notifications')" @click="soon(t('Notifications'))">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.bell"/></svg><i class="reddot"></i></button>
+      <button ref="bellEl" class="ri sm bell" :data-tip="t('Notifications')" :aria-label="t('Notifications')" :aria-expanded="pop === 'bell'" @click="pop = pop === 'bell' ? '' : 'bell'">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.bell"/></svg><i v-if="unread" class="reddot" data-test="unread-dot"></i></button>
       <a class="avatar" href="#/settings/models" :data-tip="t('Settings')" :aria-label="t('Settings')" @click.prevent="openSettings()">Me</a>
     </div>
+    <NotificationsMenu :anchor="bellEl" :open="pop === 'bell'" @close="pop = ''" />
+    <UseAnywhereMenu :anchor="castEl" :open="pop === 'anywhere'" @close="pop = ''" />
     <Transition name="fly">
       <div v-if="flyout" class="flyout" :data-test="flyout + '-flyout'">
         <WorkspaceLists :section="flyout" @navigate="flyout = ''"/>

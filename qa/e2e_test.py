@@ -1700,4 +1700,6 @@ def main():
         b.close()
     f = sum(r[1] == 'FAIL' for r in res); print(f'\nSUMMARY: {len(res)-f} passed, {f} failed of {len(res)}')
     sys.exit(f)
+# feature tests (composer attachments, deliverables, menus): qa/e2e_features.py
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'e2e_features.py'), encoding='utf-8').read())
 main()

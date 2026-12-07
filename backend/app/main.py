@@ -30,6 +30,8 @@ app.include_router(manus_v2_router)
 _DECK_SCRIPT_HASH = base64.b64encode(hashlib.sha256(DECK_JS.encode()).digest()).decode()
 app.include_router(personal.router)
 app.include_router(ops.router)
+from . import uploads as uploadmod
+app.include_router(uploadmod.router)
 
 
 def _auth_ok(headers, cookies) -> bool:
@@ -401,9 +403,34 @@ def search_tasks(q: str = Query(default="", max_length=200)):
     return get_db().search_sessions(q.strip()) if q.strip() else []
 
 
+def _artifact_kind(row: dict) -> str:
+    """slides | doc | website | video | image | file, for the Websites / Slides / Video views."""
+    mime = (row.get("mime") or "").split(";")[0].strip().lower()
+    if mime.startswith("video/"):
+        return "video"
+    if mime.startswith("image/"):
+        return "image"
+    if mime != "text/html":
+        return "file"
+    try:
+        path = get_db().get_file(row["id"])["path"]
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            head = f.read(65536)
+    except Exception:
+        return "website"
+    if '<section class="slide' in head:
+        return "slides"
+    if '<article class="page">' in head:
+        return "doc"
+    return "website"
+
+
 @app.get("/api/v1/library")
 def library_files():
-    return get_db().library_files()
+    rows = get_db().library_files()
+    for r in rows:
+        r["artifact_kind"] = _artifact_kind(r)
+    return rows
 
 
 class FileFavorite(BaseModel):
@@ -721,17 +748,29 @@ async def _pump(ws: WebSocket, sid: str, last: int):
         s.unsubscribe(q)
 
 
-def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None, **options) -> Runner:
+def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None, *,
+               files: list | None = None, disabled_tools=None, **options) -> Runner:
     model, kw = _llm_for(model_id, thinking_mode)
     r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
+    r.disabled_tools = _disabled(disabled_tools)
+    if files:  # composer attachments: copied into the computer first, then named to the agent
+        options["attachments"] = [uploadmod.describe(f) for f in files]
+        options["context"] = "\n\n".join(x for x in (options.get("context"), uploadmod.agent_note(files)) if x)
+        options["prepare"] = lambda sbx: uploadmod.stage(sbx, files)
     if model_id is not None:
         get_db().update_session(sid, model_id=model_id)
     r.task = asyncio.create_task(r.run(text, **options))
     return r
 
 
+def _disabled(names) -> set[str]:
+    """Tools the user switched off in the composer's connector menu (never the ones a step needs to finish)."""
+    keep = {"step_complete", "message_notify", "message_ask_user", "file_read", "file_write", "shell_exec"}
+    return {str(n) for n in (names or []) if isinstance(n, str)} - keep
+
+
 async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode: str | None,
-                        running: Runner | None):
+                        running: Runner | None, files: list | None = None, disabled_tools=None):
     """One `chat` frame: a pasted API key is found, verified and stored before anything else runs.
 
     The plaintext key is never emitted, persisted or handed to a model -- only `sk-a...x9ZZ`.
@@ -760,9 +799,16 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
         return
     if not keys:
         if running is not None:
+            if files:  # attachments sent while the task runs: in the computer before the note arrives
+                sbx = getattr(running, "sbx", None)
+                if sbx is not None:
+                    await uploadmod.stage(sbx, files)
+                await running.inbox.put({"text": clean, "note": uploadmod.agent_note(files),
+                                         "attachments": [uploadmod.describe(f) for f in files]})
+                return
             await running.inbox.put(clean)  # mid-task steering
         else:
-            _start_run(sid, clean, model_id, thinking_mode)
+            _start_run(sid, clean, model_id, thinking_mode, files=files, disabled_tools=disabled_tools)
         return
     if running is not None:
         await running.inbox.put(clean)
@@ -825,8 +871,10 @@ async def chat_ws(ws: WebSocket):
                 if not model_id or (model_id != "builtin"
                                     and not get_db().x("SELECT 1 FROM api_keys WHERE id=?", (model_id,))):
                     model_id = (get_db().get_session(sid) or {}).get("model_id")
+                files = uploadmod.resolve(sid, m.get("attachments") or [])
                 await _chat_message(sid, str(m.get("message", "") or ""), model_id,
-                                    m.get("thinking_mode"), busy)
+                                    m.get("thinking_mode"), busy, files=files,
+                                    disabled_tools=m.get("disabled_tools"))
             elif t == "stop_session":
                 r = runners.get(sid)
                 if r and r.task and not r.task.done() and not r.cleaning_up:
