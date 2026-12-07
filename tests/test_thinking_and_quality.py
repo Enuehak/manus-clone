@@ -1,6 +1,6 @@
 """Thinking modes (fast/balanced/deep) and the agent-quality work: prompt, tool routing, JSON repair,
 evidence-grounded self-verify, model-switch continuity and the seeded project memory."""
-import asyncio, json, os, sys, tempfile
+import asyncio, json, os, socket, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), DEFAULT_MODEL="mock", SANDBOX_MODE="local", SCHEDULER_ENABLED="0")
 import pytest
@@ -13,6 +13,8 @@ from app.db import get_db
 from app.llm import LLM, MockLLM, clean_messages, normalize, parse_json, strip_think
 from app import memory_seed, crypto
 from app.models import keychat
+from app.sandbox import base as sandbox_base
+from app.sandbox.base import preview_route_manifest
 
 
 # ---------------------------------------------------------------- scripted model
@@ -67,7 +69,7 @@ class ScriptLLM:
         return {}
 
 
-def run_ws(monkeypatch, message="do it", thinking_mode=None, llm=None, sid=None, model_id=None):
+def run_ws(monkeypatch, message="do it", thinking_mode=None, llm=None, sid=None, model_id=None, client=None):
     llm = llm or ScriptLLM()
     monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: llm)
     sid = sid or "t" + os.urandom(4).hex()
@@ -77,7 +79,7 @@ def run_ws(monkeypatch, message="do it", thinking_mode=None, llm=None, sid=None,
     if model_id is not None:
         frame["model_id"] = model_id
     frames = []
-    with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
+    with (client or TestClient(app)).websocket_connect("/api/v1/ws/chat") as ws:
         ws.send_json(frame)
         for _ in range(400):
             f = ws.receive_json()
@@ -302,12 +304,283 @@ def test_unknown_tool_is_corrected(monkeypatch):
 
 
 # ---------------------------------------------------------------- memory seed + model continuity
+@pytest.mark.parametrize("timeout_words", ["1초 안에", "timeout=1"])
+def test_user_timeout_is_enforced_when_model_omits_argument(monkeypatch, timeout_words):
+    llm = ScriptLLM(first_tool=("code_exec", {"code": "import time; time.sleep(3)"}))
+    _, frames, _ = run_ws(monkeypatch, message=f"코드를 {timeout_words} 실행해 주세요.",
+                          thinking_mode="fast", llm=llm)
+    tool = next(e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called")
+    assert tool["args"]["timeout"] == 1
+    assert tool["content"]["timed_out"] and tool["content"]["duration_ms"] < 2500
+
+
+def test_distinct_user_timeouts_do_not_shorten_the_second_command(monkeypatch):
+    class TwoCommands(ScriptLLM):
+        async def json(self, messages):
+            if "You operate your own Linux computer" in messages[0]["content"]:
+                calls = sum(m["content"].startswith("Tool result: ") for m in messages)
+                if calls < 2:
+                    return {"tool": "code_exec", "args": {
+                        "code": "import time; time.sleep(2)", "timeout": [1, 10][calls],
+                    }}
+            return await super().json(messages)
+
+    _, frames, _ = run_ws(monkeypatch, message="첫 코드를 1초 안에, 두 번째 코드를 10초 안에 실행해 주세요.",
+                          thinking_mode="fast", llm=TwoCommands())
+    calls = [e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called"]
+    assert [c["args"]["timeout"] for c in calls] == [1, 10]
+    assert [c["content"]["timed_out"] for c in calls] == [True, False]
+
+
 def test_memory_seed_is_idempotent_and_recallable():
     added = memory_seed.ensure_seeded()
     assert memory_seed.ensure_seeded() == 0
     hits = get_db().search_memory("Linux computer tool results")
     blob = json.dumps(hits)
     assert "own Linux computer" in blob or "bash shell" in blob
+
+
+def test_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatch):
+    stale = "/api/v1/preview/old-session/8788/"
+    external = "https://example.org/documentation"
+    get_db().add_memory("task_result", f"Preview startup: Port 8788 at {stale}; docs at {external}")
+    _, _, llm = run_ws(monkeypatch, message="Preview startup port 8788", thinking_mode="fast")
+    assert any(external in prompt for prompt in llm.users)
+    assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
+
+
+def test_openshift_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatch):
+    pod = "sbx-123456789abc-abcd"
+    route = preview_route_manifest(pod, 8788, domain="apps.example.org")
+    default_route = preview_route_manifest(pod, 8788)
+    configured = f"https://{route['spec']['host']}/"
+    assigned = f"https://{default_route['metadata']['name']}-manus-sandbox.apps.example.org/"
+    external = "https://docs.apps.example.org/manual"
+    get_db().add_memory("task_result", f"OpenShift preview routes: [{configured}]({assigned}); docs at {external}")
+    _, _, llm = run_ws(monkeypatch, message="OpenShift preview routes", thinking_mode="fast")
+    assert any(external in prompt for prompt in llm.users)
+    assert all(configured not in prompt and assigned not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
+
+
+def test_final_preview_report_shows_only_current_tool_url(monkeypatch):
+    stale = "/api/v1/preview/old-session/8788/"
+    sid = "fresh-preview"
+    current = f"/api/v1/preview/{sid}/8788/"
+    get_db().add_memory("task_result", f"Preview startup: Old preview {stale} [expired preview]")
+
+    class PreviewLLM(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = f"The old address was {stale} [expired preview]. (URL: /api/v1/preview/.../8788/)"
+            return reply
+
+    _, frames, llm = run_ws(monkeypatch, message="Preview startup 8788", thinking_mode="fast", sid=sid,
+                           llm=PreviewLLM(first_tool=("preview_port", {"port": 8788})))
+    report = [e["data"]["content"] for e in events(frames, "message") if e["data"]["role"] == "assistant"][-1]
+    assert current in report
+    assert stale not in report and "[expired preview]" not in report
+    assert "/api/v1/preview/.../" not in report and "(URL:" not in report
+    assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
+
+
+def test_preview_recovers_from_empty_shell_and_is_served_after_completion(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    code = ("import subprocess, sys\n"
+            "open('index.html', 'w').write('preview-is-ready')\n"
+            f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)")
+    llm = ScriptLLM(first_tool=("shell_exec", {}))
+    with TestClient(app) as client:
+        sid, frames, _ = run_ws(
+            monkeypatch, message=f"code_exec으로 실행한 다음 preview_port 도구로 {port} 포트를 열어 주세요.\n```python\n{code}\n```",
+            thinking_mode="fast", llm=llm, client=client)
+        calls = [e["data"] for e in events(frames, "tool") if e["data"]["status"] == "called"]
+        assert [c["function"] for c in calls] == ["shell_exec", "code_exec", "preview_port"]
+        assert "needs a non-empty args.command" in calls[0]["content"]["error"]
+        assert any("needs a non-empty args.command" in prompt for prompt in llm.users)
+        url = calls[-1]["content"]["url"]
+        assert url in events(frames, "message")[-1]["data"]["content"]
+        assert client.get(url).text == "preview-is-ready"
+    assert sid not in sandbox_base.PREVIEWS
+
+
+def test_preview_targets_the_port_named_in_the_preview_instruction(monkeypatch):
+    async def ready(self, port):
+        return port == 8789
+
+    monkeypatch.setattr(sandbox_base.LocalSandbox, "preview_ready", ready)
+    message = "Start services on port 8788 and port 8789, then open preview_port for port 8789."
+    with TestClient(app) as client:
+        _, frames, _ = run_ws(monkeypatch, message=message, thinking_mode="fast",
+                              llm=ScriptLLM(first_tool=("preview_port", {"port": 8789})), client=client)
+        assert [e["data"]["port"] for e in events(frames, "preview")] == [8789]
+
+
+def test_korean_preview_request_allows_the_port_before_the_verb(monkeypatch):
+    async def ready(self, port):
+        return port == 8789
+
+    monkeypatch.setattr(sandbox_base.LocalSandbox, "preview_ready", ready)
+    with TestClient(app) as client:
+        sid, frames, _ = run_ws(monkeypatch, message="미리보기를 8789 포트로 열어줘", thinking_mode="fast", client=client)
+        assert [e["data"]["port"] for e in events(frames, "preview")] == [8789]
+        assert sid in sandbox_base.PREVIEWS
+
+
+def test_preview_port_parser_ignores_a_time_limit():
+    assert loopmod._requested_preview_port("Call preview_port within 10 seconds for port 8789.") == 8789
+    assert loopmod._requested_preview_port("Call preview_port within 1200 seconds for port 8789.") == 8789
+
+
+def test_new_preview_can_reuse_a_retained_local_port(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with TestClient(app) as client:
+        urls = []
+        for marker in ("first-preview", "second-preview"):
+            code = (
+                "import subprocess, sys\n"
+                f"open('index.html', 'w').write({marker!r})\n"
+                f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+                "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)"
+            )
+            _, frames, _ = run_ws(
+                monkeypatch, message=f"Use code_exec then open preview_port {port}.\n```python\n{code}\n```",
+                thinking_mode="fast", client=client)
+            previews = events(frames, "preview")
+            assert previews, events(frames, "message")[-1]["data"]["content"]
+            urls.append(previews[-1]["data"]["url"])
+            assert client.get(urls[-1]).text == marker
+        assert client.get(urls[0]).status_code == 404
+
+
+def test_preview_reuses_a_server_started_with_shell_without_replaying_setup(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    code = (
+        "import subprocess, sys\n"
+        "with open('index.html', 'a') as f:\n"
+        "    f.write('setup once')\n"
+        f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)"
+    )
+    launch = f"python3 <<'PY'\n{code}\nPY"
+    with TestClient(app) as client:
+        _, frames, _ = run_ws(
+            monkeypatch, message=f"Use code_exec then open preview_port {port}.\n```python\n{code}\n```",
+            thinking_mode="fast", llm=ScriptLLM(first_tool=("shell_exec", {"command": launch})), client=client)
+        url = events(frames, "preview")[-1]["data"]["url"]
+        assert client.get(url).text == "setup once"
+        assert not any(e["data"]["function"] == "code_exec" for e in events(frames, "tool"))
+
+
+def test_preview_does_not_substitute_a_shell_placeholder_for_requested_code(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = (f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+              "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)")
+    code = "import subprocess, sys\nopen('index.html', 'w').write('requested app')\n" + server
+    shell = "python3 <<'PY'\n" + code.replace("requested app", "placeholder") + "\nPY"
+    with TestClient(app) as client:
+        _, frames, _ = run_ws(
+            monkeypatch, message=f"Use code_exec then open preview_port {port}.\n```python\n{code}\n```",
+            thinking_mode="fast", llm=ScriptLLM(first_tool=("shell_exec", {"command": shell})), client=client)
+        url = events(frames, "preview")[-1]["data"]["url"]
+        assert client.get(url).text == "requested app"
+
+
+def test_korean_preview_question_preserves_the_explanation(monkeypatch):
+    explanation = "미리보기는 실행 중인 서버를 화면에 보여 줍니다."
+
+    class ExplainPreview(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = explanation
+            return reply
+
+    _, frames, _ = run_ws(monkeypatch, message="미리보기는 어떻게 작동하나요?", thinking_mode="fast", llm=ExplainPreview())
+    assert not events(frames, "preview")
+    assert explanation in events(frames, "message")[-1]["data"]["content"]
+
+
+def test_preview_does_not_report_an_unserved_port(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        _, frames, _ = run_ws(monkeypatch, message=f"Open preview_port {port}.", thinking_mode="fast",
+                              llm=ScriptLLM(first_tool=("preview_port", {"port": port})))
+    assert not events(frames, "preview")
+    report = events(frames, "message")[-1]["data"]["content"]
+    assert "No working preview URL was verified" in report
+    assert "/api/v1/preview/" not in report
+
+
+def test_search_report_prefers_grounded_documentation_over_model_homepage(monkeypatch):
+    homepage, docs = "https://project.example/", "https://docs.project.example/"
+
+    async def search(query, limit):
+        return {"results": [{"url": homepage}, {"url": docs}]}
+
+    class WrongCitation(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"]["result"] = f"Read the docs at [homepage]({homepage}) or https://invented.example/."
+            return reply
+
+    monkeypatch.setattr(toolmod.web, "web_search", search)
+    _, frames, _ = run_ws(monkeypatch, message="Find the official Project documentation.",
+                          thinking_mode="fast", llm=WrongCitation(first_tool=("web_search", {"query": "Project docs"})))
+    report = events(frames, "message")[-1]["data"]["content"]
+    assert docs in report
+    assert homepage not in report and "invented.example" not in report
+
+
+@pytest.mark.parametrize("success, detail", [
+    (True, "The client retries transient errors with exponential backoff."),
+    (True, "The client retries. " * 100),
+    (False, "The documentation was found, but the configuration could not be verified."),
+])
+def test_docs_search_preserves_the_explanation_or_failure_reason(monkeypatch, success, detail):
+    docs = "https://docs.project.example/"
+
+    async def search(query, limit):
+        return {"results": [{"url": docs}]}
+
+    class DocsLLM(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"].update(success=success, result=detail)
+            return reply
+
+    monkeypatch.setattr(toolmod.web, "web_search", search)
+    _, frames, _ = run_ws(monkeypatch, message="Explain retries using the Project documentation.",
+                          thinking_mode="fast", llm=DocsLLM(first_tool=("web_search", {"query": "Project retries"})))
+    report = events(frames, "message")[-1]["data"]["content"]
+    assert detail[:300] in report and docs in report
+
+
+def test_explicit_web_search_recovers_when_model_chooses_preview(monkeypatch):
+    message = "Use web_search to find the official Project documentation."
+    docs = "https://docs.project.example/"
+
+    async def search(query, limit):
+        assert query == message
+        return {"results": [{"url": docs}]}
+
+    monkeypatch.setattr(toolmod.web, "web_search", search)
+    _, frames, _ = run_ws(monkeypatch, message=message, thinking_mode="fast",
+                         llm=ScriptLLM(first_tool=("preview_port", {"port": 8788})))
+    assert not events(frames, "preview")
+    assert docs in events(frames, "message")[-1]["data"]["content"]
 
 
 def test_model_switch_keeps_the_session_context(monkeypatch):

@@ -8,7 +8,38 @@ PREVIEWS: dict[str, dict[int, str]] = {}
 # session id -> the sandbox that is alive right now. Only tasks that are running have one; the live-view
 # and take-control endpoints (GET .../vnc, POST .../input) resolve the session through this registry.
 LIVE_SANDBOXES: dict[str, object] = {}
+PREVIEW_GRACE_SECONDS = 30
+_retained_previews: dict[str, tuple[asyncio.Event, asyncio.Task]] = {}
 _CLOSE = '{"action": "close"}'
+
+
+def retain_preview(sbx: LocalSandbox) -> None:
+    close = asyncio.Event()
+
+    async def expire():
+        try:
+            await asyncio.wait_for(close.wait(), PREVIEW_GRACE_SECONDS)
+        except TimeoutError:
+            pass
+        finally:
+            try:
+                await sbx.stop()
+            finally:
+                _retained_previews.pop(sbx.sid, None)
+
+    LIVE_SANDBOXES.pop(sbx.sid, None)
+    _retained_previews[sbx.sid] = close, asyncio.create_task(expire())
+
+
+async def stop_retained_preview(sid: str) -> None:
+    if entry := _retained_previews.get(sid):
+        close, task = entry
+        close.set()
+        await asyncio.shield(task)
+
+
+async def stop_retained_previews() -> None:
+    await asyncio.gather(*(stop_retained_preview(sid) for sid in list(_retained_previews)))
 
 
 def _free_port() -> int:
@@ -80,8 +111,34 @@ class LocalSandbox:
             self._bl, self._bl_loop = lock, loop
         return lock
 
+    def preview_upstream(self, port: int) -> str:
+        return f"http://127.0.0.1:{port}"
+
+    async def release_retained_preview_port(self, port: int) -> None:
+        upstream = self.preview_upstream(port)
+        for sid in list(_retained_previews):
+            if PREVIEWS.get(sid, {}).get(port) == upstream:
+                await stop_retained_preview(sid)
+
+    async def preview_ready(self, port: int) -> bool:
+        import httpx
+        upstream = self.preview_upstream(port)
+        if any(sid != self.sid and ports.get(port) == upstream for sid, ports in PREVIEWS.items()):
+            return False
+        async with httpx.AsyncClient(timeout=0.5, trust_env=False) as client:
+            for attempt in range(4):
+                if attempt:
+                    await asyncio.sleep(0.15)
+                try:
+                    async with asyncio.timeout(0.5), client.stream("GET", upstream) as response:
+                        if response.status_code < 500:
+                            return True
+                except (TimeoutError, httpx.HTTPError):
+                    pass
+        return False
+
     async def expose(self, port: int) -> dict:
-        PREVIEWS.setdefault(self.sid, {})[port] = f"http://127.0.0.1:{port}"
+        PREVIEWS.setdefault(self.sid, {})[port] = self.preview_upstream(port)
         return {"port": port, "mode": "proxy", "url": proxy_url(self.sid, port)}
 
     async def _stop_browser(self):
@@ -243,11 +300,17 @@ class K8sSandbox(LocalSandbox):
         await self.shell(f"mkdir -p \"$(dirname {_q(path)})\" && echo {b} | base64 -d > {_q(path)}")
         return {"content": content, "old_content": None}
 
+    def preview_upstream(self, port: int) -> str:
+        return f"http://{self.pod_ip}:{port}"
+
+    async def release_retained_preview_port(self, port: int) -> None:
+        pass  # Each pod has its own network namespace.
+
     async def expose(self, port: int) -> dict:
         """Service + Route owned by the pod (GC'd with it). Falls back to the backend proxy (pod IP) if the
         Route can't be created (e.g. RBAC) — the proxy path always works while the pod lives."""
         from kubernetes import client
-        PREVIEWS.setdefault(self.sid, {})[port] = f"http://{self.pod_ip}:{port}"
+        PREVIEWS.setdefault(self.sid, {})[port] = self.preview_upstream(port)
         res = {"port": port, "mode": "proxy", "url": proxy_url(self.sid, port)}
         try:
             svc = preview_service_manifest(self.name, port, self.pod_uid)

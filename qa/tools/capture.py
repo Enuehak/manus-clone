@@ -25,6 +25,7 @@ ap.add_argument('--targets', default='')
 ap.add_argument('--dist', default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'frontend', 'dist'))
 ap.add_argument('--port', type=int, default=4185)
 ap.add_argument('--scheme', default='light', choices=['light', 'dark'])
+ap.add_argument('--locale', default='en-US')
 ap.add_argument('--out', default='/workspace/tmp/qa-capture')
 A = ap.parse_args()
 OUT = f'{A.out}/{A.w}x{A.h}/run{A.run}'
@@ -149,9 +150,10 @@ def serve(directory, port):
 def ready(p, target):
     if target['kind'] == 'real':
         if '/share' in target['url']:
-            p.wait_for_function("() => [...document.images].filter(i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).every(i => i.complete && i.naturalWidth > 0) && /Step\\s*\\d/.test(document.body.innerText)", timeout=40000)
+            p.wait_for_function("() => [...document.images].filter(i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).every(i => i.complete && i.naturalWidth > 0) && /Step\\s*\\d|단계\\s*\\d/.test(document.body.innerText)", timeout=40000)
         else:
-            p.wait_for_function("() => !!document.querySelector('p[data-placeholder=\"Assign a task or ask anything\"]')", timeout=40000)
+            p.wait_for_function("""() => !!document.querySelector('p[data-placeholder="Assign a task or ask anything"]')
+                || [...document.querySelectorAll('h1')].some(h => h.innerText.trim() === '무엇을 도와드릴까요?')""", timeout=40000)
     else:
         if '/share/' in target['url']:
             p.wait_for_selector('[data-test=replay-done]', timeout=40000)
@@ -168,7 +170,7 @@ def main():
     with sync_playwright() as pw:
         b = pw.chromium.launch(args=['--disable-gpu', '--no-sandbox', '--font-render-hinting=none'])
         for t in TARGETS:
-            ctx = b.new_context(viewport={'width': A.w, 'height': A.h}, device_scale_factor=1, locale='en-US',
+            ctx = b.new_context(viewport={'width': A.w, 'height': A.h}, device_scale_factor=1, locale=A.locale,
                                 timezone_id='America/Los_Angeles', color_scheme=A.scheme)
             p = ctx.new_page()
             try:
