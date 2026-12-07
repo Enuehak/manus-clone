@@ -13,6 +13,7 @@ from app.db import get_db
 from app.llm import LLM, MockLLM, clean_messages, normalize, parse_json, strip_think
 from app import memory_seed, crypto
 from app.models import keychat
+from app.sandbox.base import preview_route_manifest
 
 
 # ---------------------------------------------------------------- scripted model
@@ -317,6 +318,19 @@ def test_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatc
     _, _, llm = run_ws(monkeypatch, message="Preview startup port 8788", thinking_mode="fast")
     assert any("[expired preview]" in prompt and external in prompt for prompt in llm.users)
     assert all(stale not in prompt for prompt in llm.users)
+
+
+def test_openshift_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatch):
+    pod = "sbx-123456789abc-abcd"
+    route = preview_route_manifest(pod, 8788, domain="apps.example.org")
+    default_route = preview_route_manifest(pod, 8788)
+    configured = f"https://{route['spec']['host']}/"
+    assigned = f"https://{default_route['metadata']['name']}-manus-sandbox.apps.example.org/"
+    external = "https://docs.apps.example.org/manual"
+    get_db().add_memory("task_result", f"OpenShift preview routes: [{configured}]({assigned}); docs at {external}")
+    _, _, llm = run_ws(monkeypatch, message="OpenShift preview routes", thinking_mode="fast")
+    assert any(prompt.count("[expired preview]") >= 2 and external in prompt for prompt in llm.users)
+    assert all(configured not in prompt and assigned not in prompt for prompt in llm.users)
 
 
 def test_model_switch_keeps_the_session_context(monkeypatch):

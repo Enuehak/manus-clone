@@ -79,7 +79,11 @@ def plan_text(description: object) -> str:
 
 MEMORY_NOTE = ("Relevant memory (notes from earlier, separate tasks; their files are NOT in this workspace -- "
                "do not plan steps about them unless the request names them):")
-_PREVIEW_LINK = re.compile(r"(?:https?://[^/\s<>]+)?/api/v1/preview/[A-Za-z0-9_-]+/[0-9]+/?")
+_PREVIEW_LINK = re.compile(
+    r"(?:https?://[^/\s<>]+)?/api/v1/preview/[A-Za-z0-9_-]+/[0-9]+/?"
+    r"|https://sbx-[a-z0-9-]{1,12}-[0-9a-f]{4}-p[0-9]+(?:-[a-z0-9-]+)?"
+    r"(?:\.[a-z0-9-]+)+/[^\s<>\"'\x60)\]]*"
+)
 _STOP = {"the", "and", "for", "with", "this", "that", "then", "from", "into", "file", "files", "folder", "working",
          "write", "read", "make", "create", "list", "show", "tell", "print", "run", "use", "text", "line", "back",
          "containing", "named", "inside", "output", "command", "shell", "current", "today", "please"}
