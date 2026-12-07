@@ -173,6 +173,11 @@ class DB:
                 paths = {row["path"] for row in self._conn.execute(
                     "DELETE FROM files WHERE session_id=? RETURNING path", (sid,)
                 )}
+                if self.fts:
+                    self._conn.execute(
+                        "DELETE FROM memories_fts WHERE id IN (SELECT id FROM memories WHERE session_id=?)", (sid,)
+                    )
+                self._conn.execute("DELETE FROM memories WHERE session_id=?", (sid,))
                 self._conn.execute("COMMIT")
             except Exception:
                 self._conn.execute("ROLLBACK")

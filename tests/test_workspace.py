@@ -5,6 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent.loop import relevant_memory
 from app.agent.tools import save_generated, save_screenshot
 from app.config import settings
 from app.db import DB, get_db, set_db
@@ -93,6 +94,30 @@ def test_delete_task_removes_generated_files_and_screenshots(workspace, tmp_path
     assert db.get_file(artifact["file_id"]) is None
     assert db.get_file(screenshot_id) is None
     assert (tmp_path / "files" / other / retained["filename"]).read_bytes() == b"other report"
+
+
+@pytest.mark.parametrize("use_fts", [True, False])
+def test_deleted_task_memory_is_not_supplied_to_planner(workspace, use_fts):
+    client, db = workspace
+    if use_fts and not db.fts:
+        pytest.skip("SQLite does not support FTS5")
+    db.fts = use_fts
+    sid = db.create_session()
+    other = db.create_session()
+    removed = db.add_memory("task_result", "Northern Forecast: deleted result", sid)
+    retained = db.add_memory("task_result", "Northern Forecast: retained result", other)
+    preference = db.add_memory("preference", "Northern Forecast: global preference")
+
+    def planner_memory():
+        query = "Northern Forecast"
+        return {row["id"] for row in relevant_memory(query, db.search_memory(query))}
+
+    assert planner_memory() == {removed, retained, preference}
+    assert client.delete(f"/api/v1/sessions/{sid}").status_code == 204
+    assert planner_memory() == {retained, preference}
+    assert removed not in {row["id"] for row in db.list_memories()}
+    if use_fts:
+        assert not db.x("SELECT id FROM memories_fts WHERE id=?", (removed,))
 
 
 def test_search_title_and_message_content(workspace):
