@@ -40,8 +40,14 @@ def captcha_present(page):
 def verification_pending(page):
     if captcha_present(page):
         return "captcha"
-    if any(field.is_visible() for field in page.locator(CODE_FIELD).all()):
-        return "verification_code"
+    from playwright.sync_api import Error
+    for frame in page.frames:
+        try:
+            if any(field.is_visible() for field in frame.locator(CODE_FIELD).all()):
+                return "verification_code"
+        except Error:
+            if not frame.is_detached():
+                raise
     return None
 
 
@@ -166,7 +172,7 @@ def serve():
         shots = os.path.join(os.getcwd(), ".mc", "shots"); os.makedirs(shots, exist_ok=True)
         state["n"] += 1
         path = os.path.join(shots, f"{state['n'] % 20}.jpg")  # ring of 20 files
-        page.screenshot(path=path, type="jpeg", quality=60, mask=[page.locator(CODE_FIELD)])
+        page.screenshot(path=path, type="jpeg", quality=60, mask=[f.locator(CODE_FIELD) for f in page.frames])
         out.update(url=page.url, title=page.title(), screenshot_path=os.path.relpath(path, os.getcwd()))
         return out
 

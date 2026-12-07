@@ -30,6 +30,7 @@ class FakePage:
         self.code_field = False
         self.code_typed = False
         self.elements = []
+        self.frames = [self]
         self.mouse = SimpleNamespace(
             click=lambda x, y: self.calls.append(("mouse.click", x, y)),
             move=lambda x, y: self.calls.append(("mouse.move", x, y)),
@@ -102,6 +103,7 @@ def load_browserd(monkeypatch):
     page = FakePage()
     launched = {}
     fake = types.ModuleType("playwright.sync_api")
+    fake.Error = RuntimeError
 
     class Chromium:
         def launch(self, **kw):
@@ -245,6 +247,18 @@ def test_code_field_requires_manual_submission(daemon):
     assert post({"action": "extract"})["requires_user"] == "verification_code"
     assert post(status)["requires_user"] is None
     assert "text" in post({"action": "extract"})
+
+
+def test_iframe_code_requires_takeover_and_is_masked(daemon):
+    post, page = daemon.bd._post, daemon.page
+    frame = FakePage()
+    page.frames.append(frame)
+    frame.code_field = True
+    assert post({"action": "inspect"})["requires_user"] == "verification_code"
+    assert page.masked == [daemon.bd.CODE_FIELD, daemon.bd.CODE_FIELD]
+    assert post({"action": "challenge_status"})["requires_user"] == "verification_code"
+    frame.code_field = False
+    assert post({"action": "challenge_status"})["requires_user"] is None
 
 
 def test_close_answers_and_would_end_the_process(daemon, monkeypatch):
