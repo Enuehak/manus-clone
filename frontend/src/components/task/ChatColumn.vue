@@ -111,6 +111,7 @@ const view = computed(() => {
       if (last?.kind === 'activity' && last.activity === d.kind && d.kind === 'retry') last.times++
       else out.push({ kind: 'activity', key, activity: d.kind, count: d.count, reason: d.reason, times: 1 })
     } else if (e.event === 'wait') {
+      turn.open = false   // the run ended with a question; the reply starts a new run
       if (agent) agent.wait = true
     } else if (e.event === 'done') {
       turn.end = e.ts || null; turn.open = false
