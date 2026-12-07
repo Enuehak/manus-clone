@@ -6,10 +6,10 @@ import fixture from '../demo/share-fixture.json'
 
 export function connect(sessionId, onEvent, onState){
   const proto = location.protocol==='https:'?'wss':'ws'
-  let ws, lastId=null, closed=false, retry=500, joined=false
+  let ws, lastId=null, closed=false, retry=500, joined=false, missing=false
   const queue=[]
   const flush=()=>{while(joined&&ws?.readyState===1&&queue.length)ws.send(JSON.stringify(queue.shift()))}
-  const send=f=>{queue.push(f);flush();return true}
+  const send=f=>{if(missing)return false;queue.push(f);flush();return true}
   const open=()=>{
     joined=false
     ws=new WebSocket(`${proto}://${location.host}/api/v1/ws/chat`)
@@ -17,10 +17,13 @@ export function connect(sessionId, onEvent, onState){
     ws.onmessage=e=>{let f;try{f=JSON.parse(e.data)}catch{return}
       if(f.type==='event'){ if(f.data?.event_id&&!String(f.data.event_id).endsWith('.e')) lastId=f.data.event_id; onEvent(f.event,f.data||{}) }
       else if(f.type==='joined'){joined=true;onState?.('joined');flush()}
-      else if(f.type==='error'){onEvent('error',{error:f.error||'Connection error',code:f.code,transport:true})}
+      else if(f.type==='error'){
+        if(f.code===404){missing=true;queue.length=0;onState?.('missing');ws.close()}
+        else onEvent('error',{error:f.error||'Connection error',code:f.code,transport:true})
+      }
       else if(f.type==='stream_end'){onState?.('idle')}
     }
-    ws.onclose=ev=>{joined=false;onState?.(ev.code===4001?'unauthorized':'closed');if(!closed&&ev.code!==4001)setTimeout(open,retry=Math.min(retry*2,8000))}
+    ws.onclose=ev=>{joined=false;if(missing)return;onState?.(ev.code===4001?'unauthorized':'closed');if(!closed&&ev.code!==4001)setTimeout(open,retry=Math.min(retry*2,8000))}
     ws.onerror=()=>onState?.('error')
   }
   open()

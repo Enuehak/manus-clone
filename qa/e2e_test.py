@@ -1470,6 +1470,37 @@ def public_login_and_signup_use_the_same_local_dialog(c):
         assert not p.locator('[data-test=public-landing]').count()
 
 
+@test
+def workspace_project_task_title_keeps_boundary_emoji(c):
+    p = c.page
+    project = c.ctx.request.post(BASE + '/api/v1/projects', data={'name': 'Unicode title regression'}).json()
+    p.goto(BASE + '/#/project/' + project['id'])
+    title = 'a' * 59 + '😀'
+    p.locator('textarea').fill(title + ' rest of the prompt')
+    with p.expect_response(lambda r: r.url.endswith('/api/v1/sessions') and r.request.method == 'POST') as created:
+        p.locator('textarea').press('Enter')
+    assert created.value.status == 201
+    assert created.value.json()['title'] == title
+    p.wait_for_url(re.compile(r'#/task/' + created.value.json()['id']))
+    wait_done(p)
+
+
+@test
+def workspace_deleted_task_link_cannot_send_messages(c):
+    task = c.ctx.request.post(BASE + '/api/v1/sessions', data={'title': 'Deleted task fixture'}).json()
+    assert c.ctx.request.delete(BASE + '/api/v1/sessions/' + task['id']).status == 204
+    c.page.goto(BASE + '/#/task/' + task['id'])
+    expect(c.page.get_by_role('alert')).to_have_text('This task has been deleted.')
+    expect(c.page.get_by_role('textbox', name='Message')).to_have_count(0)
+    assert any(f.get('code') == 404 for f in c.recv)
+    assert not any(f.get('type') == 'chat' for f in c.sent)
+
+    other = c.ctx.request.post(BASE + '/api/v1/sessions', data={'title': 'Existing task fixture'}).json()
+    c.page.evaluate("id => { location.hash = '#/task/' + id }", other['id'])
+    expect(c.page.get_by_role('alert')).to_have_count(0)
+    expect(c.page.get_by_role('textbox', name='Message')).to_be_editable()
+
+
 def main():
     res = []
     with sync_playwright() as pw:

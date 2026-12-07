@@ -182,12 +182,26 @@ class DB:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 self._conn.execute("UPDATE sessions SET deleted=1,project_id=NULL,shared=0,share_token=NULL WHERE id=?", (sid,))
-                for t in ("events", "files"):
-                    self._conn.execute(f"DELETE FROM {t} WHERE session_id=?", (sid,))
+                self._conn.execute("DELETE FROM events WHERE session_id=?", (sid,))
+                paths = {row["path"] for row in self._conn.execute(
+                    "DELETE FROM files WHERE session_id=? RETURNING path", (sid,)
+                )}
+                if self.fts:
+                    self._conn.execute(
+                        "DELETE FROM memories_fts WHERE id IN (SELECT id FROM memories WHERE session_id=?)", (sid,)
+                    )
+                self._conn.execute("DELETE FROM memories WHERE session_id=?", (sid,))
                 self._conn.execute("COMMIT")
             except Exception:
                 self._conn.execute("ROLLBACK")
                 raise
+            for path in paths:
+                if self._conn.execute("SELECT 1 FROM files WHERE path=? LIMIT 1", (path,)).fetchone():
+                    continue
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
 
     # events ----------------------------------------------------------------------------------
     def append_event(self, sid: str, seq: int, event_id: str, etype: str, data: dict, ts: float) -> None:

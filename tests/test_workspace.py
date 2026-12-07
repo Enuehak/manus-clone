@@ -1,9 +1,16 @@
+import asyncio
+import base64
 import sqlite3
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent import loop
+from app.agent.loop import relevant_memory
+from app.agent.tools import save_generated, save_screenshot
+from app.config import settings
 from app.db import DB, get_db, set_db
 from app.events import streams
 from app.main import app
@@ -71,6 +78,80 @@ def test_task_menu_renames_pins_favorites_shares_and_deletes(workspace):
         ws.send_json({"type": "join_session", "version": 2, "session_id": sid})
         assert ws.receive_json()["code"] == 404
     assert client.get(task).status_code == 404
+
+
+def test_delete_task_removes_generated_files_and_screenshots(workspace, tmp_path, monkeypatch):
+    client, db = workspace
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    sid = db.create_session()
+    other = db.create_session()
+    artifact = save_generated(sid, "report.txt", b"report", "text/plain")
+    screenshot = save_screenshot(sid, base64.b64encode(b"screenshot").decode())
+    retained = save_generated(other, "report.txt", b"other report", "text/plain")
+    screenshot_id = screenshot.rsplit("/", 1)[1]
+    paths = list((tmp_path / "files" / sid).iterdir())
+    assert len(paths) == 2
+
+    assert client.delete(f"/api/v1/sessions/{sid}").status_code == 204
+    assert all(not path.exists() for path in paths)
+    assert db.get_file(artifact["file_id"]) is None
+    assert db.get_file(screenshot_id) is None
+    assert (tmp_path / "files" / other / retained["filename"]).read_bytes() == b"other report"
+
+
+@pytest.mark.parametrize("use_fts", [True, False])
+def test_deleted_task_memory_is_not_supplied_to_planner(workspace, use_fts):
+    client, db = workspace
+    if use_fts and not db.fts:
+        pytest.skip("SQLite does not support FTS5")
+    db.fts = use_fts
+    sid = db.create_session()
+    other = db.create_session()
+    removed = db.add_memory("task_result", "Northern Forecast: deleted result", sid)
+    retained = db.add_memory("task_result", "Northern Forecast: retained result", other)
+    preference = db.add_memory("preference", "Northern Forecast: global preference")
+
+    def planner_memory():
+        query = "Northern Forecast"
+        return {row["id"] for row in relevant_memory(query, db.search_memory(query))}
+
+    assert planner_memory() == {removed, retained, preference}
+    assert client.delete(f"/api/v1/sessions/{sid}").status_code == 204
+    assert planner_memory() == {retained, preference}
+    assert removed not in {row["id"] for row in db.list_memories()}
+    if use_fts:
+        assert not db.x("SELECT id FROM memories_fts WHERE id=?", (removed,))
+
+
+def test_task_result_is_searchable_by_title_renamed_during_run(workspace, monkeypatch):
+    _, db = workspace
+    sid = db.create_session()
+
+    async def plan(_):
+        return {"title": "Obsolete Label", "steps": [{"description": "Independent step"}]}
+
+    async def start():
+        return {}
+
+    async def stop():
+        pass
+
+    async def step(*_):
+        db.update_session(sid, title="Borealis Ledger", manual_title=True)
+        return True, "Synthetic summary"
+
+    monkeypatch.setattr(loop, "get_llm", lambda *a, **kw: SimpleNamespace(model="mock", json=plan))
+    monkeypatch.setattr(loop, "make_sandbox", lambda _: SimpleNamespace(start=start, stop=stop))
+    monkeypatch.setattr(loop.Runner, "_step", step)
+    async def run():
+        await loop.Runner(sid, thinking_mode="fast").run("Do the task")
+
+    asyncio.run(run())
+
+    rows = relevant_memory("Borealis Ledger", db.search_memory("Borealis Ledger"))
+    assert len(rows) == 1
+    assert rows[0]["session_id"] == sid and rows[0]["content"].startswith("Borealis Ledger: ")
+    assert not db.search_memory("Obsolete Label")
 
 
 def test_search_title_and_message_content(workspace):

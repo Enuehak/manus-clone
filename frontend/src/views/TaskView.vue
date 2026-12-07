@@ -7,6 +7,7 @@
 import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue'
 import { store, sendMessage, stopTask, apply } from '../stores/session.js'
 import { tierState, shortModel, offerPicker, openPickerFor } from '../stores/tiers.js'
+import { t } from '../lib/i18n.js'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { prefs, thinkingLabel } from '../stores/prefs.js'
 import ChatColumn from '../components/task/ChatColumn.vue'
@@ -138,7 +139,8 @@ const filesList = computed(() => {
             <PlanSteps v-if="planSteps.length" class="planner" :steps="planSteps" :default-open="false"
               title="Task progress" :current="currentStep?.description || ''"
               :elapsed="elapsed" :running="running" />
-            <form class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
+            <p v-if="s.conn === 'missing'" class="inp" role="alert">{{ t('This task has been deleted.') }}</p>
+            <form v-else class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
               <ThinkingPicker :tiers="tiers" />
               <input v-model="draft" :placeholder="running ? 'Send a message to steer the task' : 'Send message'" aria-label="Message" />
               <button v-if="running" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">

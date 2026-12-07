@@ -366,7 +366,9 @@ class Runner:
                 summary += f"\n\n{lifetime}\n\n" + "\n".join(
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
-            db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
+            session = db.get_session(self.sid)
+            if session:
+                db.add_memory("task_result", f"{session['title']}: {summary[:500]}", self.sid)
             await s.emit("done", {"structured_output": await extract(self.llm, summary)} if extract else {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")
