@@ -4,10 +4,12 @@
 // keeps the measured one-row look.
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { prefs, THINKING } from '../../stores/prefs.js'
-import { tierState, shortModel } from '../../stores/tiers.js'
+import { runModel, providerName } from '../../stores/tiers.js'
+import ProviderIcon from '../models/ProviderIcon.vue'
 // tiers: {fast,balanced,deep} -> model id for this chat's key; without it, the key new tasks use.
-const props = defineProps({ tiers: { type: Object, default: null } })
-const modelOf = id => shortModel((props.tiers || (tierState.modelId ? tierState.tiers : null) || {})[id])
+const props = defineProps({ tiers: { type: Object, default: null }, provider: { type: String, default: '' } })
+// the model that really answers at this depth (the placed one, or the built-in model without a key)
+const modelOf = id => runModel(id, props.tiers, props.provider || null)
 const open = ref(false)
 const root = ref(null)
 const pick = id => { prefs.thinking = id; open.value = false }
@@ -30,7 +32,7 @@ onBeforeUnmount(() => { document.removeEventListener('mousedown', away); documen
         <p class="tp__title">Thinking</p>
         <button v-for="t in THINKING" :key="t.id" type="button" role="menuitemradio" :aria-checked="prefs.thinking === t.id"
           class="tp__opt" :class="{ on: prefs.thinking === t.id }" :data-thinking="t.id" @click="pick(t.id)">
-          <span class="tp__txt"><b>{{ t.label }}:</b> {{ t.desc }}<span v-if="modelOf(t.id)" class="tp__model" data-test="thinking-model">{{ modelOf(t.id) }}</span></span>
+          <span class="tp__txt"><b>{{ t.label }}:</b> {{ t.desc }}<span v-if="modelOf(t.id).id" class="tp__model" :title="modelOf(t.id).label"><ProviderIcon :provider="modelOf(t.id).maker" :size="13" /><span data-test="thinking-model">{{ modelOf(t.id).id }}</span><i v-if="modelOf(t.id).via">via {{ providerName(modelOf(t.id).via) }}</i></span></span>
           <svg v-if="prefs.thinking === t.id" class="tp__check" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.4l3.2 3.2L13 4.8"/></svg>
         </button>
       </div>
@@ -49,7 +51,10 @@ onBeforeUnmount(() => { document.removeEventListener('mousedown', away); documen
 .tp__opt.on{background:var(--ac06)}
 .tp__txt{flex:1;min-width:0}
 .tp__txt b{font-weight:600}
-.tp__model{display:block;font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tp__model{display:flex;align-items:center;gap:5px;margin-top:1px;font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--text-3);min-width:0}
+.tp__model>span:not(.pi){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tp__model .pi{color:var(--text-2)}
+.tp__model i{flex:none;font-style:normal;font-family:var(--font-ui)}
 .tp__check{color:var(--accent);flex:none}
 .tp-fade-enter-active,.tp-fade-leave-active{transition:opacity 120ms ease,transform 120ms ease}
 .tp-fade-enter-from,.tp-fade-leave-to{opacity:0;transform:translateY(4px)}

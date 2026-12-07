@@ -10,6 +10,7 @@ import TaskView from './views/TaskView.vue'
 import ShareView from './views/ShareView.vue'
 import ModelSettings from './views/ModelSettings.vue'
 import ModelTierDialog from './components/models/ModelTierDialog.vue'
+import KeyEntryDialog from './components/models/KeyEntryDialog.vue'
 import { syncActive } from './stores/tiers.js'
 syncActive()
 import LibraryView from './views/LibraryView.vue'
@@ -67,6 +68,7 @@ watch([route, publicPage], ([r, isPublic]) => {
       <ModelSettings v-else/>
     </main>
     <ModelTierDialog/>
+    <KeyEntryDialog/>
     <WorkspaceDialog/>
     <SettingsDialog v-if="activeSettings" :view="activeSettings" :invite="route.invite" @close="closeSettings"/>
   </div>

@@ -152,7 +152,7 @@ const filesList = computed(() => {
           :subagents="s.subagents" :model-short="modelShort"
           :tail="showComputer ? 144 : 190" :split="showComputer"
           :selected-tool-id="selectedTool" @select-tool="selectTool" @open-file="openInPanel" @open-files="showAllFiles"
-          :takeover="s.takeover" @take-control="openTakeover" @share="share" @pick-models="pickModels" />
+          :takeover="s.takeover" @take-control="openTakeover" @share="share" @pick-models="pickModels" :session-id="s?.id" />
         <div class="bottom">
           <div class="bbar">
             <ThinkingLine v-if="running" class="thinking" :text="t(s.thinking || 'Thinking')" />
@@ -161,7 +161,7 @@ const filesList = computed(() => {
               :elapsed="elapsed" :running="running" />
             <p v-if="s.conn === 'missing'" class="inp" role="alert">{{ t('This task has been deleted.') }}</p>
             <form v-else class="inp" :class="{ attached: planSteps.length }" data-test="task-composer" @submit.prevent="submit">
-              <ThinkingPicker :tiers="tiers" />
+              <ThinkingPicker :tiers="tiers" :provider="tierProvider" />
               <input v-model="draft" :placeholder="t(running ? 'Send a message to steer the task' : 'Send message')" aria-label="Message" />
               <button v-if="running || s.takeover" type="button" class="stop" @click="stopTask" aria-label="Stop" title="Stop">
                 <svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg></button>

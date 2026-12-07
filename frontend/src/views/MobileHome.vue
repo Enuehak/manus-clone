@@ -3,11 +3,13 @@
 // top bar buttons 32px at y=8; h1 28px centred on y=215; composer 360 wide at y=265 — input card 119px
 // (radius 22, #242424) on a 164px tray (#303030) whose bottom 45px holds Cloud / Choose project;
 // three 40px outline pills at y=457; a 98px swipeable tip card at y=537 with 5 dots at y=651.
-// Drawer 300px (#1f1f1f); model menu x=48..390 from y=43. Name, logo and model names follow the reference; the tip artwork is our own.
+// Drawer 300px (#1f1f1f); model menu x=48..390 from y=43. Name and logo follow the reference; the tip artwork is our own.
+// The model menu lists what really answers at each depth (GET /api/models + the tier placement), with the maker's mark.
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { startTask } from '../stores/session.js'
 import { prefs, THINKING } from '../stores/prefs.js'
-import { tierModel, shortModel } from '../stores/tiers.js'
+import { runModel, ownKeys, askForKey, tierState, providerName } from '../stores/tiers.js'
+import ProviderIcon from '../components/models/ProviderIcon.vue'
 import { route, go } from '../router.js'
 import { showSearch } from '../stores/workspace.js'
 import WorkspaceLists from '../components/WorkspaceLists.vue'
@@ -28,13 +30,15 @@ const menu = ref(false)
 const more = ref(false)
 // The three agent depths the backend accepts, deepest first like the reference menu.
 const depths = computed(() => [...THINKING].reverse())
-// The reference's model names, mapped onto the depths the backend accepts.
-const MODEL = { deep: { name: 'Manus 2.0 Max', pro: true }, balanced: { name: 'Manus 2.0', pro: true }, fast: { name: 'Manus 2.0 Lite' } }
-const modelOf = id => MODEL[id] || { name: 'Manus 2.0' }
-const depthLabel = computed(() => modelOf((THINKING.find(x => x.id === prefs.thinking) || THINKING[0]).id).name)
+// With a key: one row per depth, titled with the model placed on it. Without one every depth runs the same
+// built-in model, so the menu is that single model plus "Connect my API key".
+const hasKey = computed(() => !!tierState.modelId && ownKeys().length > 0)
+const current = computed(() => runModel(prefs.thinking))
+const depthLabel = computed(() => current.value.label || t('Local model'))
+const poolSize = computed(() => ownKeys().filter(m => m.provider === tierState.provider).length)
+const connectKey = () => { menu.value = false; askForKey() }
 const recover = ref(localStorage.getItem('mh.recover') !== '0')
 const dropRecover = () => { recover.value = false; localStorage.setItem('mh.recover', '0') }
-const tierName = id => shortModel(tierModel(id))   // the model placed on this depth for the user's own key, if any
 const pickDepth = id => { prefs.thinking = id; menu.value = false }
 const openPanel = view => { menu.value = false; drawer.value = false; openSettings(view) }
 const settings = () => openPanel('models')
@@ -120,7 +124,7 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4.500h13M2.5 9h13M2.5 13.500h13"/></svg>
       </button>
       <button class="model" data-test="model-pill" :class="{ on: menu }" :aria-expanded="menu" @click="menu = !menu">
-        <span class="mname" :title="depthLabel"><em>{{ depthLabel }}</em></span>
+        <ProviderIcon class="mico" :provider="current.maker" :size="18" /><span class="mname" :title="depthLabel" data-test="model-pill-name"><em>{{ depthLabel }}</em></span>
         <svg width="16" height="16" style="position:relative;top:-1.5px;margin:0 0 0 -2px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
       </button>
       <button class="tb blue" data-test="connect-model" @click="openPanel('upgrade')">{{ t('Upgrade') }}</button>
@@ -136,14 +140,35 @@ const navFill = p => { drawer.value = false; fill(p); if (route.value.name !== '
 
     <Transition name="pop">
       <div v-if="menu" class="mmenu" role="menu" data-test="model-menu">
-        <button v-for="d in depths" :key="d.id" class="mi" role="menuitemradio" :aria-checked="prefs.thinking === d.id" :data-thinking="d.id" @click="pickDepth(d.id)">
-          <span class="mt"><b>{{ modelOf(d.id).name }}<i v-if="modelOf(d.id).pro">Pro</i></b><span>{{ t(d.desc) }}</span><em v-if="tierName(d.id)" data-test="tier-model">{{ tierName(d.id) }}</em></span>
-          <svg v-if="prefs.thinking === d.id" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.500l3.5 3.5 7.5-8"/></svg>
-        </button>
-        <hr/>
-        <button class="mi flex" role="menuitem" data-test="own-model" @click="settings">
-          <span class="mt"><b>Manus Flex<i>Pro</i></b><span>{{ t('Run the agent on your own model API key.') }}</span></span>
-        </button>
+        <template v-if="hasKey">
+          <button v-for="d in depths" :key="d.id" class="mi" role="menuitemradio" :aria-checked="prefs.thinking === d.id" :data-thinking="d.id" @click="pickDepth(d.id)">
+            <ProviderIcon :provider="runModel(d.id).maker" :size="22" />
+            <span class="mt"><b data-test="tier-model" :title="runModel(d.id).id">{{ runModel(d.id).label }}</b><span>{{ t(d.label) }} · {{ t(d.desc) }}</span>
+              <em v-if="runModel(d.id).via" data-test="tier-via">via {{ providerName(runModel(d.id).via) }}</em></span>
+            <svg v-if="prefs.thinking === d.id" class="mck" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.500l3.5 3.5 7.5-8"/></svg>
+          </button>
+          <hr/>
+          <button class="mi flex" role="menuitem" data-test="own-model" @click="settings">
+            <ProviderIcon :provider="tierState.provider" :size="22" />
+            <span class="mt"><b>{{ providerName(tierState.provider) }}</b><span data-test="pool-size">{{ t('{n} of {max} keys in rotation').replace('{n}', poolSize).replace('{max}', 10) }}</span></span>
+          </button>
+          <button class="mi flex" role="menuitem" data-test="connect-key" @click="connectKey">
+            <svg class="mplus" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M11 5.500v11M5.500 11h11"/></svg>
+            <span class="mt"><b>{{ t('Add an API key') }}</b></span>
+          </button>
+        </template>
+        <template v-else>
+          <div class="mi" role="menuitemradio" aria-checked="true" data-test="local-model">
+            <ProviderIcon :provider="current.maker" :size="22" />
+            <span class="mt"><b data-test="tier-model" :title="current.id">{{ current.label || t('Local model') }}</b><span>{{ t('Built-in model · runs every thinking level') }}</span></span>
+            <svg class="mck" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.500l3.5 3.5 7.5-8"/></svg>
+          </div>
+          <hr/>
+          <button class="mi flex" role="menuitem" data-test="connect-key" @click="connectKey">
+            <svg class="mplus" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M11 5.500v11M5.500 11h11"/></svg>
+            <span class="mt"><b>{{ t('Connect my API key') }}</b><span>{{ t('Gemini, OpenAI, Anthropic, Groq, OpenRouter and more') }}</span></span>
+          </button>
+        </template>
       </div>
     </Transition>
 
@@ -250,9 +275,9 @@ button{border:0;background:none;padding:0;color:inherit}
 .mh.compact{position:absolute;inset:0 auto auto 0;width:46px;height:56px;overflow:visible;background:none;z-index:21;display:grid;place-items:center}
 .model{height:32px;min-width:0;display:flex;align-items:center;gap:6px;padding:0 0 0 6px;margin:0 -5px 0 0;border-radius:8px;font-size:17px;line-height:22px;font-weight:500;color:var(--fg);padding-top:2px}
 .model{flex:none}
-.model span{min-width:0;max-width:38px;display:inline-flex;white-space:nowrap}
-.model span em{font-style:normal;min-width:0;overflow:hidden}
-.model span::after{content:"...";flex:none}
+.model .mname{min-width:0;max-width:112px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.model .mname em{font-style:normal}
+.model .mico{color:var(--fg)}
 .model svg{flex:none;color:var(--fg3)}
 .model.on{background:var(--hover)}
 .tb{flex:none;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
@@ -309,8 +334,10 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .mmenu{position:fixed;left:48px;right:3px;top:43px;max-height:calc(100dvh - 51px);overflow-y:auto;padding:5px 0 4px;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);z-index:30}
 .mi{width:100%;display:flex;align-items:center;gap:12px;padding:8.1px 22px 8.1px 15px;text-align:left}
 .mt{flex:1;min-width:0;display:flex;flex-direction:column}
-.mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg);letter-spacing:-.4px}
-.mt b i{font-style:normal;font-size:12px;font-weight:600;letter-spacing:0;position:relative;top:-1px;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--tray)}
+.mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg);letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi>.pi,.mi>.mplus{flex:none;color:var(--fg)}
+.mi>.mplus{color:var(--fg3)}
+.mi>.mck{flex:none}
 .mt>span{max-width:218px;font-size:12px;line-height:16px;color:var(--fg3);letter-spacing:.3px;position:relative;top:-1px}
 .mt>em{font-style:normal;font-family:var(--font-mono);font-size:11px;line-height:16px;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mmenu hr{border:0;border-top:1px solid var(--line);margin:3.6px 16px 3.7px}
