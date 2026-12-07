@@ -452,6 +452,30 @@ def test_search_report_prefers_grounded_documentation_over_model_homepage(monkey
     assert homepage not in report and "invented.example" not in report
 
 
+@pytest.mark.parametrize("success, detail", [
+    (True, "The client retries transient errors with exponential backoff."),
+    (False, "The documentation was found, but the configuration could not be verified."),
+])
+def test_docs_search_preserves_the_explanation_or_failure_reason(monkeypatch, success, detail):
+    docs = "https://docs.project.example/"
+
+    async def search(query, limit):
+        return {"results": [{"url": docs}]}
+
+    class DocsLLM(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "step_complete":
+                reply["args"].update(success=success, result=detail)
+            return reply
+
+    monkeypatch.setattr(toolmod.web, "web_search", search)
+    _, frames, _ = run_ws(monkeypatch, message="Explain retries using the Project documentation.",
+                          thinking_mode="fast", llm=DocsLLM(first_tool=("web_search", {"query": "Project retries"})))
+    report = events(frames, "message")[-1]["data"]["content"]
+    assert detail in report and docs in report
+
+
 def test_explicit_web_search_recovers_when_model_chooses_preview(monkeypatch):
     message = "Use web_search to find the official Project documentation."
     docs = "https://docs.project.example/"

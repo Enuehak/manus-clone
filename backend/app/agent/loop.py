@@ -146,7 +146,7 @@ def _search_report(result: str, sources: list[dict], message: str) -> str:
             docs_path = bool(_DOCS.search(parts.path))
             return (docs_host or docs_path, bool(_words(host) & _words(message)), docs_host)
 
-        return f"{label}: {max(urls, key=docs_rank)}"
+        urls = [max(urls, key=docs_rank)]
     text = _SEARCH_LINK.sub(lambda m: m[1] or "", result).strip()
     return (f"{text}\n" if text else "") + f"{label}: " + " · ".join(urls[:3])
 
