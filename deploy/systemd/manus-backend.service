@@ -1,0 +1,16 @@
+[Unit]
+Description=Manus Clone backend
+
+[Service]
+WorkingDirectory=%h/repos/manus-clone/backend
+StateDirectory=manus-clone
+Environment=DATA_DIR=%h/.local/state/manus-clone
+Environment=OLLAMA_BASE_URL=http://127.0.0.1:11434
+EnvironmentFile=-%h/.config/manus-clone/backend.env
+ExecStart=%h/repos/manus-clone/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

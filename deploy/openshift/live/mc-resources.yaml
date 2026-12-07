@@ -37,6 +37,7 @@ spec:
   template:
     metadata: {labels: {app: mc-ollama}}
     spec:
+      restartPolicy: Always
       containers:
         - name: ollama
           image: docker.io/ollama/ollama:latest
@@ -48,6 +49,9 @@ spec:
             - {name: OLLAMA_KEEP_ALIVE, value: "24h"}
             - {name: OLLAMA_NUM_PARALLEL, value: "1"}
           ports: [{containerPort: 11434}]
+          startupProbe: {httpGet: {path: /api/tags, port: 11434}, periodSeconds: 5, failureThreshold: 24}
+          livenessProbe: {httpGet: {path: /api/tags, port: 11434}, periodSeconds: 30, timeoutSeconds: 3}
+          readinessProbe: {httpGet: {path: /api/tags, port: 11434}, periodSeconds: 10, timeoutSeconds: 3}
           resources:
             requests: {cpu: 300m, memory: 2Gi}
             limits: {cpu: "1500m", memory: 4Gi}
@@ -74,6 +78,7 @@ spec:
     metadata: {labels: {app: mc-backend}}
     spec:
       serviceAccountName: salt-ci
+      restartPolicy: Always
       containers:
         - name: backend
           image: image-registry.openshift-image-registry.svc:5000/enuehak-dev/mc-backend:latest
@@ -93,8 +98,9 @@ spec:
             - name: SECRET_KEY
               valueFrom: {secretKeyRef: {name: mc-secrets, key: SECRET_KEY}}
           ports: [{containerPort: 8000}]
-          readinessProbe: {httpGet: {path: /api/health, port: 8000}, periodSeconds: 10, initialDelaySeconds: 5}
-          livenessProbe: {httpGet: {path: /api/health, port: 8000}, periodSeconds: 30, initialDelaySeconds: 30, failureThreshold: 3}
+          startupProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 5, failureThreshold: 24}
+          readinessProbe: {httpGet: {path: /readyz, port: 8000}, periodSeconds: 10, timeoutSeconds: 6}
+          livenessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 30, timeoutSeconds: 3}
           resources:
             requests: {cpu: 200m, memory: 512Mi}
             limits: {cpu: "800m", memory: "1500Mi"}
@@ -119,6 +125,7 @@ spec:
   template:
     metadata: {labels: {app: mc-frontend}}
     spec:
+      restartPolicy: Always
       containers:
         - name: frontend
           image: image-registry.openshift-image-registry.svc:5000/enuehak-dev/mc-frontend:latest
@@ -126,6 +133,8 @@ spec:
           env:
             - {name: BACKEND_URL, value: "http://mc-backend.enuehak-dev.svc.cluster.local:8000"}
           ports: [{containerPort: 8080}]
+          startupProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 5, failureThreshold: 12}
+          livenessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 30}
           readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 10}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
@@ -148,3 +157,37 @@ spec:
   to: {kind: Service, name: mc-frontend}
   port: {targetPort: 8080}
   tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: manus-db-backup}
+spec:
+  schedule: "45 3 * * *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 300
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector: {matchLabels: {app: mc-backend}}
+                  topologyKey: kubernetes.io/hostname
+          containers:
+            - name: sqlite-backup
+              image: image-registry.openshift-image-registry.svc:5000/enuehak-dev/mc-backend:latest
+              command: ["python", "-m", "app.ops.sqlite"]
+              env:
+                - {name: DATA_DIR, value: /data}
+                - {name: OPS_BACKUP_DIR, value: /data/cron-backups}
+              resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {cpu: 100m, memory: 128Mi}}
+              volumeMounts: [{name: data, mountPath: /data}]
+          volumes: [{name: data, persistentVolumeClaim: {claimName: mc-data}}]

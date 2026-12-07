@@ -1,7 +1,8 @@
 """Sandbox: local (dev/tests, subprocess in a temp dir, NO isolation) or kubernetes (one Pod per task)."""
 from __future__ import annotations
-import asyncio, os, shutil, signal, socket, tempfile, time, uuid
+import asyncio, os, shutil, signal, socket, time, uuid
 from ..config import settings
+from ..ops.workspaces import new_workspace
 
 # session id -> {port: upstream base url}. Only ports the agent exposed via preview_port are proxied.
 PREVIEWS: dict[str, dict[int, str]] = {}
@@ -32,7 +33,7 @@ def _alive(pid: int) -> bool:
         return True
 
 
-def _procs_under(path: str) -> list[int]:
+def _procs_under(path: str, *, match_command: bool = True) -> list[int]:
     """PIDs whose working directory or command line points into `path` (a sandbox's daemon and its children)."""
     wd = os.path.realpath(path)
     me, out = os.getpid(), []
@@ -48,7 +49,8 @@ def _procs_under(path: str) -> list[int]:
             continue
         try:
             cwd = os.path.realpath(os.readlink(f"/proc/{pid}/cwd"))
-            cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace")
+            cmd = (open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace")
+                   if match_command else "")
         except OSError:
             continue
         if cwd == wd or cwd.startswith(wd + os.sep) or wd in cmd:
@@ -56,10 +58,28 @@ def _procs_under(path: str) -> list[int]:
     return out
 
 
+def kill_workspace_processes(path: str, wait: float, *, match_command: bool = True) -> list[int]:
+    killed = []
+    for pid in _procs_under(path, match_command=match_command):
+        try:
+            pgid = os.getpgid(pid)
+            if pgid == pid and match_command:
+                os.killpg(pgid, signal.SIGKILL)
+            else:
+                os.kill(pid, signal.SIGKILL)
+            killed.append(pid)
+        except OSError:
+            continue
+    deadline = time.time() + wait
+    while killed and time.time() < deadline and any(_alive(p) for p in killed):
+        time.sleep(0.05)
+    return killed
+
+
 class LocalSandbox:
     def __init__(self, sid: str):
         self.sid = sid
-        self.workdir = tempfile.mkdtemp(prefix=f"mc-{sid}-")
+        self.workdir = new_workspace()
         self.browser_port = _free_port()  # per-sandbox daemon port (local sandboxes share the host)
         self._stopped = False
         self._bl: asyncio.Lock | None = None
@@ -153,22 +173,7 @@ class LocalSandbox:
         Chromium lives in that group: SIGKILL the group, not the pid. Anything else (a child that reset its own
         group, e.g. a dev server) is found by its working directory and killed by pid.
         """
-        wd = os.path.realpath(self.workdir)
-        killed = []
-        for pid in _procs_under(wd):
-            try:
-                pgid = os.getpgid(pid)
-                if pgid == pid:
-                    os.killpg(pgid, signal.SIGKILL)  # daemon + Chromium in one go
-                else:
-                    os.kill(pid, signal.SIGKILL)
-                killed.append(pid)
-            except (ProcessLookupError, PermissionError, OSError):
-                continue
-        deadline = time.time() + wait
-        while killed and time.time() < deadline and any(_alive(p) for p in killed):
-            time.sleep(0.05)
-        return killed
+        return kill_workspace_processes(self.workdir, wait)
 
     async def stop(self):
         """Remove everything this sandbox created: the preview mapping, the browser daemon/Chromium, the temp dir."""

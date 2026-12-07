@@ -25,6 +25,23 @@ class Settings:
     ollama_num_predict: int = field(default_factory=lambda: int(_env("OLLAMA_NUM_PREDICT", "1024")))
     llm_debug_log: str = field(default_factory=lambda: _env("LLM_DEBUG_LOG", ""))
     llm_timeout: float = field(default_factory=lambda: float(_env("LLM_TIMEOUT", "180")))
+    llm_fallback_models: str = field(default_factory=lambda: _env("LLM_FALLBACK_MODELS"))
+
+    # Single-process maintenance. Zero disables the corresponding periodic SQLite operation.
+    ops_enabled: bool = field(default_factory=lambda: _env("OPS_ENABLED", "1") == "1")
+    ops_interval: int = field(default_factory=lambda: max(5, int(_env("OPS_INTERVAL_SECONDS", "60"))))
+    ops_stale_seconds: int = field(default_factory=lambda: max(60, int(_env("OPS_STALE_SECONDS", "7200"))))
+    ops_sandbox_seconds: int = field(default_factory=lambda: max(60, int(_env("OPS_SANDBOX_SECONDS", "86400"))))
+    ops_min_free_bytes: int = field(default_factory=lambda: max(0, int(_env("OPS_MIN_FREE_BYTES", "67108864"))))
+    ops_provider_timeout: float = field(default_factory=lambda: max(1, float(_env("OPS_PROVIDER_TIMEOUT", "4"))))
+    ops_provider_ttl: int = field(default_factory=lambda: max(5, int(_env("OPS_PROVIDER_TTL_SECONDS", "60"))))
+    ops_backup_dir: str = field(default_factory=lambda: _env("OPS_BACKUP_DIR"))
+    ops_backup_seconds: int = field(default_factory=lambda: max(0, int(_env("OPS_BACKUP_SECONDS", "86400"))))
+    ops_backup_keep: int = field(default_factory=lambda: max(1, int(_env("OPS_BACKUP_KEEP", "3"))))
+    ops_integrity_seconds: int = field(default_factory=lambda: max(0, int(_env("OPS_INTEGRITY_SECONDS", "86400"))))
+    ops_vacuum_seconds: int = field(default_factory=lambda: max(0, int(_env("OPS_VACUUM_SECONDS", "604800"))))
+    ops_log_bytes: int = field(default_factory=lambda: max(1024, int(_env("OPS_LOG_BYTES", "5242880"))))
+    ops_log_keep: int = field(default_factory=lambda: max(1, int(_env("OPS_LOG_KEEP", "2"))))
 
     # agent
     max_steps: int = field(default_factory=lambda: int(_env("MAX_STEPS", "8")))

@@ -129,7 +129,7 @@ async def llm_provider_hint(key: str, llm=None) -> str | None:
     try:
         if llm is None:
             from ..llm import get_llm
-            llm = get_llm()
+            llm = get_llm(allow_failover=False)
         ans = await llm.json([{"role": "system", "content": HINT_SYS},
                               {"role": "user", "content": f'Key prefix: "{key[:8]}", total length {len(key)}. '
                                                            "Which provider issued it?"}])
