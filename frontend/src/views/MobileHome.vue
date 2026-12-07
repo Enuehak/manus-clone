@@ -278,11 +278,11 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .brand{display:flex;align-items:center;gap:8px;color:var(--fg);text-decoration:none}
 .brand b{font-family:var(--font-serif);font-size:20px;font-weight:500;letter-spacing:.2px}
 .di{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:8px}
-.dr{flex:none;height:37px;display:flex;align-items:center;gap:9px;margin:0 8px;padding:0 9px;border-radius:8px;font-size:14px;line-height:20px;color:var(--fg);text-decoration:none;text-align:left}
+.dr{flex:none;height:37px;display:flex;align-items:center;gap:7px;margin:0 8px;padding:0 9px;border-radius:8px;font-size:14px;line-height:20px;color:var(--fg);text-decoration:none;text-align:left}
 .dr svg{flex:none;color:var(--fg2)}
 .dr.task span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dr.on{background:var(--hover)}
-.scroll{flex:1;min-height:0;overflow-y:auto;border-top:1px solid var(--line);margin-top:2px;display:flex;flex-direction:column}
+.scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
 .lbl{margin:10px 0 4px;padding:0 16px;height:28px;font-size:13px;line-height:28px;color:var(--fg3)}
 .empty{margin:0;padding:6px 17px;font-size:14px;color:var(--fg3)}
 .acct{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 10px 0 12px}
