@@ -10,6 +10,7 @@ from ..config import settings
 from ..db import get_db
 from ..events import streams
 from ..llm import ModelRequestError, get_llm, managed_agent_models, repair_json
+from ..personal import agent_preferences
 from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from . import thinking
@@ -291,6 +292,9 @@ class Runner:
             ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
             if context:
                 ctx += "\n\n" + context
+            preferences = agent_preferences()
+            if preferences:
+                ctx += f"\n\nPersonal preferences and skills (use only when relevant to the task):\n{preferences}"
             mode = self.thinking
             cap = thinking.step_cap(mode, settings.max_steps)
             if settings.intent_expansion and mode.intent:

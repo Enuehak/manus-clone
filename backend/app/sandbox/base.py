@@ -192,6 +192,9 @@ class LocalSandbox:
 
 class K8sSandbox(LocalSandbox):
     """One Pod per task in own namespace (in-cluster SA). Commands run via pods/exec (no docker daemon)."""
+    _vnc_route: str | None = None
+    _vnc_host: str | None = None
+
     def __init__(self, sid: str):
         from kubernetes import client, config
         config.load_incluster_config()
@@ -275,16 +278,23 @@ class K8sSandbox(LocalSandbox):
                 "input_url": f"/api/v1/sandbox/{self.sid}/input",
                 "viewport": {"width": 1280, "height": 800}}
         try:
-            svc = preview_service_manifest(self.name, 6080, self.pod_uid)
-            try:
-                await asyncio.to_thread(self.api.create_namespaced_service, self.ns, svc)
-            except Exception:
-                pass  # already exists: the Route below is what matters
-            co = client.CustomObjectsApi()
-            rt = await asyncio.to_thread(co.create_namespaced_custom_object, "route.openshift.io", "v1", self.ns,
-                                         "routes", preview_route_manifest(self.name, 6080, self.pod_uid,
-                                                                         settings.preview_route_domain))
-            host = rt.get("spec", {}).get("host")
+            host = self._vnc_host
+            if not host:
+                svc = preview_service_manifest(self.name, 6080, self.pod_uid)
+                try:
+                    await asyncio.to_thread(self.api.create_namespaced_service, self.ns, svc)
+                except Exception:
+                    pass
+                route = preview_route_manifest(self.name, 6080, self.pod_uid)
+                name = f"{self.name[:39]}-vnc-{uuid.uuid4().hex[:12]}"
+                route["metadata"]["name"] = name
+                if settings.preview_route_domain:
+                    route["spec"]["host"] = f"{name}.{settings.preview_route_domain}"
+                co = client.CustomObjectsApi()
+                rt = await asyncio.to_thread(co.create_namespaced_custom_object, "route.openshift.io", "v1", self.ns,
+                                             "routes", route)
+                self._vnc_route = name
+                host = self._vnc_host = rt.get("spec", {}).get("host")
             if host:
                 return {**base, "mode": "novnc", "host": host,
                         "url": f"https://{host}/vnc.html?autoconnect=1&resize=scale&path=websockify"}
@@ -293,6 +303,24 @@ class K8sSandbox(LocalSandbox):
             return {**base, "mode": "screenshot", "kind": "screenshot",
                     "reason": f"noVNC Route unavailable ({type(e).__name__}: {str(e)[:200]}). "
                               "Take control falls back to the live screenshot."}
+
+    async def revoke_vnc(self):
+        if not self._vnc_route:
+            return
+        from kubernetes import client
+        try:
+            await asyncio.to_thread(client.CustomObjectsApi().delete_namespaced_custom_object,
+                                    "route.openshift.io", "v1", self.ns, "routes", self._vnc_route)
+        except Exception as exc:
+            if getattr(exc, "status", None) != 404:
+                raise
+        self._vnc_host = None
+        # Route deletion blocks new connections; restart supervised websockify to close existing sockets.
+        if LIVE_SANDBOXES.get(self.sid) is self:
+            result = await self.shell("pkill -KILL -f '[w]ebsockify --web /usr/share/novnc 6080 localhost:5900'")
+            if result["exit_code"] not in (0, 1) and LIVE_SANDBOXES.get(self.sid) is self:
+                raise RuntimeError("Could not disconnect noVNC")
+        self._vnc_route = None
 
     async def stop(self):
         PREVIEWS.pop(self.sid, None)

@@ -5,6 +5,7 @@ Preferred: `sh qa/run_all.sh` -- it also starts qa/fixtures/serve.py and exports
 web_search runs the real parser against the local fixture; browser_navigate/web_fetch use https://example.com.
 Prints PASS/FAIL per test and a summary; exit code = number of failures."""
 import json, os, re, sys, time, traceback, argparse
+from datetime import datetime, timedelta
 from playwright.sync_api import sync_playwright, expect
 
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localhost:5173'); ap.add_argument('--preview', default='http://localhost:4180')
@@ -1051,6 +1052,212 @@ def workspace_library_and_search_desktop_and_mobile(c):
             query.press('ArrowDown')
             query.press('Enter')
             p.wait_for_url(re.compile(r'#/task/' + sid))
+
+
+def open_personal(page, view, mobile):
+    page.goto(BASE + '/#/')
+    if mobile:
+        if view == 'upgrade':
+            page.locator('[data-test=connect-model]').click()
+        elif view == 'recovery':
+            page.get_by_role('button', name='계정 복구').click()
+        elif view == 'computer':
+            page.get_by_role('button', name='Manus에서 Computer Use 활성화').click()
+        else:
+            page.locator('[data-test=burger]').click()
+            drawer = page.locator('[data-test=drawer]')
+            if view == 'settings':
+                drawer.get_by_role('link', name='Settings', exact=False).or_(drawer.get_by_role('link', name='설정', exact=False)).click()
+            elif view == 'referrals':
+                drawer.locator('[data-test=invite]').click()
+            else:
+                drawer.get_by_role('button', name={'skills': '플러그인 및 스킬', 'automations': '자동화'}[view]).click()
+    else:
+        rail = page.locator('[data-test=rail]')
+        if view in ('skills', 'automations', 'computer'):
+            rail.locator('[data-k=' + {'skills': 'plugins', 'automations': 'auto', 'computer': 'browser'}[view] + ']').click()
+        else:
+            rail.locator('.avatar').click()
+            if view != 'settings':
+                page.locator('[data-test=settings-tab-account]').click()
+                page.locator('[data-test=open-' + view + ']').click()
+    dialog = page.locator('.settings-dialog')
+    expect(dialog).to_be_visible()
+    assert dialog.evaluate('d => d.matches(":modal")')
+    assert dialog.evaluate('d => d.getBoundingClientRect().width') == (393 if mobile else 1152 if view == 'settings' else 640)
+    if mobile:
+        assert dialog.evaluate('d => d.getBoundingClientRect().height') == 695
+    if view != 'settings':
+        expect(dialog.locator('[data-test=feature-' + view + ']')).to_be_visible()
+    return dialog
+
+
+def personal_pair(c, view, exercise):
+    folder = os.path.join(A.shots, 'settings-15')
+    os.makedirs(folder, exist_ok=True)
+    for mobile in (False, True):
+        size = {'width': 393, 'height': 695} if mobile else {'width': 1440, 'height': 900}
+        ctx = c.ctx.browser.new_context(viewport=size, device_scale_factor=3 if mobile else 1, is_mobile=mobile,
+                                        has_touch=mobile, locale='ko-KR', color_scheme='dark',
+                                        permissions=['clipboard-read', 'clipboard-write'])
+        try:
+            page = ctx.new_page()
+            page.on('pageerror', lambda e: c.errors.append(str(e)))
+            dialog = open_personal(page, view, mobile)
+            expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+            expect(page.locator('html')).to_have_attribute('lang', 'ko')
+            expect(dialog.get_by_text('불러오는 중…')).to_have_count(0)
+            page.screenshot(path=f'{folder}/{view}-{"phone" if mobile else "desktop"}.png', animations='disabled')
+            if mobile:
+                exercise(page, dialog)
+        finally:
+            ctx.close()
+
+
+@test
+def personal_settings_tabs(c):
+    def exercise(page, dialog):
+        expect(dialog.get_by_role('heading', name='설정')).to_be_visible()
+        for key, title in [('account', '계정'), ('personalization', '개인화'), ('skills', '스킬'), ('shortcuts', '단축키'), ('help', '도움말'), ('general', '일반')]:
+            dialog.locator('[data-test=settings-tab-' + key + ']').click()
+            expect(dialog.get_by_role('heading', name=title, exact=True)).to_be_visible()
+        dialog.get_by_role('button', name='라이트').click()
+        expect(page.locator('html')).to_have_attribute('data-theme', 'light')
+        dialog.get_by_role('button', name='자동').click()
+        expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+        dialog.get_by_label('언어').select_option('en')
+        expect(dialog.get_by_role('heading', name='General')).to_be_visible()
+        dialog.get_by_label('Language').select_option('system')
+        expect(dialog.get_by_role('heading', name='일반')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(dialog).not_to_be_visible()
+    personal_pair(c, 'settings', exercise)
+
+
+@test
+def personal_upgrade_comparison(c):
+    def exercise(page, dialog):
+        expect(dialog.get_by_role('heading', name='플랜 비교')).to_be_visible()
+        assert dialog.locator('.settings-card').count() == 3
+        requests = []
+        page.on('request', lambda request: requests.append(request.url))
+        dialog.get_by_role('button', name='플랜 선택').first.click()
+        expect(dialog.get_by_role('status')).to_have_text('개인용 버전에서는 결제가 없습니다')
+        assert not requests
+        dialog.get_by_role('button', name='모델 연결').click()
+        expect(dialog.locator('[data-test=api-key]')).to_have_attribute('type', 'password')
+    personal_pair(c, 'upgrade', exercise)
+
+
+@test
+def personal_recovery_persists(c):
+    def exercise(page, dialog):
+        dialog.get_by_label('복구 이메일').fill('fixture@example.invalid')
+        dialog.get_by_label('백업 코드').fill('placeholder-code')
+        dialog.get_by_role('button', name='저장', exact=True).click()
+        expect(dialog.get_by_role('status')).to_have_text('복구 정보를 등록했습니다')
+        page.reload()
+        page.get_by_role('button', name='계정 복구').click()
+        expect(dialog.get_by_text('복구 정보를 등록했습니다')).to_be_visible()
+        expect(dialog.get_by_label('복구 이메일')).to_have_value('')
+        expect(dialog.get_by_label('백업 코드')).to_have_value('')
+    personal_pair(c, 'recovery', exercise)
+
+
+@test
+def personal_referral_link_and_local_credits(c):
+    def exercise(page, dialog):
+        dialog.get_by_role('button', name='초대 링크 만들기').click()
+        link = dialog.get_by_role('textbox', name='초대 링크').first
+        expect(link).to_be_visible()
+        invite = link.input_value()
+        balance = int(dialog.locator('[data-test=credit-balance]').inner_text().replace(',', ''))
+        dialog.get_by_role('button', name='복사', exact=True).first.click()
+        expect(dialog.get_by_role('button', name='복사했습니다')).to_be_visible()
+        assert page.evaluate('navigator.clipboard.readText()') == invite
+        for result in ('초대를 수락했습니다', '이미 수락한 초대입니다'):
+            page.goto(invite)
+            dialog.get_by_role('button', name='초대 수락').click()
+            expect(dialog.get_by_role('status')).to_have_text(result)
+            dialog.locator('[data-test=settings-close]').click()
+            expect(dialog).not_to_be_visible()
+        page.locator('[data-test=burger]').click()
+        page.locator('[data-test=invite]').click()
+        expect(dialog.locator('[data-test=credit-balance]')).to_have_text(f'{balance + 2500:,}')
+    personal_pair(c, 'referrals', exercise)
+
+
+@test
+def personal_skills_upload_and_toggle(c):
+    def exercise(page, dialog):
+        name = f'format-{time.time_ns()}.md'
+        with page.expect_file_chooser() as file_chooser:
+            dialog.get_by_role('button', name='스킬 업로드').click()
+        file_chooser.value.set_files({'name': name, 'mimeType': 'text/markdown', 'buffer': b'Use short paragraphs.'})
+        switch = dialog.get_by_role('switch', name=name)
+        expect(switch).to_have_attribute('aria-checked', 'false')
+        switch.click()
+        expect(switch).to_have_attribute('aria-checked', 'true')
+        dialog.locator('[data-test=settings-close]').click()
+        page.locator('[data-test=burger]').click()
+        page.get_by_role('button', name='플러그인 및 스킬').click()
+        expect(switch).to_have_attribute('aria-checked', 'true')
+        switch.click()
+        expect(switch).to_have_attribute('aria-checked', 'false')
+    personal_pair(c, 'skills', exercise)
+
+
+@test
+def personal_automation_create_and_pause(c):
+    def exercise(page, dialog):
+        title = f'Scheduled fixture {time.time_ns()}'
+        dialog.get_by_label('작업 지시').fill(title)
+        dialog.get_by_label('첫 실행').fill((datetime.now() + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'))
+        dialog.get_by_label('반복').select_option('86400')
+        page.evaluate("localStorage.setItem('model_id', 'fixture-model-id')")
+        with page.expect_request(lambda request: request.url.endswith('/api/v1/schedules') and request.method == 'POST') as created:
+            dialog.get_by_role('button', name='예약 작업 만들기').click()
+        assert created.value.post_data_json['model_id'] == 'fixture-model-id'
+        switch = dialog.get_by_role('switch', name=title)
+        expect(switch).to_have_attribute('aria-checked', 'true')
+        for state in ('false', 'true', 'false'):
+            switch.click()
+            expect(switch).to_have_attribute('aria-checked', state)
+    personal_pair(c, 'automations', exercise)
+
+
+@test
+def personal_computer_use_setting(c):
+    def exercise(page, dialog):
+        switch = dialog.get_by_role('switch', name='Computer Use')
+        expect(switch).to_have_attribute('aria-checked', 'true')
+        switch.click()
+        expect(switch).to_have_attribute('aria-checked', 'false')
+        assert page.request.get(BASE + '/api/v1/settings').json()['computer_use'] is False
+        switch.click()
+        expect(switch).to_have_attribute('aria-checked', 'true')
+        assert page.request.get(BASE + '/api/v1/settings').json()['computer_use'] is True
+    personal_pair(c, 'computer', exercise)
+
+
+@test
+def personal_automation_opens_last_run(c):
+    page = c.page
+    sid = '1234567890abcdef'
+    page.route('**/api/v1/schedules', lambda route: route.fulfill(json=[
+        {'id': 'scheduled-fixture', 'prompt': 'One-time fixture', 'interval_seconds': 0,
+         'enabled': 0, 'last_session_id': sid},
+    ]))
+    page.goto(BASE + '/#/')
+    page.locator('[data-k=auto]').click()
+    dialog = page.locator('.settings-dialog')
+    link = dialog.get_by_role('link', name='Last run')
+    expect(link).to_have_attribute('href', f'#/task/{sid}', timeout=3000)
+    expect(dialog.get_by_role('switch', name='One-time fixture')).to_be_disabled()
+    link.click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator('[data-test=task-header]')).to_be_visible()
+    assert page.url.endswith(f'#/task/{sid}')
 
 
 def main():

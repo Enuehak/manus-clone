@@ -6,6 +6,7 @@
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { route, go } from '../router.js'
 import { showSearch } from '../stores/workspace.js'
+import { openSettings } from '../lib/settings.js'
 import { t } from '../lib/i18n.js'
 import WorkspaceLists from './WorkspaceLists.vue'
 const flyout = ref('')
@@ -28,8 +29,10 @@ const P = {
 const top = [
   { k: 'new', label: 'New task', act: () => go('/') },
   { k: 'search', label: 'Search', act: showSearch },
-  { k: 'library', label: 'Library', act: () => { flyout.value = ''; go('/library') } }, { k: 'plugins', label: 'Plugins & skills' }, { k: 'auto', label: 'Automations' },
-  { k: 'browser', label: 'My Browser' }, { k: 'web', label: 'Websites' }, { k: 'slides', label: 'Slides' }, { k: 'video', label: 'Video' },
+  { k: 'library', label: 'Library', act: () => { flyout.value = ''; go('/library') } }, { k: 'plugins', label: 'Plugins & skills', act: () => openSettings('skills') },
+  { k: 'auto', label: 'Automations', act: () => openSettings('automations') },
+  { k: 'browser', label: 'My Browser', act: () => openSettings('computer') }, { k: 'web', label: 'Websites' },
+  { k: 'slides', label: 'Slides' }, { k: 'video', label: 'Video' },
 ]
 const mid = [{ k: 'projects', label: 'Projects' }, { k: 'tasks', label: 'Tasks' }]
 const toggle = k => { flyout.value = flyout.value === k ? '' : k }
@@ -55,7 +58,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', close))
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.cast"/></svg></button>
       <button class="ri sm bell" data-tip="Notifications" aria-label="Notifications">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.bell"/></svg><i class="reddot"></i></button>
-      <a class="avatar" href="#/settings/models" data-tip="Settings" aria-label="Settings">Me</a>
+      <a class="avatar" href="#/settings/models" :data-tip="t('Settings')" :aria-label="t('Settings')" @click.prevent="openSettings()">Me</a>
     </div>
     <Transition name="fly">
       <div v-if="flyout" class="flyout" :data-test="flyout + '-flyout'">

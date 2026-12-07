@@ -3,6 +3,7 @@ import '../thinking/animations.css'
 import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
 import { mdSource } from '../../lib/markdown.js'
 import { isKo, t } from '../../lib/i18n.js'
+import { openSettings, preferences } from '../../lib/settings.js'
 import WebCard from './WebCard.vue'
 import LiveControl from './LiveControl.vue'
 
@@ -72,7 +73,7 @@ const view = computed(() => (mode.value !== 'auto' ? mode.value
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
 const computerTitle = computed(() => t(`${props.ownerName}'s computer`))
 const usingPrefix = computed(() => t(`${props.ownerName} is using`))
-const usingTitle = computed(() => isKo ? `${usingPrefix.value} ${t(viewLabel.value)}를 사용 중입니다` : null)
+const usingTitle = computed(() => isKo.value ? `${usingPrefix.value} ${t(viewLabel.value)}를 사용 중입니다` : null)
 const d = computed(() => current.value?.data || {})
 // The preview tab loads the last port the agent exposed (`preview` event) or the selected preview tool's url.
 const previewUrl = computed(() => {
@@ -159,6 +160,7 @@ const onTrack = e => {
 // take control of the live machine (kubernetes noVNC, or the screenshot+input fallback)
 const live = ref(false)
 watch(() => view.value, v => { if (v !== 'browser') live.value = false })
+watch(() => preferences.computer_use, enabled => { if (!enabled) live.value = false })
 </script>
 
 <template>
@@ -208,7 +210,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <div v-else-if="view === 'browser'" class="pc__browser">
         <LiveControl v-if="live" :session-id="sessionId" :frame="isLive ? (screenshot || '') : ''" @close="live = false" />
         <template v-else>
-          <button class="pc__take" data-test="take-control" @click="live = true">
+          <button class="pc__take" data-test="take-control" @click="preferences.computer_use ? live = true : openSettings('computer')">
             <span class="pc__takedot" aria-hidden="true" />
             <span>Take control</span>
           </button>

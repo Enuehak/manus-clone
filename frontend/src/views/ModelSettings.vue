@@ -7,6 +7,7 @@ import { openPickerFor, syncActive, picker, TIER_IDS } from '../stores/tiers.js'
 import { t } from '../lib/i18n.js'
 import { watch } from 'vue'
 import ManusApiKeys from '../components/ManusApiKeys.vue'
+defineProps({ embedded: Boolean })
 const key=ref(''),model=ref(''),base=ref(''),busy=ref(false),err=ref(''),ok=ref('')
 const models=ref([]),selected=ref(localStorage.getItem('model_id')||'builtin')
 const provider=computed(()=>detectProvider(key.value))
@@ -29,8 +30,8 @@ watch(()=>picker.choice,v=>{if(!v){selected.value=localStorage.getItem('model_id
 onMounted(load)
 </script>
 <template>
-  <section class="set"><h2>Models</h2>
-    <h3>Use for new tasks</h3>
+  <section class="set" :class="{ embedded }"><h2 v-if="!embedded">{{ t('Models') }}</h2>
+    <h3>{{ t('Use for new tasks') }}</h3>
     <ul class="models">
       <li v-for="m in models" :key="m.id" :class="{on:selected===m.id}" data-test="model-row">
         <label><input type="radio" name="model" :checked="selected===m.id" @change="pick(m.id)"/>
@@ -41,12 +42,12 @@ onMounted(load)
         </div>
       </li>
     </ul>
-    <h3>Add a model</h3>
-    <label>API key<input v-model="key" type="password" placeholder="Paste your API key" autocomplete="off" data-test="api-key"/></label>
-    <p v-if="provider" class="det" data-test="detected">Looks like: <b>{{provider}}</b></p>
-    <label>Model (optional)<input v-model="model" placeholder="e.g. default for provider"/></label>
-    <label>Base URL (optional)<input v-model="base" placeholder="https://…"/></label>
-    <button class="btn" :disabled="!key.trim()||busy" @click="save" data-test="add-model">{{busy?'Checking…':'Add model'}}</button>
+    <h3>{{ t('Add a model') }}</h3>
+    <label>{{ t('API key') }}<input v-model="key" type="password" :placeholder="t('Paste your API key')" autocomplete="off" data-test="api-key"/></label>
+    <p v-if="provider" class="det" data-test="detected">{{ t('Looks like:') }} <b>{{provider}}</b></p>
+    <label>{{ t('Model (optional)') }}<input v-model="model" :placeholder="t('e.g. default for provider')"/></label>
+    <label>{{ t('Base URL (optional)') }}<input v-model="base" placeholder="https://…"/></label>
+    <button class="btn" :disabled="!key.trim()||busy" @click="save" data-test="add-model">{{ t(busy ? 'Checking…' : 'Add model') }}</button>
     <p v-if="err" class="err" role="alert" data-test="model-error">{{err}}</p>
     <p v-if="ok" class="okmsg" data-test="model-ok">{{ok}}</p>
     <ManusApiKeys/>
@@ -54,6 +55,7 @@ onMounted(load)
 </template>
 <style scoped>
 .set{max-width:560px;margin:0 auto;padding:60px 20px;display:flex;flex-direction:column;gap:14px}
+.set.embedded{max-width:none;padding:0}
 h3{margin:8px 0 0;font-size:14px;font-weight:600}
 label{display:flex;flex-direction:column;gap:6px;font-size:14px}input{border:1px solid var(--border);border-radius:12px;padding:10px 12px;font:inherit;background:var(--card)}
 .models{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}

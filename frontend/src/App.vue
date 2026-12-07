@@ -1,6 +1,6 @@
 <script setup>
-import { onMounted, onUnmounted, watch } from 'vue'
-import { route } from './router.js'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { replaceRoute, route } from './router.js'
 import { store, openTask } from './stores/session.js'
 import Sidebar from './components/Sidebar.vue'
 import HomeView from './views/HomeView.vue'
@@ -16,6 +16,8 @@ import LibraryView from './views/LibraryView.vue'
 import ProjectView from './views/ProjectView.vue'
 import WorkspaceDialog from './components/WorkspaceDialog.vue'
 import { modal, showSearch } from './stores/workspace.js'
+import SettingsDialog from './components/settings/SettingsDialog.vue'
+import { loadPreferences, settingsView } from './lib/settings.js'
 watch(()=>route.value,r=>{if(r.name==='task'&&store.current?.id!==r.id)openTask(r.id)},{immediate:true})
 watch(route, () => { modal.value = null })
 function shortcuts(event) {
@@ -27,6 +29,12 @@ function shortcuts(event) {
 }
 onMounted(() => window.addEventListener('keydown', shortcuts))
 onUnmounted(() => window.removeEventListener('keydown', shortcuts))
+const activeSettings = computed(() => route.value.invite ? 'redeem' : settingsView.value)
+loadPreferences().catch(() => {})
+function closeSettings() {
+  settingsView.value = ''
+  if (route.value.invite) replaceRoute('/')
+}
 </script>
 <template>
   <div class="shell">
@@ -46,6 +54,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcuts))
     </main>
     <ModelTierDialog/>
     <WorkspaceDialog/>
+    <SettingsDialog v-if="activeSettings" :view="activeSettings" :invite="route.invite" @close="closeSettings"/>
   </div>
 </template>
 <style>
