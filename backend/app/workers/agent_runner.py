@@ -124,6 +124,9 @@ def _shell_argv(command: str, shell: str = "") -> list[str] | None:
     return None
 
 
+_WORKER_SECRET_ENV = frozenset({"MC_WORKER_LLM_API_KEY", "WORKER_CALLBACK_SECRET", "WORKER_TOKEN", "MC_WORKER_PAYLOAD"})
+
+
 def run_shell_task(command: str, *, timeout_seconds: int = 900, cwd: str = "", shell: str = "") -> dict:
     """Deterministic worker mode: run a command in a scratch dir and capture its tail.
 
@@ -138,7 +141,9 @@ def run_shell_task(command: str, *, timeout_seconds: int = 900, cwd: str = "", s
     workdir = cwd or tempfile.mkdtemp(prefix="mc-worker-")
     try:
         argv = _shell_argv(command, shell)
-        p = subprocess.run(argv or command, shell=argv is None, cwd=workdir, capture_output=True, text=True,
+        # the command comes from the job payload: it must not see the worker's own credentials
+        env = {k: v for k, v in os.environ.items() if k not in _WORKER_SECRET_ENV}
+        p = subprocess.run(argv or command, shell=argv is None, cwd=workdir, env=env, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=max(1, int(timeout_seconds)))
         out = (p.stdout or "")[-20000:]
         err = (p.stderr or "")[-4000:]

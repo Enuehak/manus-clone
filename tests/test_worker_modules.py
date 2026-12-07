@@ -273,6 +273,16 @@ def test_shell_tasks(llm, tmp_path):
     assert boom["status"] == "failed" and ("FileNotFoundError" in boom["error"] or "NotADirectoryError" in boom["error"])
 
 
+def test_shell_task_hides_worker_credentials(llm, monkeypatch):
+    monkeypatch.setenv("MC_WORKER_LLM_API_KEY", "k-should-not-leak")
+    monkeypatch.setenv("WORKER_CALLBACK_SECRET", "s-should-not-leak")
+    monkeypatch.setenv("MC_VISIBLE", "visible")
+    out = ar.run_shell_task('python -c "import os; print(sorted(k for k in os.environ if k.startswith((\'MC_\', \'WORKER_\'))))"')
+    assert out["status"] == "completed", out
+    assert "MC_VISIBLE" in out["result"]
+    assert "MC_WORKER_LLM_API_KEY" not in out["result"] and "WORKER_CALLBACK_SECRET" not in out["result"]
+
+
 def test_shell_task_powershell_exit_status(llm):
     import shutil
     if not shutil.which("pwsh"):
