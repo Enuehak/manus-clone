@@ -209,7 +209,7 @@ const navFill = p => { drawer.value = false; fill(p) }
             <button class="li" :aria-label="t('More')"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></button>
             <button class="li" :aria-label="t('New project')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9 3.500v11M3.500 9h11"/></svg></button></p>
           <button class="dr"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.project"/></svg>{{ t('New project') }}</button>
-          <p class="lbl">{{ t('Tasks') }}<span class="grow"></span>
+          <p class="lbl tk">{{ t('Tasks') }}<span class="grow"></span>
             <button class="li" :aria-label="t('More')"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></button>
             <button class="li" :aria-label="t('Filter')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.500 5h13M5 9h8M7.500 13h3"/></svg></button>
             <button class="li" :aria-label="t('New task')" @click="drawer = false; go('/')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.new"/></svg></button></p>
@@ -217,7 +217,7 @@ const navFill = p => { drawer.value = false; fill(p) }
           <p v-if="!store.tasks.length" class="empty">{{ t('No tasks yet') }}</p>
         </div>
         <button class="credit" data-test="invite" @click="settings">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l4-6.500 9 1.500-1 6-8 2.500z M7 5.500l2.500 4.500 5.500 3 M12.500 3.500l1.500 1.500"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/></svg>
           <span><b>{{ t('Get 2,500 credits') }}</b><small>{{ t('For every friend you invite') }}</small></span>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500l4.500 4.500L6 12.500"/></svg>
         </button>
@@ -258,15 +258,15 @@ button{border:0;background:none;padding:0;color:inherit}
 .rec__x{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
 @media (max-width:370px){.tb.rec{display:none}}
 .tb.sq{width:32px;padding:0;display:flex;align-items:center;justify-content:center}
-h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;text-align:center;color:var(--fg);white-space:nowrap}
+h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;text-align:center;color:var(--fg);white-space:nowrap;letter-spacing:.25px}
 .composer{margin:32px 16px 0;background:var(--tray);border-radius:22px}
 .card{height:120px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:0 0 11px}
-.card textarea{flex:1;min-height:0;border:0;outline:0;resize:none;background:none;font:inherit;font-size:16px;line-height:24px;color:var(--fg);padding:15px 16px 0}
+.card textarea{flex:1;min-height:0;border:0;outline:0;resize:none;background:none;font:inherit;font-size:16px;line-height:24px;color:var(--fg);padding:15px 12px 0 16px}
 .card textarea::placeholder{color:var(--ph)}
 /* Off Apple systems the Hangul fallback sets wider than Apple SD Gothic Neo at these sizes; iOS keeps the plain sizes. */
 @supports not (-webkit-touch-callout:none){
-  h1{font-size:28px;letter-spacing:-.4px}
-  .card textarea::placeholder{font-size:15px;letter-spacing:-.25px}
+  h1{font-size:28px;letter-spacing:-.18px}
+  .card textarea::placeholder{font-size:15px;letter-spacing:-.05px}
 }
 .row{height:32px;display:flex;align-items:center;gap:8px;padding:0 12px 0 12px}
 .circ{width:32px;height:32px;border:1px solid var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
@@ -275,9 +275,9 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .send.on{background:var(--fg);color:var(--bg);cursor:pointer}
 .tray{height:44px;display:flex;align-items:center;gap:22px;padding:1px 16px 0}
 .hi svg{transform:translateY(-1.5px)}
-.hi{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--fg2)}
+.hi{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--fg2);letter-spacing:.25px}
 .pills{position:relative;margin:28px 0 0;display:flex;justify-content:center;gap:8px;padding:0 12px}
-.pill{height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--line);border-radius:20px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
+.pill{height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--line);border-radius:20px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap;letter-spacing:.15px}
 .pill svg{color:var(--fg3);width:21px;height:21px;margin:0 -1.5px}
 .more{position:absolute;right:28px;top:46px;min-width:150px;padding:6px;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.25);z-index:20;display:flex;flex-direction:column}
 .more button{height:36px;padding:0 10px;border-radius:8px;text-align:left;font-size:15px;color:var(--fg)}
@@ -285,10 +285,11 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .tips{margin:40px 20px 0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:12px}
 .tips::-webkit-scrollbar{display:none}
 .tip{flex:none;width:100%;height:98px;scroll-snap-align:start;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 34px 0 16px;background:var(--tip);border-radius:12px;text-align:left}
-.tt{max-width:170px;font-size:16px;line-height:22px;color:var(--fg)}
+.tt{max-width:174px;font-size:16px;line-height:22px;color:var(--fg);letter-spacing:.25px}
 .tip{position:relative}
 .tip.pic{padding-right:140px}
-.tip>.pic{position:absolute;right:32px;top:16px;width:96px;height:70px;pointer-events:none}
+.tip.pic .tt{position:relative;top:2px}
+.tip>.pic{position:absolute;right:32px;top:16px;width:96px;height:78px;pointer-events:none}
 .art{position:relative;flex:none;width:92px;height:64px;border-radius:8px;border:2px solid #111;background:linear-gradient(160deg,#8fb4e8,#c9dcf3 60%,#a9c4ea);overflow:hidden}
 .art i{position:absolute;display:block}
 .art i:nth-child(1){left:22px;top:16px;width:46px;height:28px;border-radius:4px;background:#2b2b2b}
@@ -300,12 +301,12 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .dots i.on{background:var(--dot-on)}
 /* model menu */
 .mmenu{position:fixed;left:48px;right:3px;top:43px;max-height:calc(100dvh - 51px);overflow-y:auto;padding:5px 0 4px;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);z-index:30}
-.mi{width:100%;display:flex;align-items:center;gap:12px;padding:7.6px 22px 7.6px 15px;text-align:left}
+.mi{width:100%;display:flex;align-items:center;gap:12px;padding:8.1px 22px 8.1px 15px;text-align:left}
 .mt{flex:1;min-width:0;display:flex;flex-direction:column}
-.mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg)}
-.mt b i{font-style:normal;font-size:11.5px;font-weight:600;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--tray)}
-.mt>span{max-width:210px;font-size:12px;line-height:16px;color:var(--fg3)}
-.mmenu hr{border:0;border-top:1px solid var(--line);margin:4.6px 16px 4.7px}
+.mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg);letter-spacing:-.4px}
+.mt b i{font-style:normal;font-size:12px;font-weight:600;letter-spacing:0;position:relative;top:-1px;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--tray)}
+.mt>span{max-width:218px;font-size:12px;line-height:16px;color:var(--fg3);letter-spacing:.3px;position:relative;top:-1px}
+.mmenu hr{border:0;border-top:1px solid var(--line);margin:3.6px 16px 3.7px}
 .mi.flex .mt>span{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* drawer */
 .shade{position:fixed;inset:0;background:var(--shade);z-index:40}
@@ -315,7 +316,7 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .logo{display:flex;width:28px;height:28px}.logo :deep(svg){width:100%;height:100%}
 .word{display:flex;margin-left:1px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.new{margin-left:auto;font-style:normal;font-size:11px;line-height:16px;padding:2px 6px;border-radius:6px;color:var(--blue);background:rgba(69,145,246,.14)}
+.new{margin-left:auto;margin-right:-4.5px;letter-spacing:-.2px;font-style:normal;font-size:11px;line-height:16px;padding:2px 6px;border-radius:6px;color:var(--blue);background:rgba(69,145,246,.14)}
 .di{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:8px}
 .dr{flex:none;height:37px;display:flex;align-items:center;gap:7px;margin:0 8px;padding:0 9px;border-radius:8px;font-size:14px;line-height:20px;color:var(--fg);text-decoration:none;text-align:left}
 .dr svg{flex:none;color:var(--fg2)}
@@ -325,11 +326,12 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .dr.on{background:var(--hover)}
 .scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
 .lbl{display:flex;align-items:center;gap:2px;margin:10px 0 4px;padding:0 10px 0 16px;height:28px;font-size:13px;line-height:28px;color:var(--fg3)}
+.lbl.tk{margin-top:12px;margin-bottom:2px}
 .li{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--fg2);border-radius:6px}
-.credit{flex:none;height:54px;margin:0 8px 2px;padding:0 7px 0 7px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.045);color:var(--fg);text-align:left}
+.credit{flex:none;height:54px;margin:0 8px 2px;padding:2px 7px 0 9px;display:flex;align-items:center;gap:9.3px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.045);color:var(--fg);text-align:left}
 .credit span{flex:1;min-width:0;display:flex;flex-direction:column}
-.credit b{font-size:14px;line-height:20px;font-weight:400}
-.credit small{font-size:12px;line-height:16px;color:var(--fg3)}
+.credit b{font-size:14px;line-height:20px;font-weight:400;letter-spacing:.3px}
+.credit small{font-size:12px;line-height:16px;color:var(--fg3);letter-spacing:.35px}
 .credit svg{flex:none;color:var(--fg2)}
 .empty{margin:0;padding:6px 17px;font-size:14px;color:var(--fg3)}
 .acct{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 8px 0 12px}
