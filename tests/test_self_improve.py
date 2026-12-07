@@ -10,6 +10,7 @@ import sys
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
 from app.config import settings
 from app.db import DB
@@ -69,6 +70,45 @@ def test_untrusted_frontend_reports_are_bounded_and_not_selected(db, monkeypatch
     monkeypatch.setattr(improve, "attempt", attempt)
     asyncio.run(improve.tick())
     assert selected == [None]
+
+
+@pytest.mark.parametrize("authorized", [False, True])
+def test_disconnected_frontend_request_does_not_record_bug(db, monkeypatch, authorized):
+    monkeypatch.setattr(settings, "app_token", "test-app-auth")
+    monkeypatch.setattr(bugs, "_untrusted_reports", bugs.deque())
+    headers = [(b"authorization", b"Bearer test-app-auth")] if authorized else []
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(_):
+        pass
+
+    scope = {"type": "http", "method": "POST", "path": "/api/v1/frontend-errors",
+             "query_string": b"", "headers": headers}
+    with pytest.raises(ClientDisconnect):
+        asyncio.run(app(scope, receive, send))
+    assert bugs.list_bugs()["bugs"] == []
+
+
+@pytest.mark.parametrize("authorized", [False, True])
+def test_unhandled_frontend_failure_requires_authentication_to_record_backend_bug(db, monkeypatch, authorized):
+    monkeypatch.setattr(settings, "app_token", "test-app-auth")
+    monkeypatch.setattr(bugs, "_untrusted_reports", bugs.deque())
+
+    def broken_validation(_):
+        raise RuntimeError("unexpected validation failure")
+
+    monkeypatch.setattr(bugs.FrontendError, "model_validate_json", broken_validation)
+    headers = {"Authorization": "Bearer test-app-auth"} if authorized else {}
+    client = TestClient(app, raise_server_exceptions=False, headers=headers)
+    assert client.post("/api/v1/frontend-errors", json={"kind": "Error"}).status_code == 500
+    rows = bugs.list_bugs()["bugs"]
+    if authorized:
+        row, = rows
+        assert (row["source"], row["kind"], row["trusted"]) == ("backend", "RuntimeError", 1)
+    else:
+        assert rows == []
 
 
 @pytest.mark.parametrize("mode", ["pr", "patch", "unreproducible"])

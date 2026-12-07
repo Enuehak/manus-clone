@@ -38,7 +38,8 @@ app.include_router(self_improve.router)
 
 @app.exception_handler(Exception)
 async def report_unhandled(request: Request, exc: Exception):
-    bugs.exception("backend", exc)
+    if request.url.path != "/api/v1/frontend-errors" or getattr(request.state, "frontend_report_trusted", False):
+        bugs.exception("backend", exc)
     return JSONResponse({"error": "Internal server error"}, status_code=500)
 
 

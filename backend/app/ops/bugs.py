@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 import hashlib
 from pathlib import Path
@@ -8,8 +9,9 @@ import time
 import traceback
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, WebSocketDisconnect
 from pydantic import BaseModel, ValidationError
+from starlette.requests import ClientDisconnect
 
 from ..db import get_db
 from ..workers.security import redact
@@ -39,7 +41,9 @@ def record(source: str, kind: str, location: str = "", *, impact: bool = False, 
         pass
 
 
-def exception(source: str, error: Exception) -> None:
+def exception(source: str, error: BaseException) -> None:
+    if isinstance(error, (ClientDisconnect, WebSocketDisconnect, asyncio.CancelledError)):
+        return
     locations = []
     for frame in reversed(traceback.extract_tb(error.__traceback__)):
         try:
