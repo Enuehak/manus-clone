@@ -5,3 +5,5 @@
    36px; Libre Baskerville renders 415x39 for the same string, so the app's serif is not Libre Baskerville.
    Spectral (also OFL) measured closest of 18 OFL serifs (glyph-aligned SSIM 0.61 vs 0.33) — see qa/pixel-report.md. */
 @font-face{font-family:'Spectral';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/spectral-latin-400-normal.woff2) format('woff2')}
+/* Hangul only, and only where the system has no Apple face: Pretendard is drawn to match Apple SD Gothic Neo. Fetched on first Hangul glyph. */
+@font-face{font-family:'Pretendard Variable';font-style:normal;font-weight:45 920;font-display:swap;src:url(/fonts/pretendard-variable.woff2) format('woff2-variations');unicode-range:U+1100-11FF,U+3130-318F,U+AC00-D7A3}

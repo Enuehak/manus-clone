@@ -226,21 +226,27 @@ button{border:0;background:none;padding:0;color:inherit}
 .tb{flex:none;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
 .tb.blue{color:var(--blue)}
 .tb.sq{width:32px;padding:0;display:flex;align-items:center;justify-content:center}
-h1{margin:151px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;text-align:center;color:var(--fg);white-space:nowrap}
-.composer{margin:34px 16px 0;background:var(--tray);border-radius:22px}
-.card{height:119px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:0 0 11px}
-.card textarea{flex:1;min-height:0;border:0;outline:0;resize:none;background:none;font:inherit;font-size:16px;line-height:24px;color:var(--fg);padding:14px 16px 0}
+h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;text-align:center;color:var(--fg);white-space:nowrap}
+.composer{margin:32px 16px 0;background:var(--tray);border-radius:22px}
+.card{height:120px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:0 0 11px}
+.card textarea{flex:1;min-height:0;border:0;outline:0;resize:none;background:none;font:inherit;font-size:16px;line-height:24px;color:var(--fg);padding:15px 16px 0}
 .card textarea::placeholder{color:var(--ph)}
-.row{height:32px;display:flex;align-items:center;gap:8px;padding:0 11px}
-.circ{width:32px;height:32px;border:1px solid var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--fg)}
-.ib{width:32px;height:32px;margin-left:-6px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
-.send{width:32px;height:32px;border-radius:50%;background:var(--send);color:var(--fg3);display:flex;align-items:center;justify-content:center;cursor:default}
+/* Off Apple systems the Hangul fallback sets wider than Apple SD Gothic Neo at these sizes; iOS keeps the plain sizes. */
+@supports not (-webkit-touch-callout:none){
+  h1{font-size:28px;letter-spacing:-.4px}
+  .card textarea::placeholder{font-size:15px;letter-spacing:-.25px}
+}
+.row{height:32px;display:flex;align-items:center;gap:8px;padding:0 12px 0 12px}
+.circ{width:32px;height:32px;border:1px solid var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
+.ib{width:32px;height:32px;margin-left:-6px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
+.send{width:32px;height:32px;border-radius:50%;background:var(--send);color:var(--ph);display:flex;align-items:center;justify-content:center;cursor:default}
 .send.on{background:var(--fg);color:var(--bg);cursor:pointer}
-.tray{height:45px;display:flex;align-items:center;gap:22px;padding:0 16px 1px}
+.tray{height:44px;display:flex;align-items:center;gap:22px;padding:1px 16px 0}
+.hi svg{transform:translateY(-1.5px)}
 .hi{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--fg2)}
-.pills{position:relative;margin:28px 0 0;display:flex;justify-content:center;gap:9px;padding:0 12px}
-.pill{height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--line);border-radius:20px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
-.pill svg{color:var(--fg3)}
+.pills{position:relative;margin:28px 0 0;display:flex;justify-content:center;gap:8px;padding:0 12px}
+.pill{height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--line);border-radius:20px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
+.pill svg{color:var(--fg3);width:21px;height:21px;margin:0 -1.5px}
 .more{position:absolute;right:28px;top:46px;min-width:150px;padding:6px;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.25);z-index:20;display:flex;flex-direction:column}
 .more button{height:36px;padding:0 10px;border-radius:8px;text-align:left;font-size:15px;color:var(--fg)}
 .more button:active,.mi:active,.dr:active{background:var(--hover)}
