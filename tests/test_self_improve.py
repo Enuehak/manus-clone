@@ -373,3 +373,67 @@ def test_fix_pr_reconciliation_and_retry_cap_even_when_breaker_is_open(db, monke
     assert rows["2"]["closed_fix_prs"] == 1 and rows["2"]["pr_url"] is None
     assert rows["5"]["closed_fix_prs"] == improve.MAX_FIX_PRS
     assert len(improve.history()["attempts"]) == improve.FAILURE_LIMIT
+
+
+@pytest.mark.parametrize("timed_out", [True, False])
+def test_reproduction_retry_cap_and_reopening_on_new_occurrence(db, monkeypatch, timed_out):
+    monkeypatch.setenv("SELF_IMPROVE_ENABLED", "1")
+    monkeypatch.setenv("SELF_IMPROVE_REPOSITORY", "fixture/repo")
+    monkeypatch.setenv("SELF_IMPROVE_BASE", "main")
+    monkeypatch.setattr(improve, "get_llm", lambda: None)
+    monkeypatch.setattr(improve, "git", lambda *args: None)
+    monkeypatch.setattr(improve, "apply_edits", lambda *args, **kwargs: None)
+    now = 86400 * 100
+    monkeypatch.setattr(improve.time, "time", lambda: now)
+    test_path = "tests/test_self_fix_fixture.py"
+    checks = []
+
+    class Editor:
+        def __init__(self, model):
+            pass
+
+        async def edit(self, repo, target, *, reproduce=False):
+            assert reproduce
+            return {test_path: "def test_fixture():\n    assert True\n"}
+
+    class Checks:
+        def __init__(self, image):
+            pass
+
+        def run(self, repo, test=None):
+            checks.append(test)
+            if test and timed_out:
+                raise improve.ChecksTimeout("checks_timeout")
+            return improve.Score(0, 0, 1, 0, [])
+
+    monkeypatch.setattr(improve, "Editor", Editor)
+    monkeypatch.setattr(improve, "Checks", Checks)
+    event = ("task", "step_failed", "fixture")
+    bugs.record(*event)
+    for i in range(1, bugs.MAX_REPRODUCTION_MISSES + 1):
+        asyncio.run(improve.tick())
+        now += 86400
+        bug, = bugs.list_bugs()["bugs"]
+        last_attempt = improve.history()["attempts"][0]
+        assert last_attempt["target"] == bug["fingerprint"]
+        assert bug["reproduction_misses"] == i
+        capped = i == bugs.MAX_REPRODUCTION_MISSES
+        if timed_out:
+            assert last_attempt["status"] == "reproduction_timeout"
+            assert bug["status"] == ("blocked" if capped else "new")
+        else:
+            assert last_attempt["status"] == bug["status"] == "unreproducible"
+            bugs.record(*event, impact=True, increment=False)
+            assert bugs.list_bugs()["bugs"][0]["status"] == "unreproducible"
+            if i == 1:
+                asyncio.run(improve.tick())
+                now += 86400
+                assert checks == [test_path, None]
+        bugs.record(*event)
+        assert bugs.list_bugs()["bugs"][0]["status"] == (bug["status"] if capped else "new")
+
+    asyncio.run(improve.tick())
+    assert checks.count(test_path) == bugs.MAX_REPRODUCTION_MISSES
+    if timed_out:
+        assert checks[-1] is None
+        assert improve.history()["attempts"][0]["status"] == "healthy"

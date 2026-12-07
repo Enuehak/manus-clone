@@ -22,6 +22,7 @@ TOOL_ERRORS = {"tool_error", "exit_nonzero", "unknown_tool", "search_exhausted",
 JS_TYPES = Literal["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "unhandledrejection", "resource"]
 MAX_REPORT_BYTES = 1024
 UNTRUSTED_REPORTS_PER_MINUTE = 60
+MAX_REPRODUCTION_MISSES = 3
 _untrusted_reports = deque()
 
 
@@ -33,10 +34,14 @@ def record(source: str, kind: str, location: str = "", *, impact: bool = False, 
         key += "\0authenticated" if trusted else "\0untrusted"
     fingerprint = hashlib.sha256(key.encode()).hexdigest()[:24]
     try:
-        get_db().x("INSERT INTO bug_records(fingerprint,source,kind,location,impact,updated,trusted) VALUES(?,?,?,?,?,?,?) "
-                   "ON CONFLICT(fingerprint) DO UPDATE SET occurrences=occurrences+?,"
-                   "impact=max(impact,excluded.impact),updated=excluded.updated",
-                   (fingerprint, *safe.values(), int(impact), time.time(), int(trusted), int(increment)))
+        get_db().x("INSERT INTO bug_records(fingerprint,source,kind,location,impact,updated,trusted) "
+                   "VALUES(:fingerprint,:source,:kind,:location,:impact,:updated,:trusted) "
+                   "ON CONFLICT(fingerprint) DO UPDATE SET occurrences=occurrences+:increment,"
+                   "impact=max(impact,excluded.impact),updated=excluded.updated,"
+                   "status=CASE WHEN status='unreproducible' AND trusted=1 AND :increment "
+                   "AND reproduction_misses<:limit THEN 'new' ELSE status END",
+                   {**safe, "fingerprint": fingerprint, "impact": int(impact), "updated": time.time(),
+                    "trusted": int(trusted), "increment": int(increment), "limit": MAX_REPRODUCTION_MISSES})
     except sqlite3.Error:
         pass
 

@@ -24,6 +24,7 @@ from ..db import get_db
 from ..llm import get_llm
 from ..personal import read_setting, write_setting
 from ..workers.security import redact_text
+from .bugs import MAX_REPRODUCTION_MISSES
 
 router = APIRouter(prefix="/api/v1/settings/self-improve")
 MAX_FILES = 5
@@ -44,6 +45,10 @@ class Reject(Exception):
 
 
 class GuardReject(Reject):
+    pass
+
+
+class ChecksTimeout(Reject):
     pass
 
 
@@ -252,7 +257,7 @@ class Checks:
                                  repo, timeout=900)
             except subprocess.TimeoutExpired:
                 command(["docker", "rm", "-f", name], repo, timeout=30)
-                raise Reject("checks_timeout") from None
+                raise ChecksTimeout("checks_timeout") from None
         header, score_line, xml = result.stdout.split(b"\n", 2) if result.stdout.count(b"\n") >= 2 else (b"", b"", b"")
         try:
             pytest, build, eval_exit = map(int, header.split())
@@ -360,6 +365,7 @@ async def attempt(attempt_id, remote, base, editor, checks, publisher, *,
         target = {name: bug[name] for name in ("source", "kind", "location")}
         if any(DENIED.search(value) for value in target.values()):
             raise GuardReject("protected_target")
+        db.x("UPDATE improvement_attempts SET target=? WHERE id=?", (bug["fingerprint"], attempt_id))
     with tempfile.TemporaryDirectory(prefix="manus-improve-") as temp:
         repo = Path(temp) / "repo"
         await asyncio.to_thread(git, temp, "clone", "--quiet", "--no-local", "--single-branch",
@@ -373,11 +379,17 @@ async def attempt(attempt_id, remote, base, editor, checks, publisher, *,
                 status = "reproduced" if reproduction.pytest == 1 and reproduction.failed else "unreproducible"
             except GuardReject:
                 raise
+            except (ChecksTimeout, subprocess.TimeoutExpired):
+                status = "reproduction_timeout"
             except Reject:
                 status = "unreproducible"
-            db.x("UPDATE bug_records SET status=? WHERE fingerprint=?", (status, bug["fingerprint"]))
-            if status == "unreproducible":
+            if status != "reproduced":
+                db.x("UPDATE bug_records SET reproduction_misses=reproduction_misses+1, "
+                     "status=CASE WHEN ?='unreproducible' THEN 'unreproducible' "
+                     "WHEN reproduction_misses+1>=? THEN 'blocked' ELSE status END WHERE fingerprint=?",
+                     (status, MAX_REPRODUCTION_MISSES, bug["fingerprint"]))
                 return status, None
+            db.x("UPDATE bug_records SET status='reproduced' WHERE fingerprint=?", (bug["fingerprint"],))
         else:
             test = None
         before = await asyncio.to_thread(checks.run, repo)
@@ -448,7 +460,8 @@ async def tick():
                     "WHERE NOT EXISTS(SELECT 1 FROM improvement_attempts WHERE status='running' OR started>?) "
                     "AND (SELECT count(*) FROM improvement_attempts WHERE started>=?) < ? "
                     "AND (SELECT count(*) FROM (SELECT status FROM improvement_attempts "
-                    "WHERE status NOT IN ('protected_target','protected_path','change_limit','unsafe_content','test_suppression') "
+                    "WHERE status NOT IN ('protected_target','protected_path','change_limit','unsafe_content',"
+                    "'test_suppression','reproduction_timeout') "
                     "ORDER BY started DESC LIMIT ?) "
                     "WHERE status NOT IN ('healthy','patch','pr','pr_automerge_unavailable')) < ? RETURNING id",
                     (aid, now, now - INTERVAL, now - now % 86400, DAILY_LIMIT, FAILURE_LIMIT, FAILURE_LIMIT))
