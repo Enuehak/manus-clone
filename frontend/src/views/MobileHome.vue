@@ -300,12 +300,12 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .dots i.on{background:var(--dot-on)}
 /* model menu */
 .mmenu{position:fixed;left:48px;right:3px;top:43px;max-height:calc(100dvh - 51px);overflow-y:auto;padding:5px 0 4px;background:var(--menu);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);z-index:30}
-.mi{width:100%;display:flex;align-items:center;gap:12px;padding:8px 22px 8px 15px;text-align:left}
+.mi{width:100%;display:flex;align-items:center;gap:12px;padding:7.6px 22px 7.6px 15px;text-align:left}
 .mt{flex:1;min-width:0;display:flex;flex-direction:column}
 .mt b{font-size:15px;line-height:20px;font-weight:400;color:var(--fg)}
 .mt b i{font-style:normal;font-size:11.5px;font-weight:600;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--tray)}
-.mt>span{max-width:222px;font-size:12px;line-height:16px;color:var(--fg3)}
-.mmenu hr{border:0;border-top:1px solid var(--line);margin:4px 16px}
+.mt>span{max-width:210px;font-size:12px;line-height:16px;color:var(--fg3)}
+.mmenu hr{border:0;border-top:1px solid var(--line);margin:4.6px 16px 4.7px}
 .mi.flex .mt>span{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* drawer */
 .shade{position:fixed;inset:0;background:var(--shade);z-index:40}
