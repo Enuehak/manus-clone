@@ -86,7 +86,7 @@ _REQUEST_TIMEOUT = re.compile(
     re.I,
 )
 _PREVIEW_LINK = re.compile(
-    r"(?:https?://[^/\s<>()`\[\]]+)?/api/v1/preview/[A-Za-z0-9_-]+/[0-9]+(?:/[^\s<>\"'\x60)\]]*)?"
+    r"(?:https?://[^/\s<>()`\[\]]+)?/api/v1/preview/(?:[A-Za-z0-9_-]+|\.{3}|…)/[0-9]+(?:/[^\s<>\"'\x60)\]]*)?"
     r"|https://sbx-[a-z0-9-]{1,12}-[0-9a-f]{4}-p[0-9]+(?:-[a-z0-9-]+)?"
     r"(?:\.[a-z0-9-]+)+(?:/[^\s<>\"'\x60)\]]*)?(?![a-z0-9.-])"
 )
@@ -101,7 +101,8 @@ def _words(text: object) -> set[str]:
 
 
 def _without_preview_links(text: str) -> str:
-    return _PREVIEW_LINK.sub("", text).replace("[expired preview]", "")
+    text = _PREVIEW_LINK.sub("", text).replace("[expired preview]", "")
+    return re.sub(r"\s*\(URL:\s*\)", "", text)
 
 
 def relevant_memory(message: str, rows: list[dict]) -> list[dict]:
@@ -239,7 +240,7 @@ class Runner:
             if self.preview_urls:
                 label = "미리보기" if ack_for(message) == ACK_KO else "Preview"
                 summary += "\n\n" + "\n".join(
-                    f"- {label} ({port}): [{url}]({url})" for port, url in self.preview_urls.items())
+                    f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
             db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
             await s.emit("done", {})

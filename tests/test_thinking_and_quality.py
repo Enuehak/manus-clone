@@ -353,7 +353,7 @@ def test_final_preview_report_shows_only_current_tool_url(monkeypatch):
         async def json(self, messages):
             reply = await super().json(messages)
             if reply.get("tool") == "step_complete":
-                reply["args"]["result"] = f"The old address was {stale} [expired preview]."
+                reply["args"]["result"] = f"The old address was {stale} [expired preview]. (URL: /api/v1/preview/.../8788/)"
             return reply
 
     _, frames, llm = run_ws(monkeypatch, message="Preview startup 8788", thinking_mode="fast", sid=sid,
@@ -361,6 +361,7 @@ def test_final_preview_report_shows_only_current_tool_url(monkeypatch):
     report = [e["data"]["content"] for e in events(frames, "message") if e["data"]["role"] == "assistant"][-1]
     assert current in report
     assert stale not in report and "[expired preview]" not in report
+    assert "/api/v1/preview/.../" not in report and "(URL:" not in report
     assert all(stale not in prompt and "[expired preview]" not in prompt for prompt in llm.users)
 
 
