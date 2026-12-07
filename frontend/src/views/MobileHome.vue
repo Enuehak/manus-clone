@@ -49,7 +49,12 @@ const drawerEl = ref(null)
 let drawerBack = null
 watch(drawer, v => {
   if (v) { drawerBack = document.activeElement; nextTick(() => drawerEl.value?.querySelector('[data-test=drawer-close]')?.focus()) }
-  else { drawerBack?.focus?.(); drawerBack = null }
+  else {
+    // An action that already moved focus (e.g. a shortcut focusing the composer) keeps it.
+    const a = document.activeElement
+    if (!a || a === document.body || drawerEl.value?.contains(a)) drawerBack?.focus?.()
+    drawerBack = null
+  }
 })
 const trap = e => {
   if (e.key !== 'Tab' || !drawer.value || !drawerEl.value) return
