@@ -29,6 +29,8 @@ class Settings:
     # agent
     max_steps: int = field(default_factory=lambda: int(_env("MAX_STEPS", "8")))
     max_turns_per_step: int = field(default_factory=lambda: int(_env("MAX_TURNS_PER_STEP", "6")))
+    agent_time_budget: float = field(default_factory=lambda: float(_env("AGENT_TIME_BUDGET", "420")))
+    agent_token_budget: int = field(default_factory=lambda: int(_env("AGENT_TOKEN_BUDGET", "240000")))
     max_subagents: int = field(default_factory=lambda: int(_env("MAX_SUBAGENTS", "3")))
     verify_steps: bool = field(default_factory=lambda: _env("VERIFY_STEPS", "1") == "1")
     intent_expansion: bool = field(default_factory=lambda: _env("INTENT_EXPANSION", "1") == "1")
