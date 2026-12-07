@@ -6,6 +6,7 @@ import json
 import time
 import zipfile
 from functools import partial
+from pathlib import Path
 from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
@@ -19,7 +20,8 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.db import DB, get_db, set_db
 from app.main import app
-from app.manus_v2 import common, messages, outbound, pending, webhooks
+from app.agent.loop import runners
+from app.manus_v2 import common, files, messages, outbound, pending, tasks, webhooks
 from app.sandbox.base import K8sSandbox
 
 ADMIN = {"authorization": "Bearer fixture-app-token"}
@@ -196,6 +198,62 @@ def test_k8s_attachments_are_written_via_pod_exec(tmp_path):
     assert base64.b64encode(payload).decode() in commands[1]
     assert "attachments/0/input.bin" in commands[1]
     assert not (tmp_path / "pod-only-workdir").exists()
+
+
+@pytest.mark.parametrize("action", ["resume", "delete"])
+def test_task_keeps_inputs_while_asking(local, monkeypatch, action):
+    original = {"inline.txt": b"hello", "remote.txt": b"remote content", "source.txt": b"uploaded content"}
+    staged_turns = []
+    real_stage = messages.stage
+
+    async def download(_url, path):
+        path.write_bytes(original["remote.txt"])
+
+    async def record_stage(sandbox, attachments):
+        await real_stage(sandbox, attachments)
+        workdir = Path(sandbox.workdir)
+        staged_turns.append((workdir, {
+            name: (workdir / messages.attachment_path(index, name)).read_bytes()
+            for index, (name, _, _) in enumerate(attachments)
+        }))
+
+    async def finish_turn(sid):
+        await runners[sid].task
+        await asyncio.gather(*tasks._monitors)
+
+    sources = files.filepath("unused").parent
+    monkeypatch.setattr(messages, "remote_file", download)
+    monkeypatch.setattr(messages, "stage", record_stage)
+    fid = upload(local, "source.txt", original["source.txt"])
+    ask = 'MOCK_SCRIPT: [["message_ask_user",{"text":"Continue?"}]]'
+    parts = [
+        {"type": "text", "text": ask},
+        {"type": "file", "filename": "inline.txt", "file_data": "data:text/plain;base64,aGVsbG8="},
+        {"type": "file", "file_url": "https://example.com/remote.txt"},
+        {"type": "file", "file_id": fid},
+    ]
+    sid = success(post(local, "task.create", agent_profile="lite", message={"content": parts}))["task_id"]
+    settled(local, sid, "waiting")
+    local.portal.call(finish_turn, sid)
+    first_workspace, first_contents = staged_turns[0]
+    assert first_contents == original
+    assert not first_workspace.exists()
+
+    if action == "resume":
+        files.filepath(fid).unlink()  # An upload can expire while the task waits.
+        success(post(local, "task.sendMessage", task_id=sid, message={
+            "content": 'MOCK_SCRIPT: [["step_complete",{"result":"Done"}]]'
+        }))
+        settled(local, sid)
+        local.portal.call(finish_turn, sid)
+        resumed_workspace, resumed_contents = staged_turns[1]
+        assert resumed_workspace != first_workspace
+        assert resumed_contents == original
+        assert not list(sources.iterdir())
+    else:
+        assert sorted(path.read_bytes() for path in sources.iterdir() if path.name != fid) == sorted(original.values())
+        success(post(local, "task.delete", task_id=sid))
+        assert list(sources.iterdir()) == [files.filepath(fid)]
 
 
 def test_task_send_message_follow_up_and_agent_main(local):

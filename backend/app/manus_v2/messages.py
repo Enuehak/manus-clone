@@ -80,7 +80,9 @@ async def parse(data):
             if source == "file_id":
                 upload = files.uploaded(value)
                 name = files.filename(string(part, "filename", upload["filename"]))
-                path = files.filepath(upload["id"])
+                path = files.filepath(store.new_id("attachment"))
+                temporary.append(path)
+                await asyncio.to_thread(shutil.copyfile, files.filepath(upload["id"]), path)
             else:
                 if source == "file_url":
                     outbound.checked_url(value, https_only=False)
