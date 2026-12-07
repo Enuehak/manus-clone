@@ -32,7 +32,7 @@ const current = computed(() => frames.value[curIdx.value] || null)
 watch(() => props.selectedToolId, id => {
   if (!id) return
   const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
-  if (i >= 0) { stop(); index.value = i }
+  if (i >= 0) { opened.value = null; stop(); index.value = i }
 })
 
 function toolKind(f) {
@@ -49,20 +49,22 @@ function toolKind(f) {
 }
 const mode = ref('auto')                  // auto follows the running tool; a manual pick sticks
 // A file opened from the chat takes the panel over (image -> picture, anything else -> editor) until a tool or tab is picked.
-const openedSrc = computed(() => props.fileToOpen?.asset || props.fileToOpen?.url || '')
-const openedIsImage = computed(() => !!props.fileToOpen && (/^image\//.test(props.fileToOpen.mime || props.fileToOpen.content_type || '')
-  || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(props.fileToOpen.filename || '')))
+const opened = ref(null)                // cleared by any tab pick, timeline move or tool selection
+const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
+const openedIsImage = computed(() => !!opened.value && (/^image\//.test(opened.value.mime || opened.value.content_type || '')
+  || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
 const openedText = ref('')
 watch(() => props.fileToOpen, a => {
+  opened.value = a || null
   openedText.value = ''
   if (!a) return
-  mode.value = 'auto'
+  stop(); mode.value = 'auto'
   if (!openedIsImage.value && openedSrc.value) {
-    fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (props.fileToOpen === a) openedText.value = t }).catch(() => {})
+    fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
   }
-})
+}, { immediate: true })
 const view = computed(() => (mode.value !== 'auto' ? mode.value
-  : props.fileToOpen ? (openedIsImage.value ? 'image' : 'editor')
+  : opened.value ? (openedIsImage.value ? 'image' : 'editor')
   : current.value ? toolKind(current.value) : 'editor'))
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
 const d = computed(() => current.value?.data || {})
@@ -85,13 +87,13 @@ const url = computed(() => d.value.content?.url || d.value.frame_url || d.value.
 const filePath = computed(() => d.value.args?.path || d.value.args?.file || '')
 const fileContent = computed(() => d.value.content?.content ?? d.value.content?.error ?? d.value.args?.content ?? '')
 const docText = computed(() => {
-  if (props.fileToOpen) {
-    const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(props.fileToOpen.filename))
+  if (opened.value) {
+    const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(opened.value.filename))
     return t ? t.data.content.content : openedText.value
   }
   return fileContent.value
 })
-const madeSrc = computed(() => (props.fileToOpen && mode.value === 'auto' ? openedSrc.value : d.value.content?.url || ''))
+const madeSrc = computed(() => (opened.value ? openedSrc.value : d.value.content?.url || ''))
 const base = p => String(p || '').split('/').pop()
 const verb = computed(() => {
   const f = (d.value.function || d.value.name || '').toLowerCase()
@@ -103,7 +105,7 @@ const verb = computed(() => {
   if (!current.value) return 'Idle'
   return 'Working'
 })
-const monoName = computed(() => (props.fileToOpen && mode.value === 'auto' ? (props.fileToOpen.title || props.fileToOpen.filename)
+const monoName = computed(() => (opened.value ? (opened.value.title || opened.value.filename)
   : view.value === 'editor' ? base(filePath.value)
   : view.value === 'browser' ? url.value
   : view.value === 'preview' ? previewUrl.value
@@ -121,14 +123,14 @@ const shelf = ref(false)
 
 // view menu on the tab pill
 const menu = ref(false)
-const pick = m => { mode.value = m; menu.value = false }
+const pick = m => { opened.value = null; mode.value = m; menu.value = false }
 const menuRef = ref(null)
 const away = e => { if (menu.value && menuRef.value && !menuRef.value.contains(e.target)) menu.value = false }
 onMounted(() => document.addEventListener('mousedown', away))
 onBeforeUnmount(() => { document.removeEventListener('mousedown', away); stop() })
 
-function seek(i) { stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
-function jumpToLive() { stop(); index.value = -1 }
+function seek(i) { opened.value = null; stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
+function jumpToLive() { opened.value = null; stop(); index.value = -1 }
 function stop() { playing.value = false; clearInterval(timer); timer = null }
 function play() {
   if (!total.value) return
@@ -206,7 +208,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         <div v-else class="pc__empty">No preview yet — the agent exposes a port with preview_port.</div>
       </div>
       <div v-else-if="view === 'image'" class="pc__img" data-test="pc-image">
-        <img v-if="madeSrc" :src="madeSrc" :alt="(fileToOpen && mode === 'auto' ? fileToOpen.filename : d.content?.title) || 'Generated image'" class="pc__made" data-test="pc-image-img" />
+        <img v-if="madeSrc" :src="madeSrc" :alt="(opened ? opened.filename : d.content?.title) || 'Generated image'" class="pc__made" data-test="pc-image-img" />
         <div v-else class="pc__empty">No image yet.</div>
       </div>
       <div v-else-if="view === 'deck'" class="pc__prev" data-test="pc-deck">
