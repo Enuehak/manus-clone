@@ -4,7 +4,7 @@ self-verify -> done. Mid-task user messages are queued and folded in at the next
 How much of that runs is set by the thinking mode (fast | balanced | deep, see thinking.py).
 """
 from __future__ import annotations
-import asyncio, json, time
+import asyncio, json, re, time
 from contextlib import nullcontext
 from ..config import settings
 from ..db import get_db
@@ -13,7 +13,7 @@ from ..llm import get_llm
 from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from . import thinking
-from .reply import ack_for, sanitize, summary as reply_summary
+from .reply import ack_for, final_report, sanitize
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, tools_for_task, run_tool, observation
 
 INTENT_SYS = ("INTENT. Expand the user's request into what they actually need: goals, constraints, edge_cases, "
@@ -59,7 +59,39 @@ def exec_sys(step: str, tools: list[str] | None = None, deep: bool = False) -> s
            '"reasoning": "<=40 words, what you weighed", "tool": "<name>", "args": {...}}. ' if deep else
            'Call exactly ONE tool per turn. Reply with ONE JSON object: {"thought": "<=12 words present tense", '
            '"tool": "<name>", "args": {...}}. ')
-    return f"{COMPUTER}\n\nCurrent step: {step}\nTools for this step (call by name):\n{tl}\n" + ask
+    return (f"{COMPUTER}\n\nCurrent step: {step}\nTools for this step (call by name):\n{tl}\n" + ask +
+            "Do only the current step. As soon as a tool result shows it is done, call step_complete with what "
+            "the result showed; never repeat a call that already succeeded.")
+
+
+# names small models reach for instead of the real tool name
+TOOL_ALIASES = {"read_file": "file_read", "write_file": "file_write", "shell": "shell_exec", "bash": "shell_exec",
+                "run_shell": "shell_exec", "exec": "shell_exec", "search": "web_search", "fetch": "web_fetch",
+                "complete": "step_complete", "finish": "step_complete", "done": "step_complete",
+                "complete_step": "step_complete", "notify": "message_notify", "ask_user": "message_ask_user"}
+_CLAIMED = re.compile(r"\s*(?:Tool result|Expected result|Result)\s*:.*$", re.I | re.S)
+
+
+def plan_text(description: object) -> str:
+    """A plan step as shown to the user: the action only, without a result the planner made up in advance."""
+    return _CLAIMED.sub("", str(description or "")).strip()[:300]
+
+
+def normalize_call(d: dict) -> tuple[str, dict]:
+    """(tool, args) from a model reply: alias names, args given at top level, a bare result."""
+    tool = str(d.get("tool") or d.get("name") or d.get("function") or "").strip()
+    tool = TOOL_ALIASES.get(tool, tool)
+    args = d.get("args") if isinstance(d.get("args"), dict) else d.get("arguments") if isinstance(d.get("arguments"), dict) else {}
+    if not tool and ("result" in d or "success" in d):
+        tool = "step_complete"
+    if tool == "step_complete" and not args:
+        args = {k: d[k] for k in ("success", "result") if k in d}
+    if tool == "step_complete" and not str(args.get("result") or "").strip():
+        # '{"success: true, result": "..."}' and friends: keep the text, fall back to the thought
+        text = next((v for k, v in args.items() if "result" in str(k) and isinstance(v, str) and v.strip()), "")
+        args = {"success": args.get("success", True) if isinstance(args.get("success", True), bool) else True,
+                "result": text or str(d.get("thought") or "")}
+    return tool, args
 
 
 class ToolCtx:
@@ -127,7 +159,7 @@ class Runner:
                 plan = {"title": message[:40], "steps": [{"id": "1", "description": message}]}
             if mode.plan_review:
                 plan = await self._review_plan(plan, ctx, cap)
-            steps = [{"id": str(x.get("id", i + 1)), "description": x.get("description", ""), "status": "pending"}
+            steps = [{"id": str(x.get("id", i + 1)), "description": plan_text(x.get("description", "")), "status": "pending"}
                      for i, x in enumerate(plan.get("steps", [])[:cap])] or [{"id": "1", "description": message, "status": "pending"}]
             title = sanitize(plan.get("title") or "", limit=120, fallback=message[:40]) or message[:40]
             db.update_session(self.sid, title=title)
@@ -147,9 +179,7 @@ class Runner:
                 st.update(status="completed" if res[0] else "failed", result=res[1])
                 history.append(f"Step {st['id']} ({st['description']}): {res[1]}")
                 await s.emit("step", dict(st)); await s.emit("plan", self._plan_ev(steps))
-            summary = reply_summary(history)
-            if self.criteria and all(x.get("status") == "completed" for x in steps):
-                summary += f"\nDone means: {self.criteria}"
+            summary = final_report(steps, message)
             await s.emit("message", {"role": "assistant", "content": summary})
             db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
             await s.emit("done", {})
@@ -219,7 +249,9 @@ class Runner:
         deep = mode.think_pass
         names = tools_for_task(task, subagent=sub)
         msgs = [{"role": "system", "content": exec_sys(task, names, deep=deep)},
-                {"role": "user", "content": ctx + ("\nDone so far:\n" + "\n".join(history) if history else "")}]
+                {"role": "user", "content": ctx + ("\nDone so far:\n" + "\n".join(history) if history
+                                                   else "\nDone so far: nothing yet.")
+                 + f"\n\nDo this step now, with a tool: {task}"}]
         tag = {"subagent_id": subagent_id} if sub else {}
         depth_tag = {"depth": "deep"} if deep else {}
         if deep and not sub:  # deep: reason before acting (sub-agents stay lean)
@@ -230,6 +262,7 @@ class Runner:
         retries = mode.retries
         bad = 0          # unusable replies (not JSON, unknown tool)
         evidence: list[str] = []
+        succeeded: dict[tuple[str, str], str] = {}
         for turn in range(settings.max_turns_per_step):
             for m in ([] if sub else self._drain()):  # mid-task steering
                 await s.emit("message", {"role": "user", "content": m})
@@ -247,7 +280,20 @@ class Runner:
                 if bad >= 3:
                     return False, f"model could not produce a valid tool call ({type(e).__name__})"
                 continue
-            tool, args = d.get("tool", ""), d.get("args") or {}
+            tool, args = normalize_call(d)
+            if not tool:  # valid JSON but no tool chosen: a format retry, not a tool call
+                bad += 1
+                msgs.append({"role": "user", "content": 'Your reply had no "tool". Reply with ONE JSON object: '
+                                                        '{"thought": str, "tool": name, "args": {...}}. '
+                                                        f"Tools: {', '.join(names)}"})
+                if bad >= 3:
+                    return False, "model could not produce a valid tool call (no tool)"
+                continue
+            call_key = (tool, json.dumps(args, sort_keys=True, ensure_ascii=False, default=str))
+            if call_key in succeeded and tool not in ("message_notify", "step_complete"):
+                # the model is repeating a call that already worked: the step is done, stop burning turns
+                await s.emit("thinking", {"step_id": st["id"], "text": "Wrapping up this step", **tag, **depth_tag})
+                return True, sanitize(succeeded[call_key], limit=600, fallback="Done")
             extra = {"detail": str(d["reasoning"])[:400]} if (deep and d.get("reasoning")) else {}
             await s.emit("thinking", {"step_id": st["id"], "text": sanitize(d.get("thought", ""), limit=200), **tag, **depth_tag, **extra})
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
@@ -300,7 +346,13 @@ class Runner:
                     obs += f"\nThere is no tool called {tool!r}. Use one of: {', '.join(names)}."
             await s.emit("tool", {**base, "status": "called", "content": content, "duration_ms": int((time.time() - t0) * 1000)})
             evidence = (evidence + [obs])[-3:]
-            msgs.append({"role": "user", "content": f"Tool result: {obs}"})
+            failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
+                bool(content.get("error")) or content.get("exit_code") not in (None, 0)
+                or any(c.get("exit_code") not in (None, 0) for c in content.get("console") or [] if isinstance(c, dict))))
+            if not failed:
+                succeeded[call_key] = obs
+            msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
+                "" if failed else "\nIf the current step is now done, call step_complete; otherwise call the next tool.")})
             if tool not in TOOLS and bad >= 3:
                 return False, f"model kept choosing unknown tools (last: {tool!r})"
         return False, "turn limit reached"

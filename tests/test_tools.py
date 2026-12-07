@@ -682,10 +682,45 @@ def test_ws_oversized_tool_output(monkeypatch):
 
 def test_ws_turn_limit_fails_step(monkeypatch):
     monkeypatch.setattr(settings, "max_turns_per_step", 2)
-    evs = _ws_run(_script([["shell_exec", {"command": "true"}]] * 5), "ws-turns")
+    evs = _ws_run(_script([["shell_exec", {"command": f"echo {i}"}] for i in range(5)]), "ws-turns")
     steps = [e["data"] for e in evs if e["event"] == "step" and e["data"]["status"] != "running"]
     assert steps[0]["status"] == "failed" and steps[0]["result"] == "turn limit reached"
     assert evs[-1]["data"]["agent_status"] == "completed"
+
+
+def test_ws_repeated_successful_call_completes_step(monkeypatch):
+    # a small model that re-issues a call that already worked must not burn the turn budget and fail the step
+    monkeypatch.setattr(settings, "max_turns_per_step", 4)
+    evs = _ws_run(_script([["shell_exec", {"command": "true"}]] * 5), "ws-repeat")
+    steps = [e["data"] for e in evs if e["event"] == "step" and e["data"]["status"] != "running"]
+    assert steps[0]["status"] == "completed"
+    calls = [e for e in evs if e["event"] == "tool" and e["data"]["status"] == "calling"]
+    assert len(calls) == 1
+
+
+def test_ws_repeated_failing_call_is_not_treated_as_done(monkeypatch):
+    monkeypatch.setattr(settings, "max_turns_per_step", 2)
+    evs = _ws_run(_script([["shell_exec", {"command": "exit 3"}]] * 5), "ws-repeat-fail")
+    steps = [e["data"] for e in evs if e["event"] == "step" and e["data"]["status"] != "running"]
+    assert steps[0]["status"] == "failed" and steps[0]["result"] == "turn limit reached"
+
+
+def test_normalize_call_aliases_and_bare_result():
+    assert loopmod.normalize_call({"tool": "read_file", "args": {"path": "a"}}) == ("file_read", {"path": "a"})
+    assert loopmod.normalize_call({"name": "shell", "arguments": {"command": "ls"}}) == ("shell_exec", {"command": "ls"})
+    assert loopmod.normalize_call({"thought": "x", "result": "ok", "success": True}) == (
+        "step_complete", {"success": True, "result": "ok"})
+    assert loopmod.normalize_call({"tool": "step_complete", "result": "r"}) == ("step_complete", {"result": "r"})
+    assert loopmod.normalize_call({"thought": "t", "tool": "step_complete", "args": {"success: true, result": "all ok"}}) == (
+        "step_complete", {"success": True, "result": "all ok"})
+    assert loopmod.normalize_call({"thought": "t", "tool": "step_complete", "args": {"success": False}}) == (
+        "step_complete", {"success": False, "result": "t"})
+    assert loopmod.normalize_call({"thought": "only"}) == ("", {})
+
+
+def test_plan_text_drops_results_the_planner_made_up():
+    assert loopmod.plan_text("Run `echo hi`. Tool result: command succeeded; file exists.") == "Run `echo hi`."
+    assert loopmod.plan_text("Write notes.md") == "Write notes.md"
 
 
 def test_all_side_channel_events_are_registered():
@@ -781,3 +816,15 @@ def test_browserd_inprocess(site, tmp_path, monkeypatch):
     for _ in range(22):  # screenshot ring never exceeds 20 files
         bd.call({"action": "screenshot"})
     assert len(list((tmp_path / ".mc" / "shots").iterdir())) <= 20
+
+
+def test_final_report_is_plain_and_in_the_users_language():
+    from app.agent.reply import final_report
+    steps = [{"description": "Write file", "status": "completed", "result": "notes.md written"},
+             {"description": "Read file", "status": "completed", "result": ""}]
+    en = final_report(steps, "do it")
+    assert en.splitlines() == ["Done. Here is what I did:", "- notes.md written", "- Read file"]
+    assert final_report(steps, "해줘").startswith("다 끝냈어요!")
+    bad = final_report(steps + [{"description": "Deploy", "status": "failed", "result": "turn limit reached"}], "do it")
+    assert "did not finish" in bad and "- Deploy: turn limit reached" in bad and "- notes.md written" in bad
+    assert "{" not in final_report([{"description": "x", "status": "completed", "result": '{"tool": "a", "args": {}}'}], "x")
