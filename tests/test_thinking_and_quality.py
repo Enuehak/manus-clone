@@ -419,6 +419,29 @@ def test_preview_targets_the_port_named_in_the_preview_instruction(monkeypatch):
         assert [e["data"]["port"] for e in events(frames, "preview")] == [8789]
 
 
+def test_new_preview_can_reuse_a_retained_local_port(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with TestClient(app) as client:
+        urls = []
+        for marker in ("first-preview", "second-preview"):
+            code = (
+                "import subprocess, sys\n"
+                f"open('index.html', 'w').write({marker!r})\n"
+                f"subprocess.Popen([sys.executable, '-m', 'http.server', '{port}', '--bind', '127.0.0.1'], "
+                "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)"
+            )
+            _, frames, _ = run_ws(
+                monkeypatch, message=f"Use code_exec then open preview_port {port}.\n```python\n{code}\n```",
+                thinking_mode="fast", client=client)
+            previews = events(frames, "preview")
+            assert previews, events(frames, "message")[-1]["data"]["content"]
+            urls.append(previews[-1]["data"]["url"])
+            assert client.get(urls[-1]).text == marker
+        assert client.get(urls[0]).status_code == 404
+
+
 def test_korean_preview_question_preserves_the_explanation(monkeypatch):
     explanation = "미리보기는 실행 중인 서버를 화면에 보여 줍니다."
 

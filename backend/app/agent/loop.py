@@ -254,6 +254,8 @@ class Runner:
         keep_preview = False
         try:
             await s.emit("sandbox", await sbx.start())
+            if self.requested_port is not None:
+                await sbx.release_retained_preview_port(self.requested_port)
             mem = "\n".join(m["content"] for m in relevant_memory(message, db.search_memory(message)))
             ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
             mode = self.thinking
@@ -322,8 +324,8 @@ class Runner:
                 lifetime = ("미리보기 주소는 샌드박스가 실행 중일 때만 열려요. 작업이 끝나면 닫혀요."
                             if korean else "Preview links work only while the sandbox is running and close when the task ends.")
                 if self.preview_requested:
-                    lifetime = (f"작업이 끝나도 {PREVIEW_GRACE_SECONDS}초 동안 미리보기를 열 수 있어요." if korean
-                                else f"Preview links stay open for {PREVIEW_GRACE_SECONDS} seconds after the task ends.")
+                    lifetime = (f"작업이 끝나도 최대 {PREVIEW_GRACE_SECONDS}초 동안 미리보기를 열 수 있어요." if korean
+                                else f"Preview links stay open for up to {PREVIEW_GRACE_SECONDS} seconds after the task ends.")
                 summary += f"\n\n{lifetime}\n\n" + "\n".join(
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})

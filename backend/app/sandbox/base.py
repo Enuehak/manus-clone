@@ -114,6 +114,12 @@ class LocalSandbox:
     def preview_upstream(self, port: int) -> str:
         return f"http://127.0.0.1:{port}"
 
+    async def release_retained_preview_port(self, port: int) -> None:
+        upstream = self.preview_upstream(port)
+        for sid in list(_retained_previews):
+            if PREVIEWS.get(sid, {}).get(port) == upstream:
+                await stop_retained_preview(sid)
+
     async def preview_ready(self, port: int) -> bool:
         import httpx
         upstream = self.preview_upstream(port)
@@ -296,6 +302,9 @@ class K8sSandbox(LocalSandbox):
 
     def preview_upstream(self, port: int) -> str:
         return f"http://{self.pod_ip}:{port}"
+
+    async def release_retained_preview_port(self, port: int) -> None:
+        pass  # Each pod has its own network namespace.
 
     async def expose(self, port: int) -> dict:
         """Service + Route owned by the pod (GC'd with it). Falls back to the backend proxy (pod IP) if the
