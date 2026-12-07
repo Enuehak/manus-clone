@@ -66,27 +66,27 @@ const open = id => { flyout.value = false; go('/task/' + id) }
   </aside>
 </template>
 <style scoped>
-.rail{position:relative;width:52px;flex:none;display:flex;flex-direction:column;align-items:center;background:#f0f0f0;border-right:1px solid rgba(0,0,0,.05);padding:8px 0 10px;z-index:20}
-.logo{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:#1a1a1a;border-radius:8px}
+.rail{position:relative;width:52px;flex:none;display:flex;flex-direction:column;align-items:center;background:var(--nav);border-right:1px solid var(--a05);padding:8px 0 10px;z-index:20}
+.logo{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--text);border-radius:8px}
 .stack{display:flex;flex-direction:column;align-items:center;gap:5px}
 .first{margin-top:17.5px}
 .bot{margin-top:auto;display:flex;flex-direction:column;align-items:center}
 .bot .ri:first-child{transform:translateY(2px)}
-.ri{position:relative;width:32px;height:32px;border:0;background:none;border-radius:8px;color:#4d4d4d;display:flex;align-items:center;justify-content:center;padding:0}
+.ri{position:relative;width:32px;height:32px;border:0;background:none;border-radius:8px;color:var(--text-2);display:flex;align-items:center;justify-content:center;padding:0}
 .ri.sm{width:32px;height:32px}
-.ri:hover,.ri.on{background:rgba(0,0,0,.05);color:#1a1a1a}
-hr{width:28px;border:0;border-top:1px solid rgba(0,0,0,.08);margin:12.5px 0}
-.reddot{position:absolute;top:6px;right:7px;width:6px;height:6px;border-radius:50%;background:#e1474b;box-shadow:0 0 0 1.5px #f0f0f0}
-.avatar{margin-top:12px;width:28px;height:28px;border-radius:50%;background:#3da546;color:#fff;font-size:11px;line-height:28px;text-align:center;text-decoration:none;font-weight:500}
+.ri:hover,.ri.on{background:var(--a05);color:var(--text)}
+hr{width:28px;border:0;border-top:1px solid var(--a08);margin:12.5px 0}
+.reddot{position:absolute;top:6px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--err);box-shadow:0 0 0 1.5px var(--nav)}
+.avatar{margin-top:12px;width:28px;height:28px;border-radius:50%;background:var(--ok);color:#fff;font-size:11px;line-height:28px;text-align:center;text-decoration:none;font-weight:500}
 [data-tip]:hover::after{content:attr(data-tip);position:absolute;left:calc(100% + 8px);top:50%;transform:translateY(-50%);white-space:nowrap;background:#1a1a1a;color:#fff;font-size:12px;line-height:16px;padding:6px 8px;border-radius:6px;pointer-events:none;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.12)}
 .logo,.avatar{position:relative}
-.flyout{position:fixed;left:58px;top:8px;bottom:8px;width:300px;background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.12);display:flex;flex-direction:column;padding:8px;z-index:40}
+.flyout{position:fixed;left:58px;top:8px;bottom:8px;width:300px;background:var(--surface);border:1px solid var(--a06);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.12);display:flex;flex-direction:column;padding:8px;z-index:40}
 .fh{display:flex;align-items:center;justify-content:space-between;height:36px;padding:0 8px;font-size:14px}
 .list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.item{display:flex;gap:8px;align-items:center;height:36px;padding:0 10px;border-radius:8px;color:#1a1a1a;text-decoration:none;font-size:14px;line-height:20px}
-.item:hover{background:rgba(0,0,0,.04)}.item.on{background:rgba(0,0,0,.06)}.tt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dot{width:8px;height:8px;border-radius:50%;background:#ccc;flex:none}.dot.running{background:#0081f2}.dot.completed{background:#3da546}.dot.error{background:#e1474b}.dot.waiting{background:#efa201}
-.empty{color:#737373;font-size:14px;padding:8px 10px;margin:0}
+.item{display:flex;gap:8px;align-items:center;height:36px;padding:0 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:14px;line-height:20px}
+.item:hover{background:var(--a04)}.item.on{background:var(--a06)}.tt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:50%;background:#ccc;flex:none}.dot.running{background:var(--accent)}.dot.completed{background:var(--ok)}.dot.error{background:var(--err)}.dot.waiting{background:#efa201}
+.empty{color:var(--text-3);font-size:14px;padding:8px 10px;margin:0}
 .fly-enter-active,.fly-leave-active{transition:opacity 150ms cubic-bezier(.4,0,.2,1),transform 150ms cubic-bezier(.4,0,.2,1)}
 .fly-enter-from,.fly-leave-to{opacity:0;transform:translateX(-6px)}
 @media (max-width:720px){.rail{width:48px}}
