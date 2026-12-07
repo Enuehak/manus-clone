@@ -407,6 +407,18 @@ def test_preview_recovers_from_empty_shell_and_is_served_after_completion(monkey
     assert sid not in sandbox_base.PREVIEWS
 
 
+def test_preview_targets_the_port_named_in_the_preview_instruction(monkeypatch):
+    async def ready(self, port):
+        return port == 8789
+
+    monkeypatch.setattr(sandbox_base.LocalSandbox, "preview_ready", ready)
+    message = "Start services on port 8788 and port 8789, then open preview_port for port 8789."
+    with TestClient(app) as client:
+        _, frames, _ = run_ws(monkeypatch, message=message, thinking_mode="fast",
+                              llm=ScriptLLM(first_tool=("preview_port", {"port": 8789})), client=client)
+        assert [e["data"]["port"] for e in events(frames, "preview")] == [8789]
+
+
 def test_preview_does_not_report_an_unserved_port(monkeypatch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

@@ -97,7 +97,8 @@ _PREVIEW_REQUEST = re.compile(
     r"""(?<![A-Za-z0-9_"'])preview_port(?![A-Za-z0-9_"'])|\b(?:open|expose|show)\b[^.\n]*\bpreview\b|미리보기""",
     re.I,
 )
-_PREVIEW_PORT = re.compile(r"(?:preview_port[^\d\n]{0,24}|\bport\s*)(\d{1,5})\b|(\d{1,5})\s*포트", re.I)
+_PREVIEW_PORT = re.compile(r"(?:\bport\s*)(\d{1,5})\b|(\d{1,5})\s*포트", re.I)
+_PREVIEW_TOOL_PORT = re.compile(r"\bpreview_port\b[^\d\n.!?]{0,32}(\d{1,5})\b", re.I)
 _RUN_CODE = re.compile(r"(?<![A-Za-z0-9_])code_exec(?![A-Za-z0-9_])", re.I)
 _FENCED_CODE = re.compile(r"```(python|py|javascript|js|node)\s*\n(.*?)```", re.I | re.S)
 _DOCS = re.compile(r"\b(?:docs|documentation)\b|문서", re.I)
@@ -116,6 +117,18 @@ def _words(text: object) -> set[str]:
 def _without_preview_links(text: str) -> str:
     text = _PREVIEW_LINK.sub("", text).replace("[expired preview]", "")
     return re.sub(r"\s*\(URL:\s*\)", "", text)
+
+
+def _requested_preview_port(message: str) -> int | None:
+    def ports(pattern):
+        return {int(next(g for g in match.groups() if g)) for match in pattern.finditer(message)}
+
+    candidates = ports(_PREVIEW_TOOL_PORT) or ports(_PREVIEW_PORT)
+    if len(candidates) == 1:
+        port = candidates.pop()
+        if 1024 <= port <= 65535:
+            return port
+    return None
 
 
 def _search_report(result: str, sources: list[dict], message: str) -> str:
@@ -226,10 +239,7 @@ class Runner:
         if _WEB_SEARCH_REQUEST.search(message):
             self.search_request = message
         if self.preview_requested:
-            if port_match := _PREVIEW_PORT.search(message):
-                port = int(next(g for g in port_match.groups() if g))
-                if 1024 <= port <= 65535:
-                    self.requested_port = port
+            self.requested_port = _requested_preview_port(_FENCED_CODE.sub("", message))
             code = _FENCED_CODE.findall(message)
             if _RUN_CODE.search(message) and len(code) == 1 and code[0][1].strip():
                 self.preview_code = {"language": code[0][0].lower(), "code": code[0][1]}
