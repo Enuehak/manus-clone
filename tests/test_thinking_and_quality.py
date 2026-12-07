@@ -202,6 +202,27 @@ def test_deep_critic_sees_executed_code_and_its_output(monkeypatch):
     assert events(frames, "done")
 
 
+def test_deep_critic_sees_user_correction_received_mid_step(monkeypatch):
+    correction = "Use the net sum, not the gross sum."
+
+    class SteeredLLM(ScriptLLM):
+        async def json(self, messages):
+            reply = await super().json(messages)
+            if reply.get("tool") == "code_exec":
+                runner.inbox.put_nowait(correction)
+            elif reply.get("tool") == "step_complete":
+                assert any(correction in message["content"] for message in messages)
+            return reply
+
+    llm = SteeredLLM(first_tool=("code_exec", {"language": "python", "code": "print(0)"}))
+    monkeypatch.setattr(loopmod, "get_llm", lambda *a, **k: llm)
+    runner = Runner(get_db().create_session(), model="mock", thinking_mode="deep")
+    asyncio.run(runner.run("Check the gross sum"))
+
+    critic, = [user for prompt, user in zip(llm.prompts, llm.users) if prompt.startswith("VERIFIER / CRITIC")]
+    assert "Latest user instructions (override earlier requests):\n" + correction in critic
+
+
 def test_deep_call_budget_stops_without_claiming_completion(monkeypatch):
     monkeypatch.setattr(loopmod, "DEEP_CALL_LIMIT", 2)
     sid, frames, llm = run_ws(monkeypatch, thinking_mode="deep")

@@ -653,10 +653,13 @@ class Runner:
                            ("captcha", "conflict", "ambiguous", "confirm", "delete", "payment", "send",
                             "결제", "삭제", "발송", "확인", "어느", "충돌")):
             names = list(dict.fromkeys(["message_ask_user", "message_notify", *names]))
-        if not sub and self.steering:
-            ctx += "\n\nLatest user instructions (override earlier requests):\n" + "\n".join(self.steering[-8:])
+        def latest_instructions():
+            return ("\n\nLatest user instructions (override earlier requests):\n" + "\n".join(self.steering[-8:])
+                    if not sub and self.steering else "")
+
+        step_context = ctx + latest_instructions()
         msgs = [{"role": "system", "content": exec_sys(task, names, deep=deep)},
-                {"role": "user", "content": ctx + ("\nDone so far:\n" + "\n".join(history) if history
+                {"role": "user", "content": step_context + ("\nDone so far:\n" + "\n".join(history) if history
                                                    else "\nDone so far: nothing yet.")
                  + f"\n\nDo this step now, with a tool: {task}"}]
         if self.distinct_request_timeouts:
@@ -665,7 +668,7 @@ class Runner:
         depth_tag = {"depth": "deep"} if deep else {}
         candidates = []
         if deep and not sub:  # deep: reason before acting (sub-agents stay lean)
-            candidates = await self._think(st, task, ctx)
+            candidates = await self._think(st, task, step_context)
             if candidates:
                 msgs[1]["content"] += f"\n\nApproach to take: {candidates.pop(0)}"
             msgs[1]["content"] += ("\nBefore finishing, run a concrete check: execute code or assertions for "
@@ -797,7 +800,7 @@ class Runner:
                     continue
                 while ok and rounds > 0:  # balanced checks once, deep twice
                     rounds -= 1
-                    critic_context = ctx[-2800:] if deep and not sub and rounds == 0 else ""
+                    critic_context = (ctx + latest_instructions())[-2800:] if deep and not sub and rounds == 0 else ""
                     v = await self._verify(st, result, evidence, critic_context=critic_context)
                     if v.get("ok") is True:
                         continue
