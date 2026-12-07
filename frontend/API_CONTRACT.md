@@ -128,3 +128,37 @@ Which element renders each event (contract above is the backend's; this table is
   `model` update — can be driven without a live provider. Real keys still go to the network.
 - `SEARCH_ENDPOINT` (set by `qa/run_all.sh`) points `web_search` at `qa/fixtures/serve.py` serving
   `qa/fixtures/ddg.html`; the real `parse_ddg()` runs, DuckDuckGo's bot check is not part of the test.
+
+## NEW 2026-12-07 (~16:30 KST) — 9단계: share links, live view (noVNC / take control), images, slides & docs
+
+### REST — share (no app token; the token IS the credential)
+| method | path | body / result |
+|---|---|---|
+| POST | `/api/v1/sessions/{sid}/share` | (auth) mints or returns the session's token. `{ok, shared:true, session_id, token, path:"/#/share/<token>", url}` — `url` is absolute when `PUBLIC_BASE_URL` is set. **Idempotent**: re-pressing Share never invalidates a link already sent. 404 for an unknown session. |
+| DELETE | `/api/v1/sessions/{sid}/share` | (auth) `{ok, shared:false}` — clears the token; every old link then 404s. |
+| GET | `/api/v1/share/{token}` | **no auth** — `{shared, token, created, session:{id,title,status,created,updated}, events:[{event,data}], files:[{id,name,mime,size,url}], count}`. The whole persisted event log, `redact()`-ed (secret-named keys and `sk-…`/`ghp_…`/`AIza…`/Bearer strings masked), with `/api/v1/files/<id>` rewritten to `/api/v1/share/<token>/files/<id>`. 404 when unknown/revoked. |
+| GET | `/api/v1/share/{token}/files/{id}` | **no auth** — inline bytes, only for files belonging to THAT shared session (any other file id → 404). |
+`GET /api/v1/files/{id}` is now served `Content-Disposition: inline` (images/decks render in place; a `download` link still downloads).
+
+### REST — live view / take control
+| method | path | result |
+|---|---|---|
+| GET | `/api/v1/sandbox/{sid}/vnc` | (auth) how to watch the machine **now**. `mode:"novnc"` (kubernetes: Service+Route on port 6080) → `{mode, kind:"novnc", interactive, url:"https://<route>/vnc.html?autoconnect=1&resize=scale&path=websockify", host, port, input_url, viewport}`. `mode:"local"` (no X display) → `{mode:"local", kind:"screenshot", interactive:true, input_url:"/api/v1/sandbox/{sid}/input", viewport:{width:1280,height:800}, reason}`. Route creation failing → `mode:"screenshot"` + `reason` (never a fake live view). 404 when the task is not running (a sandbox lives only with its run). |
+| POST | `/api/v1/sandbox/{sid}/input` | (auth) `{action: click\|type\|key\|scroll\|navigate\|back\|reload\|screenshot, x?,y? \| nx?,ny? (0..1 of 1280x800), text?, key?, dy?, url?}` → `{ok, url, title, screenshot_url}` (fresh `/api/v1/files/<id>` so the caller repaints at once). 400 on a bad action / missing coordinates, 404 when the sandbox is gone. |
+
+### Events (additive)
+| event | data | UI |
+|---|---|---|
+| `image_generated` | `{tool_call_id, step_id, subagent_id, url:"/api/v1/files/<id>", file_id, filename, bytes, mime:"image/svg+xml"\|"image/png", width, height, kind:"chart"\|"diagram"\|"poster"\|"image", title, prompt, caption, source:"local"\|"api"}` | `components/task/ChatColumn.vue`: an image card in the message (`[data-test=generated-images]`, `[data-test=gen-image]`, `[data-test=gen-image-<kind>]`) that opens the file. The panel adds an **Image** tab (`[data-test=pc-image]`). |
+| `artifact` | `{tool_call_id, step_id, subagent_id, kind:"slides"\|"doc", title, url, file_id, filename, bytes, mime:"text/html", slides:<n>, preview:{title, bullets:[…3]}}` | a deck/document card (`[data-test=deck-card]`, `[data-test=deck-sub]` = "2 slides · HTML") with a first-slide peek rendered from `preview`; opens the deck in a new tab. The panel adds a **Deck** tab (`[data-test=pc-deck]`, iframe). |
+| `message` (assistant) | unchanged shape | text is now passed through `app/agent/{reply.py}`: raw tool-call JSON, `<tool_call>` blocks, fenced tool JSON and chat-template tokens (`<|im_end|>` …) never reach a bubble. The instant ack is `네~ 바로 확인해서 진행해 볼게요!` for Korean input, the previous English line otherwise. |
+
+### Tools (19 now)
+| tool | args → content |
+|---|---|
+| `generate_image` | `{prompt, title?, subtitle?, kind?: auto\|chart\|diagram\|poster, data?:{labels[],values[],chart?:bar\|line\|donut}, steps?:[], width?, height?}` → the file handle above. Draws the SVG itself (no key, no package); if `IMAGE_API_URL` is configured a free text-to-image endpoint is tried first and any failure falls back to the SVG. `kind` auto-picks chart (data) / diagram (steps) / poster. |
+| `create_slides_doc` | `{title, kind?: slides\|doc, slides?:[{title,bullets[]}], content?: markdown (## or --- starts a slide)}` → one self-contained HTML deck (arrow keys / click, counter, print CSS) or an A4 document, saved as a task file. |
+Both appear in the chat as tool chips (`Creating image`, `Building slides` / `Writing document`) and in routing groups `image` / `deck`.
+
+### Frontend routes
+`#/share/<token>` → `views/ShareView.vue`: read-only replay (no rail, no composer, no share button), a replay bar (`[data-test=replay-bar]`: back / play / next, draggable track, `n / total`, 1×/2×/4×, End) that reveals the recorded events through the same reducer as the live task, and the ComputerPanel for the selected tool. The task header's `Share` button (`[data-test=share-btn]`) POSTs the share endpoint, copies `location.origin + /#/share/<token>` and shows `[data-test=share-toast]`.

@@ -1,6 +1,6 @@
 # Alexa 커스텀 스킬 연결 (누구 캔들 → 알렉사 → manus-clone)
 
-누구 캔들에 알렉사를 연결한 계정(`<Alexa 계정 이메일>`)으로, Alexa Developer Console에서 **커스텀 스킬**을
+누구 캔들에 알렉사를 연결한 계정(`jakeha2024@naver.com`)으로, Alexa Developer Console에서 **커스텀 스킬**을
 하나 만들어 이 백엔드의 웹훅에 붙입니다. 스킬을 "개발 중" 상태로 두면 그 계정(에코/누구 캔들)에서만 쓸 수 있고,
 심사는 필요 없습니다.
 

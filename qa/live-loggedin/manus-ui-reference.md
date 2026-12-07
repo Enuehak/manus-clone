@@ -1,4 +1,4 @@
-# Manus.im logged-in UI reference (captured 2026-12-07, signed-in account <signed-in account>, Free plan)
+# Manus.im logged-in UI reference (captured 2026-12-07, signed-in account focalsossa@gmail.com / "Ra Minj", Free plan)
 
 URLs visited: https://manus.im/ (signed-out landing) → Google OAuth (Continue with Google) → https://manus.im/onboarding-consumer?from=google&newUser=1 → https://manus.im/app (home) → https://manus.im/app/library → Settings dialog (https://manus.im/app/library#settings).
 Nothing was started, ordered, upgraded or changed. All popovers were dismissed only.

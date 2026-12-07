@@ -8,7 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive HOME=/home/agent DISPLAY=:99 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PIP_NO_CACHE_DIR=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-pip python3-venv nodejs npm curl git ca-certificates fonts-noto-cjk procps \
-      xvfb x11vnc novnc websockify supervisor \
+      xvfb x11vnc novnc websockify supervisor libatomic1 libgomp1 \
  && rm -rf /var/lib/apt/lists/*
 # playwright's own Chromium build (+ its apt deps) instead of the snap-only ubuntu chromium-browser package
 RUN pip3 install --break-system-packages playwright==1.* \

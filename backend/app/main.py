@@ -320,6 +320,9 @@ async def sandbox_input(sid: str, body: InputBody):
         return await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None))
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e)[:400])
+    except Exception as e:  # the sandbox can vanish mid-request (run ended, pod gone): never a bare 500
+        raise HTTPException(409, f"the task's computer stopped before it could handle that "
+                                 f"({type(e).__name__}: {str(e)[:200]})")
 
 
 @app.get("/api/v1/sessions/{sid}/events")

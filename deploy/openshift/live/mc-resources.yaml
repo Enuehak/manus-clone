@@ -49,8 +49,8 @@ spec:
             - {name: OLLAMA_NUM_PARALLEL, value: "1"}
           ports: [{containerPort: 11434}]
           resources:
-            requests: {cpu: 300m, memory: 2Gi}
-            limits: {cpu: "1500m", memory: 4Gi}
+            requests: {cpu: 500m, memory: 2Gi}
+            limits: {cpu: "3", memory: 6Gi}
           volumeMounts: [{name: models, mountPath: /models}]
       volumes: [{name: models, persistentVolumeClaim: {claimName: mc-ollama-models}}]
 ---

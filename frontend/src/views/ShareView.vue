@@ -43,7 +43,6 @@ watch(shown, n => rebuild(n))
 const total = computed(() => events.value.length)
 const s = computed(() => state.value)
 const title = computed(() => payload.value?.session?.title || s.value.title || 'Shared task')
-const planSteps = computed(() => (s.value.plan || []).map(p => ({ id: p.id, description: p.description, status: p.status })))
 const panelSteps = computed(() => (s.value.plan || []).map(p => ({ id: p.id, description: p.description, status: p.status })))
 const modelShort = computed(() => {
   const m = s.value.model?.model || ''

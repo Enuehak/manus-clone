@@ -31,13 +31,16 @@ async function load() {
     info.value = await r.json()
     await nextTick()
     wrap.value?.focus?.()
+    // opening the live view should never show a blank pane: ask for a current frame if the panel
+    // has not received one yet (the same request also proves the sandbox still answers)
+    if (info.value.mode !== 'novnc' && !frameUrl.value) await send({ action: 'screenshot' })
   } catch (e) { err.value = e.message || String(e) }
 }
 onMounted(load)
 onBeforeUnmount(() => { alive = false })
 
-async function send(body) {
-  if (busy.value || !alive) return false
+async function doSend(body) {
+  if (!alive) return false
   busy.value = true
   try {
     const r = await fetch(`/api/v1/sandbox/${props.sessionId}/input`, {
@@ -52,6 +55,13 @@ async function send(body) {
     err.value = e.message || String(e)
     return false
   } finally { busy.value = false }
+}
+// Requests are serialised through one chain: a click that lands while the previous frame is still on
+// its way is queued, not dropped (the browser driver handles one call at a time anyway).
+let chain = Promise.resolve()
+function send(body) {
+  chain = chain.then(() => doSend(body))
+  return chain
 }
 
 function click(e) {

@@ -113,9 +113,22 @@ class LocalSandbox:
         return p
 
     async def shell(self, command: str, timeout: int = 60) -> dict:
-        proc = await asyncio.create_subprocess_shell(command, cwd=self.workdir, stdout=asyncio.subprocess.PIPE,
-                                                     stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL,
-                                                     start_new_session=True)
+        # A container at its process limit (RLIMIT_NPROC / an OpenShift pod's pids limit) fails the fork
+        # with EAGAIN. That is usually a momentary spike, so retry briefly instead of failing the tool.
+        proc, last = None, None
+        for attempt in range(3):
+            try:
+                proc = await asyncio.create_subprocess_shell(command, cwd=self.workdir, stdout=asyncio.subprocess.PIPE,
+                                                             stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL,
+                                                             start_new_session=True)
+                break
+            except (BlockingIOError, OSError) as e:
+                last = e
+                if getattr(e, "errno", None) not in (11, 12) or attempt == 2:
+                    return {"exit_code": -1, "output": f"cannot start a process here ({type(e).__name__}: {e})"}
+                await asyncio.sleep(0.2 * (attempt + 1))
+        if proc is None:
+            return {"exit_code": -1, "output": f"cannot start a process here ({last})"}
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout)
         except asyncio.TimeoutError:

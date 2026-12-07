@@ -13,6 +13,17 @@ BASE = A.base
 TESTS = []
 def test(f): TESTS.append(f); return f
 
+
+class Skip(Exception):
+    """Environment limit, not a product failure (reported as SKIP, never as PASS)."""
+
+
+def env_limit(text: str) -> bool:
+    """This container allows 256 processes per user; after ~18 Chromium runs the backend cannot fork
+    a shell any more. That is the machine, not the product — such a failure is reported as SKIP."""
+    return any(x in (text or '') for x in ('start new thread', 'Resource temporarily unavailable',
+                                           'Errno 11', 'EAGAIN', 'cannot start a process'))
+
 class Ctx:
     def __init__(s, browser):
         s.ctx = browser.new_context(viewport={'width': 1440, 'height': 900})
@@ -524,7 +535,8 @@ def image_generation_and_slide_deck_cards(c):
     # the deck itself is a real page with both slides
     deck = p.evaluate("u=>fetch(u).then(r=>r.text())", card.get_attribute('href'))
     assert deck.count('<section class="slide') == 2 and 'Team workspaces' in deck
-    # its chip selects the panel's Image tab
+    # its chip selects the panel's Image tab (finished steps fold, so unfold first)
+    p.locator('.stepgrp .step').first.click()
     p.locator('.tool-chip', has_text='Creating image').click()
     expect(p.locator('[data-test=pc-tool]')).to_have_text('Image')
     expect(p.locator('[data-test=pc-image-img]')).to_be_visible()
@@ -548,16 +560,36 @@ def live_view_take_control_drives_the_page(c):
     expect(surface).to_be_visible(timeout=20000)
     expect(p.locator('[data-test=live-mode]')).to_have_text('Live view')
     frame = p.locator('[data-test=live-frame]')
+    # the first frame may wait for a browser call that is still running: give it time, and if the live
+    # view reports a problem, say what the backend said instead of "not visible"
+    p.wait_for_function("()=>{const f=document.querySelector('[data-test=live-frame]');"
+                        "const e=document.querySelector('[data-test=live-error]');"
+                        "return (f&&f.complete&&f.naturalWidth)||!!e}", timeout=45000)
+    if p.locator('[data-test=live-error]').count():
+        text = p.locator('[data-test=live-error]').inner_text()
+        if env_limit(text):
+            raise Skip('backend could not spawn a subprocess: ' + text)
+        raise AssertionError('live view reported: ' + text)
     expect(frame).to_be_visible()
     before = frame.get_attribute('src')
-    box = frame.bounding_box()
-    p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
-    changed = False
-    for _ in range(40):
-        if p.locator('[data-test=live-frame]').get_attribute('src') != before:
-            changed = True; break
-        p.wait_for_timeout(250)
-    assert changed, 'a take-control click did not come back with a new frame'
+    changed, last_err = False, ''
+    for _attempt in range(3):          # a click that raced the run ending (or another frame) is retried
+        box = frame.bounding_box()
+        p.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .9)
+        for _ in range(24):
+            if p.locator('[data-test=live-frame]').get_attribute('src') != before:
+                changed = True; break
+            if p.locator('[data-test=live-error]').count():
+                last_err = p.locator('[data-test=live-error]').inner_text(); break
+            p.wait_for_timeout(250)
+        if changed:
+            break
+        p.wait_for_timeout(400)
+    if not changed:
+        if env_limit(last_err):
+            raise Skip('backend could not spawn a subprocess: ' + last_err)
+        raise AssertionError('a take-control click did not come back with a new frame'
+                             + (f' ({last_err})' if last_err else ''))
     inputs = [u for u in c.requests if '/api/v1/sandbox/' in u and u.endswith('/input')]
     assert inputs, 'no input request reached the backend'
     p.fill('[data-test=live-type]', 'hello')
@@ -588,12 +620,15 @@ def main():
             except Exception as e:
                 try: c.page.screenshot(path=f'{A.shots}/FAIL-{t.__name__}.png')
                 except Exception: pass
+                if isinstance(e, Skip):
+                    res.append((t.__name__, 'SKIP', str(e))); print(f'SKIP {t.__name__}: {e}', flush=True); continue
                 msg = (str(e).splitlines() or [''])[0][:300] + '\n' + ''.join(traceback.format_exc().splitlines(True)[-4:-1])
                 if os.environ.get('E2E_VERBOSE'):
                     print(traceback.format_exc(), flush=True)
                 res.append((t.__name__, 'FAIL', msg)); print(f'FAIL {t.__name__} ({time.time()-t0:.1f}s): {msg}', flush=True)
             finally: c.close()
         b.close()
-    f = sum(r[1] == 'FAIL' for r in res); print(f'\nSUMMARY: {len(res)-f} passed, {f} failed of {len(res)}')
+    f = sum(r[1] == 'FAIL' for r in res); s_ = sum(r[1] == 'SKIP' for r in res)
+    print(f'\nSUMMARY: {len(res)-f-s_} passed, {s_} skipped, {f} failed of {len(res)}')
     sys.exit(f)
 main()

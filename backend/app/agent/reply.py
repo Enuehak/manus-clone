@@ -114,6 +114,9 @@ def sanitize(text: object, limit: int = 4000, fallback: str = "") -> str:
     s = s.strip().strip("`").strip()
     if s in ("{}", "[]", "null", "None", '""', "''"):
         return fallback
+    # a truncated tool-call object (cut mid-JSON) cannot be balanced: drop it rather than show it
+    if s.startswith("{") and ('"tool"' in s[:400] or '"args"' in s[:400]):
+        return fallback
     s = s[:limit].rstrip()
     return s or fallback
 
