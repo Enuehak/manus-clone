@@ -126,7 +126,7 @@ let settleTimer = null
 watch(() => s.value?.id, () => { settled.value = false; clearTimeout(settleTimer); settleTimer = setTimeout(() => { settled.value = true }, 2500) }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(settleTimer))
 const notFound = computed(() => settled.value && s.value && !s.value.demo && s.value.conn !== 'missing'
-  && !s.value.events?.length && !s.value.startedAt && !s.value.title)
+  && !s.value.events?.length && !s.value.startedAt && (!s.value.title || s.value.title === 'New task'))
 // Retry under an answer: send the user's last request again (the task continues in the same session).
 const retryLast = () => {
   if (running.value || s.value?.conn === 'missing') return
@@ -151,7 +151,7 @@ const filesList = computed(() => {
         <button class="model" data-test="model-pill" @click="pickFromHeader"><span>{{ modelText }}</span>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
         </button>
-        <p class="ttl" :title="s.title" data-test="task-title">{{ s.title }}</p>
+        <p class="ttl" :title="s.title" data-test="task-title">{{ s.title === 'New task' ? t('New task') : s.title }}</p>
         <div class="hr">
           <button class="ib tap44" :aria-label="t('Share task')" :title="t('Share task')" data-test="share-btn" :disabled="sharing" @click="share">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
