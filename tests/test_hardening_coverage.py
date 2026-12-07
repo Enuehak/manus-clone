@@ -248,8 +248,24 @@ def test_models_list_and_llm_for_read_the_encrypted_row():
     model, kw = main._llm_for(rec["id"])
     assert model == "anthropic/claude-test"
     assert kw["api_key"].endswith("q" * 30) and kw["api_base"] is None   # decrypted on the way to LiteLLM
-    assert main._llm_for("builtin") == (None, {}) and main._llm_for(None) == (None, {})
+    assert main._llm_for("builtin")[0] and main._llm_for(None) == (None, {})
     assert main._llm_for("no-such-row") == (None, {})
+
+
+def test_explicit_local_never_selects_managed_models(monkeypatch):
+    from app.agent.loop import Runner
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq")
+    monkeypatch.delenv("DEFAULT_MODEL", raising=False)
+    monkeypatch.setattr(main.settings, "default_model", "ollama_chat/lfm3:1.7b")
+    model, kw = main._llm_for("builtin")
+    local = Runner("local", model, kw)
+    assert local.llm.model == "ollama_chat/lfm3:1.7b"
+    assert local.planner is local.llm
+    managed = Runner("managed", *main._llm_for(None))
+    assert managed.planner.model.startswith("gemini/")
+    assert managed.llm.model.startswith("groq/")
 
 
 # ================================================================ workers REST

@@ -352,7 +352,11 @@ def list_models():
 
 
 def _llm_for(model_id: str | None):
-    if not model_id or model_id == "builtin":
+    if model_id == "builtin":
+        model = settings.default_model
+        return (model if model == "mock" or model.startswith(("ollama/", "ollama_chat/"))
+                else "ollama_chat/lfm3:1.7b"), {}
+    if not model_id:
         return None, {}
     r = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
     if not r:
