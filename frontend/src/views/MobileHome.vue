@@ -9,6 +9,7 @@ import { store, startTask } from '../stores/session.js'
 import { prefs, THINKING } from '../stores/prefs.js'
 import { route, go } from '../router.js'
 import { t } from '../lib/i18n.js'
+import { openSettings } from '../lib/settings.js'
 import { homeDraft } from '../lib/draft.js'
 import logoSvg from '../assets/manus-logo.svg?raw'
 import wordSvg from '../assets/manus-word.svg?raw'
@@ -29,7 +30,8 @@ const depthLabel = computed(() => modelOf((THINKING.find(x => x.id === prefs.thi
 const recover = ref(localStorage.getItem('mh.recover') !== '0')
 const dropRecover = () => { recover.value = false; localStorage.setItem('mh.recover', '0') }
 const pickDepth = id => { prefs.thinking = id; menu.value = false }
-const settings = () => { menu.value = false; drawer.value = false; go('/settings/models') }
+const openPanel = view => { menu.value = false; drawer.value = false; openSettings(view) }
+const settings = () => openPanel('models')
 const openTask = id => { drawer.value = false; go('/task/' + id) }
 const samples = ['Build a website for ', 'Create a slide deck about ', 'Research and summarise ', 'Make a short video about ']
 let si = 0
@@ -44,7 +46,7 @@ const extra = [
 ]
 const tips = [
   { text: 'Run on your own model key', art: 'key', act: settings },
-  { text: 'Enable Computer Use in Manus', img: '/tips/computer-use.webp', act: settings },
+  { text: 'Enable Computer Use in Manus', img: '/tips/computer-use.webp', act: () => openPanel('computer') },
   { text: 'Share a task as a replay link', art: 'link', act: () => { drawer.value = true } },
   { text: 'Make slides from a prompt', art: 'deck', act: () => fill('Create a slide deck about ') },
   { text: 'Pick how deeply the agent thinks', art: 'depth', act: () => { menu.value = true } },
@@ -112,9 +114,9 @@ const navFill = p => { drawer.value = false; fill(p) }
         <span>{{ depthLabel }}</span>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
       </button>
-      <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Upgrade') }}</button>
+      <button class="tb blue" data-test="connect-model" @click="openPanel('upgrade')">{{ t('Upgrade') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
-        <button class="rec__go" @click="settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5.8A4.2 4.2 0 1 0 8.4 10Q4.6 11 2.6 15.4"/><path d="M12.4 10.6A3.3 3.3 0 1 1 11.9 14.4"/><path d="M11.4 9.2v2.3h2.2"/></svg><span>{{ t('Account recovery') }}</span></button>
+        <button class="rec__go" @click="openPanel('recovery')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5.8A4.2 4.2 0 1 0 8.4 10Q4.6 11 2.6 15.4"/><path d="M12.4 10.6A3.3 3.3 0 1 1 11.9 14.4"/><path d="M11.4 9.2v2.3h2.2"/></svg><span>{{ t('Account recovery') }}</span></button>
         <button class="rec__x" :aria-label="t('Dismiss')" data-test="recover-x" @click="dropRecover"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
       </span>
       <span class="grow"></span>
@@ -202,7 +204,7 @@ const navFill = p => { drawer.value = false; fill(p) }
         <button class="dr"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path :d="I.library"/></svg>{{ t('Library') }}</button>
         <div class="scroll">
           <p class="lbl">{{ t('My agent') }}</p>
-          <button v-for="k in ['plugins', 'auto', 'computer']" :key="k" class="dr" @click="settings"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I[k]"/></svg>{{ t(MINE[k]) }}</button>
+          <button v-for="k in ['plugins', 'auto', 'computer']" :key="k" class="dr" @click="openPanel({ plugins: 'skills', auto: 'automations', computer: 'computer' }[k])"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I[k]"/></svg>{{ t(MINE[k]) }}</button>
           <p class="lbl">{{ t('Explore') }}</p>
           <button v-for="n in nav" :key="n.k" class="dr" @click="navFill(n.p)"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I[n.k]"/></svg>{{ t(n.label) }}<i v-if="n.isNew" class="new">{{ t('New') }}</i></button>
           <p class="lbl">{{ t('Projects') }}<span class="grow"></span>
@@ -216,13 +218,13 @@ const navFill = p => { drawer.value = false; fill(p) }
           <a v-for="x in store.tasks" :key="x.id" :class="['dr', 'task', { on: route.id === x.id }]" :href="'#/task/' + x.id" @click.prevent="openTask(x.id)"><span>{{ x.title }}</span><i class="tm" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/></svg></i></a>
           <p v-if="!store.tasks.length" class="empty">{{ t('No tasks yet') }}</p>
         </div>
-        <button class="credit" data-test="invite" @click="settings">
+        <button class="credit" data-test="invite" @click="openPanel('referrals')">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/></svg>
           <span><b>{{ t('Get 2,500 credits') }}</b><small>{{ t('For every friend you invite') }}</small></span>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500l4.500 4.500L6 12.500"/></svg>
         </button>
         <div class="acct">
-          <a class="me" href="#/settings/models" @click="drawer = false"><i>Me</i><span>{{ t('Settings') }}</span></a>
+          <a class="me" href="#/settings/models" @click.prevent="openPanel('settings')"><i>Me</i><span>{{ t('Settings') }}</span></a>
           <span class="grow"></span>
           <button class="di" :aria-label="t('Use anywhere')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.cast"/></svg></button>
           <button class="di" :aria-label="t('Notifications')"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="I.bell"/></svg></button>
@@ -235,7 +237,7 @@ const navFill = p => { drawer.value = false; fill(p) }
 .mh{--bg:#f8f8f7;--fg:#1a1a1a;--fg2:#4d4d4d;--fg3:#858481;--ph:#a6a6a6;--line:rgba(0,0,0,.1);--card:#fff;--tray:#f0f0ef;--tip:#efefee;--menu:#fff;
   --drawer:#f3f3f2;--send:rgba(55,53,47,.08);--blue:#0081f2;--dot:#d4d4d4;--dot-on:#8a8a8a;--shade:rgba(0,0,0,.35);--hover:rgba(0,0,0,.05);
   position:relative;height:100%;overflow-x:hidden;overflow-y:auto;background:var(--bg);color:var(--fg);font-family:var(--font-ui)}
-@media (prefers-color-scheme:dark){
+:global(:root[data-theme=dark]){
   .mh{--bg:#1a1a1a;--fg:#e6e6e6;--fg2:#b2b2b2;--fg3:#8c8c8c;--ph:#595959;--line:#323232;--card:#242424;--tray:#303030;--tip:#272727;--menu:#242424;
     --drawer:#1f1f1f;--send:#353535;--blue:#4591f6;--dot:#2c2c2c;--dot-on:#595959;--shade:rgba(0,0,0,.5);--hover:rgba(255,255,255,.06);color-scheme:dark}
 }

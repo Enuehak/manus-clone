@@ -6,6 +6,8 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { store } from '../stores/session.js'
 import { route, go } from '../router.js'
+import { openSettings } from '../lib/settings.js'
+import { t } from '../lib/i18n.js'
 const flyout = ref(false)
 const P = {
   new: 'M11.5 3.5l2 2-6.5 6.5H5v-2z M9.5 5.5l2 2 M4 3.5h4 M3.5 4v9.5h9.5V9',
@@ -23,8 +25,10 @@ const P = {
 }
 const top = [
   { k: 'new', label: 'New task', act: () => go('/') },
-  { k: 'library', label: 'Library' }, { k: 'plugins', label: 'Plugins & Skills' }, { k: 'auto', label: 'Automations' },
-  { k: 'browser', label: 'My Browser' }, { k: 'web', label: 'Websites' }, { k: 'slides', label: 'Slides' }, { k: 'video', label: 'Video' },
+  { k: 'library', label: 'Library' }, { k: 'plugins', label: 'Plugins & skills', act: () => openSettings('skills') },
+  { k: 'auto', label: 'Automations', act: () => openSettings('automations') },
+  { k: 'browser', label: 'My Browser', act: () => openSettings('computer') }, { k: 'web', label: 'Websites' },
+  { k: 'slides', label: 'Slides' }, { k: 'video', label: 'Video' },
 ]
 const mid = [{ k: 'projects', label: 'Projects' }, { k: 'tasks', label: 'Tasks', act: () => { flyout.value = !flyout.value } }]
 const close = e => { if (flyout.value && !e.target.closest('.flyout,[data-k=tasks]')) flyout.value = false }
@@ -37,7 +41,7 @@ const open = id => { flyout.value = false; go('/task/' + id) }
     <a class="logo" href="#/" aria-label="Home" data-tip="Home">
       <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 2.6l8.4 8.4-8.4 8.4L2.6 11z M11 7.1l3.9 3.9-3.9 3.9-3.9-3.9z"/></svg></a>
     <nav class="stack first">
-      <button v-for="it in top" :key="it.k" class="ri" :data-k="it.k" :data-tip="it.label" :aria-label="it.label" @click="it.act?.()">
+      <button v-for="it in top" :key="it.k" class="ri" :data-k="it.k" :data-tip="t(it.label)" :aria-label="t(it.label)" @click="it.act?.()">
         <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P[it.k]"/></svg></button>
     </nav>
     <hr/>
@@ -50,7 +54,7 @@ const open = id => { flyout.value = false; go('/task/' + id) }
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.cast"/></svg></button>
       <button class="ri sm bell" data-tip="Notifications" aria-label="Notifications">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path :d="P.bell"/></svg><i class="reddot"></i></button>
-      <a class="avatar" href="#/settings/models" data-tip="Settings" aria-label="Settings">Me</a>
+      <a class="avatar" href="#/settings/models" :data-tip="t('Settings')" :aria-label="t('Settings')" @click.prevent="openSettings()">Me</a>
     </div>
     <Transition name="fly">
       <div v-if="flyout" class="flyout" data-test="tasks-flyout">

@@ -1,6 +1,6 @@
 <script setup>
-import { watch } from 'vue'
-import { route } from './router.js'
+import { computed, onBeforeUnmount, watch } from 'vue'
+import { go, replaceRoute, route } from './router.js'
 import { store, openTask } from './stores/session.js'
 import Sidebar from './components/Sidebar.vue'
 import HomeView from './views/HomeView.vue'
@@ -9,7 +9,24 @@ import { isPhone } from './lib/viewport.js'
 import TaskView from './views/TaskView.vue'
 import ShareView from './views/ShareView.vue'
 import ModelSettings from './views/ModelSettings.vue'
+import SettingsDialog from './components/settings/SettingsDialog.vue'
+import { loadPreferences, settingsView } from './lib/settings.js'
 watch(()=>route.value,r=>{if(r.name==='task'&&store.current?.id!==r.id)openTask(r.id)},{immediate:true})
+const activeSettings = computed(() => route.value.invite ? 'redeem' : settingsView.value)
+loadPreferences().catch(() => {})
+function closeSettings() {
+  settingsView.value = ''
+  if (route.value.invite) replaceRoute('/')
+}
+function newTaskShortcut(event) {
+  if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey || route.value.name === 'share') return
+  event.preventDefault()
+  closeSettings()
+  go('/')
+  requestAnimationFrame(() => document.querySelector('.main textarea')?.focus())
+}
+document.addEventListener('keydown', newTaskShortcut)
+onBeforeUnmount(() => document.removeEventListener('keydown', newTaskShortcut))
 </script>
 <template>
   <div class="shell">
@@ -24,6 +41,7 @@ watch(()=>route.value,r=>{if(r.name==='task'&&store.current?.id!==r.id)openTask(
       <ShareView v-else-if="route.name==='share'" :token="route.token" :key="route.token"/>
       <ModelSettings v-else/>
     </main>
+    <SettingsDialog v-if="activeSettings" :view="activeSettings" :invite="route.invite" @close="closeSettings"/>
   </div>
 </template>
 <style>

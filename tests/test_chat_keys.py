@@ -258,6 +258,42 @@ def test_ws_key_plus_ask_continues_with_the_new_model(monkeypatch):
     assert "done" in [f["event"] for f in frames if f["type"] == "event"]
 
 
+def test_ws_multiple_keys_and_ask_use_last_announced_model(monkeypatch):
+    from app import main
+    from app.events import streams
+
+    async def verify_fixture(key, cands, base_url=None):
+        if key == KEY:
+            return "anthropic", ["first-fixture"]
+        return "groq", ["last-fixture"]
+
+    calls = []
+
+    class StubRunner:
+        def __init__(self, sid, model, options, thinking_mode=None):
+            self.sid = sid
+            calls.append((model, options.get("api_key") == GROQ))
+
+        async def run(self, prompt):
+            await streams.get(self.sid).emit("status_update", {"agent_status": "completed"})
+
+    monkeypatch.setattr(keychat, "verify", verify_fixture)
+    monkeypatch.setattr(main, "Runner", StubRunner)
+    monkeypatch.setattr(main, "runners", {})
+    sid = get_db().create_session()
+    with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
+        ws.send_json({"id": "multi", "version": 2, "type": "chat", "session_id": sid,
+                      "message": f"register {KEY} and {GROQ} then make hello file"})
+        frames = _collect(ws)
+        selected = [f["data"] for f in frames if f.get("event") == "model_selected"]
+        assert selected[-1]["model"] == "groq/last-fixture"
+        assert get_db().get_session(sid)["model_id"] == selected[-1]["model_id"]
+        ws.send_json({"id": "followup", "version": 2, "type": "chat", "session_id": sid,
+                      "message": "make another file"})
+        _collect(ws)
+    assert calls == [("groq/last-fixture", True)] * 2
+
+
 # ---------------------------------------------------------------- the REST path shares the same storage
 def test_rest_add_model_uses_the_same_store(monkeypatch):
     import app.main as mainmod

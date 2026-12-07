@@ -22,7 +22,7 @@
   /* thinking components read these */
   --th-text:var(--text);--th-muted:var(--text-3);--th-font:var(--font-ui);--th-mono:var(--font-mono);
 }
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;
+:root[data-theme=dark]{color-scheme:dark;
   --text:#e6e6e6;--text-2:#b3b3b3;--text-3:#8c8c8c;--text-disable:#595959;--accent:#1a93fe;
   --bg:#1a1a1a;--card:#242424;--card-gray:#1c1c1c;--border:#ffffff0f;--border-e5:#ffffff0f;
   --fill-tsp:#ffffff14;--fill-tsp-main:#ffffff0f;--btn-black:#fffffff2;--ok:#61aa64;--err:#e1474b;
@@ -32,5 +32,5 @@
   --t03:#ffffff08;--t04:#ffffff0a;--t06:#ffffff0f;--t08:#ffffff14;--t09:#ffffff1a;
   --ac04:#1a93fe0a;--ac06:#1a93fe0f;--ac08:#1a93fe14;--ac09:#1a93fe1a;--ac28:#1a93fe47;
   --th-accent:#1a93fe;
-}}
+}
 *{box-sizing:border-box}body{margin:0}button{font:inherit;cursor:pointer;color:inherit}

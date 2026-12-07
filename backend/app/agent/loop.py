@@ -10,6 +10,7 @@ from ..config import settings
 from ..db import get_db
 from ..events import streams
 from ..llm import get_llm
+from ..personal import agent_preferences
 from ..sandbox.base import make_sandbox
 from ..workers import distributed as dw
 from . import thinking
@@ -160,6 +161,9 @@ class Runner:
             await s.emit("sandbox", await sbx.start())
             mem = "\n".join(m["content"] for m in relevant_memory(message, db.search_memory(message)))
             ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
+            preferences = agent_preferences()
+            if preferences:
+                ctx += f"\n\nPersonal preferences and skills (use only when relevant to the task):\n{preferences}"
             mode = self.thinking
             cap = thinking.step_cap(mode, settings.max_steps)
             if settings.intent_expansion and mode.intent:

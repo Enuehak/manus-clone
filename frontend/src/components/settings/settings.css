@@ -1,0 +1,70 @@
+/* Settings navigation and dimensions reference the MIT-licensed ai-manus project:
+   https://github.com/Simpleyyt/ai-manus (see backend/THIRD_PARTY_LICENSE_ai-manus.txt). */
+.settings-dialog{width:min(640px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);min-width:0;padding:0;border:0;border-radius:16px;background:var(--surface);color:var(--text);box-shadow:0 12px 48px var(--a20);overflow:hidden;font-size:14px;line-height:20px}
+.settings-dialog--tabs{width:min(1440px,max(720px,80vw));height:90dvh;min-height:400px}
+.settings-dialog::backdrop{background:var(--mask)}
+.settings-dialog :is(h1,h2,h3,p){margin:0}
+.settings-dialog h1,.settings-dialog h2{font-size:24px;line-height:30px;font-weight:600}
+.settings-dialog h3{font-size:16px;line-height:22px;font-weight:600}
+.settings-dialog p,.settings-dialog small{color:var(--text-3);font-size:13px;line-height:18px}
+.settings-dialog [role=alert]{color:var(--err)}
+.settings-dialog a{color:inherit;text-decoration:none}
+.settings-dialog :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.settings-close{position:absolute;right:16px;top:16px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--text-2)}
+.settings-close:hover,.settings-dialog .settings-link:hover,.settings-nav button:hover{background:var(--fill-tsp-main)}
+.settings-layout{display:flex;height:100%}
+.settings-nav{flex:0 0 221px;min-width:0;padding:12px;border-right:1px solid var(--border);overflow:auto}
+.settings-profile{display:flex;gap:10px;align-items:center;min-height:48px;padding:4px;margin:4px 0 10px}
+.settings-profile>span:last-child{display:grid;min-width:0;overflow-wrap:anywhere}
+.settings-avatar{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:var(--fill-tsp);font-weight:600}
+.settings-search{display:flex!important;flex-direction:row!important;align-items:center;gap:8px!important;border:1px solid var(--border-e5);border-radius:8px;padding:0 10px;height:36px;margin-bottom:8px}
+.settings-search input{border:0!important;padding:0!important;background:none!important;min-width:0}
+.settings-dialog .settings-mobile-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.settings-group{display:grid;gap:2px}
+.settings-group small{padding:12px 14px 4px}
+.settings-group:last-child:not(:first-child){margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+.settings-nav button{height:32px;display:flex;align-items:center;gap:8px;padding:0 14px;border:0;border-radius:8px;background:none;text-align:left;white-space:nowrap}
+.settings-nav button[aria-current]{background:var(--fill-tsp);font-weight:600}
+.settings-content{flex:1;min-width:0;overflow:auto;padding:34px 24px 24px}
+.settings-inner{max-width:768px;margin:auto;display:grid;gap:20px}
+.settings-inner h2{border-bottom:1px solid var(--border);padding:0 40px 16px 0;margin-bottom:4px}
+.settings-pane{display:flex;flex-direction:column;max-height:inherit}
+.settings-pane header{padding:20px 60px 16px 24px;border-bottom:1px solid var(--border)}
+.settings-pane-content{overflow:auto;padding:24px}
+.settings-feature,.settings-dialog form,.settings-dialog label,.settings-field{display:grid;gap:8px}
+.settings-feature,.settings-dialog form{gap:16px}
+.settings-dialog :is(input:not([type=radio]),select,textarea){width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--border-e5);border-radius:8px;padding:8px 10px}
+.settings-dialog select{max-width:208px}
+.settings-dialog textarea{resize:vertical}
+.settings-btn{display:inline-flex;align-items:center;justify-content:center;min-height:32px;width:fit-content;padding:5px 12px;border:1px solid var(--border-e5);border-radius:8px;background:none;font-size:13px;line-height:20px;cursor:pointer}
+.settings-btn:is(:hover,[aria-pressed=true]){background:var(--fill-tsp)}
+.settings-btn--primary,.settings-btn--primary:hover{color:var(--on-black);background:var(--btn-black)}
+.settings-btn:disabled{opacity:.5;cursor:default}
+.settings-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.settings-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border:0;border-bottom:1px solid var(--border);color:inherit;background:none;text-align:left;overflow-wrap:anywhere}
+.settings-link{width:100%;border:1px solid var(--border);border-radius:12px;padding:10px 14px}
+.settings-dialog kbd{padding:3px 6px;border:1px solid var(--border-e5);border-radius:6px;background:var(--fill-tsp-main)}
+.settings-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.settings-card{display:grid;align-content:start;gap:12px;border:1px solid var(--border-e5);border-radius:12px;padding:14px}
+.settings-switch{width:36px;height:20px;flex:none;padding:2px;border:0;border-radius:20px;background:var(--a20)}
+.settings-switch::before{content:'';display:block;width:16px;height:16px;background:#fff;border-radius:50%;transition:transform .15s}
+.settings-switch[aria-checked=true]{background:var(--accent)}
+.settings-switch[aria-checked=true]::before{transform:translateX(16px)}
+.settings-computer-art{display:block;width:100%;height:auto;max-height:180px;object-fit:contain;background:var(--fill-tsp-main);border-radius:12px}
+@media(max-width:720px){
+  .settings-dialog,.settings-dialog--tabs{inset:0;width:100vw;height:100dvh;max-height:none;min-height:0;margin:0;border-radius:0}
+  .settings-layout{flex-direction:column}
+  .settings-nav{flex:none;border:0;border-bottom:1px solid var(--border);padding:0;overflow:visible}
+  .settings-nav :is(.settings-profile,.settings-search,.settings-group small,svg){display:none!important}
+  .settings-dialog .settings-mobile-title{position:static;width:auto;height:auto;clip-path:none;padding:16px 54px 8px 16px;font-size:18px;line-height:28px}
+  .settings-nav nav{display:flex;gap:10px;overflow-x:auto;padding:0 12px;scrollbar-width:none}
+  .settings-nav .settings-group,.settings-nav .settings-group:last-child:not(:first-child){display:flex;gap:10px;margin:0;padding:0;border:0}
+  .settings-nav button{border-radius:0;height:36px;padding:0 4px;border-bottom:2px solid transparent}
+  .settings-nav button[aria-current]{background:none;border-bottom-color:var(--text)}
+  .settings-content,.settings-pane-content{padding:16px}
+  .settings-inner h2{font-size:18px;padding:0 0 12px}
+  .settings-pane{height:100%}
+  .settings-pane header{padding:16px 54px 12px 16px}
+  .settings-pane header h1{font-size:18px;line-height:28px}
+  .settings-cards{grid-template-columns:1fr}
+}

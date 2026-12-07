@@ -331,6 +331,7 @@ def _fake_k8s(monkeypatch, failing=False):
     class K(base.K8sSandbox):
         def __init__(self):
             self.sid, self.name, self.ns, self.pod_uid = "k1", "sbx-k1", "ns", "uid"
+            self.workdir = "/home/agent/work"
             self.api = _FakeApi()
 
     class CO:
@@ -362,6 +363,42 @@ def test_vnc_k8s_without_route_falls_back_honestly(monkeypatch):
     assert info["mode"] == "screenshot" and info["interactive"] is True
     assert "forbidden" in info["reason"] and "Take control" in info["reason"]
     monkeypatch.undo()
+
+
+def test_disabling_computer_use_revokes_issued_novnc_url(monkeypatch):
+    import sys
+
+    k = _fake_k8s(monkeypatch)
+    routes, stopped = set(), []
+
+    class RouteAPI:
+        def create_namespaced_custom_object(self, group, version, ns, resource, body):
+            name = body["metadata"]["name"]
+            routes.add(name)
+            return {"spec": {"host": name + ".example.invalid"}}
+
+        def delete_namespaced_custom_object(self, group, version, ns, resource, name):
+            routes.remove(name)
+
+    async def disconnect(command):
+        stopped.append(command)
+        return "__EXIT=0"
+
+    monkeypatch.setattr(sys.modules["kubernetes"].client, "CustomObjectsApi", RouteAPI)
+    monkeypatch.setattr(k, "_exec", disconnect)
+    monkeypatch.setitem(LIVE_SANDBOXES, k.sid, k)
+    url = f"/api/v1/sandbox/{k.sid}/vnc"
+    with TestClient(app) as client:
+        try:
+            old = client.get(url).json()["host"]
+            assert old.split(".")[0] in routes
+            assert client.patch("/api/v1/settings", json={"computer_use": False}).status_code == 200
+            assert not routes and stopped
+            assert client.get(url).status_code == 403
+            assert client.patch("/api/v1/settings", json={"computer_use": True}).status_code == 200
+            assert old != client.get(url).json()["host"]
+        finally:
+            client.patch("/api/v1/settings", json={"computer_use": True})
 
 
 class FakeSbx:

@@ -1,5 +1,13 @@
 // Two UI languages for the home screen: Korean when the browser asks for it, English otherwise.
-const ko = /^ko\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '')
+import { ref } from 'vue'
+
+const browserKo = /^ko\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '')
+export const isKo = ref(browserKo)
+export function setLanguage(language) {
+  isKo.value = language === 'system' ? browserKo : language === 'ko'
+  document.documentElement.lang = isKo.value ? 'ko' : 'en'
+}
+setLanguage('system')
 const KO = {
   'What can I do for you?': '무엇을 도와드릴까요?',
   'Assign a task or type / for more': '작업을 할당하거나 /를 입력하여 더 많은 옵션을 확인하세요',
@@ -34,6 +42,41 @@ const KO = {
   "Agent's computer": 'Manus의 컴퓨터', 'Agent is using': 'Manus 님은', 'Editor': '에디터',
   'Agent task replay completed.': 'Manus 작업 재생이 완료되었습니다.',
   'Watch again': '다시 보기', 'Replay': '다시 보기', 'Try it yourself': '직접 시도하기',
+  'Account': '계정', 'General': '일반', 'Personalization': '개인화', 'Skills': '스킬',
+  'Shortcuts': '단축키', 'Get help': '도움말', 'Features': '기능', 'Full name': '이름',
+  'Appearance': '모양', 'Language': '언어', 'Theme': '테마', 'System': '시스템',
+  'Light': '라이트', 'Dark': '다크', 'Auto': '자동', 'English': '영어', 'Korean': '한국어',
+  'Nickname': '별명', 'Manage your identity information for Manus.': 'Manus에서 사용하는 내 정보를 관리하세요.',
+  'Manus uses this information to personalize responses.': 'Manus가 이 정보를 바탕으로 답변을 개인화합니다.',
+  'Shortcuts are shown for reference on this device.': '이 기기에서 쓸 수 있는 단축키입니다.',
+  'Find documentation and report issues.': '문서를 확인하고 문제를 신고하세요.',
+  'Documentation': '문서', 'GitHub Issues': 'GitHub 이슈', 'Search skills': '스킬 검색', 'No skills yet': '아직 스킬이 없습니다',
+  'Your local account': '내 로컬 계정', 'Close': '닫기', 'Back': '뒤로', 'Save': '저장', 'Saved': '저장했습니다',
+  'Loading…': '불러오는 중…', 'Something went wrong. Try again.': '문제가 발생했습니다. 다시 시도하세요.',
+  'Plan comparison': '플랜 비교', 'Free': '무료', 'Plus': '플러스', 'Pro': '프로', 'Current plan': '현재 플랜',
+  'Local tasks and your own model': '로컬 작업 및 내 모델 사용', 'More credits for everyday tasks': '일상 작업에 더 많은 크레딧',
+  'Higher limits for frequent use': '잦은 사용을 위한 더 높은 한도',
+  'Choose plan': '플랜 선택', 'There is no billing in the personal version.': '개인용 버전에서는 결제가 없습니다',
+  'Recovery email': '복구 이메일', 'Backup codes': '백업 코드', 'One code per line': '한 줄에 하나씩 입력하세요',
+  'Register a recovery email and backup codes. They are stored encrypted on this instance.': '복구 이메일과 백업 코드를 등록하세요. 이 인스턴스에 암호화하여 저장합니다.',
+  'Recovery details registered': '복구 정보를 등록했습니다',
+  'Invite friends': '친구 초대', 'Create invite link': '초대 링크 만들기', 'Copy': '복사', 'Copied': '복사했습니다',
+  'Invite link': '초대 링크', 'Credit ledger': '크레딧 원장', 'No credit activity yet': '아직 크레딧 내역이 없습니다',
+  'Each invite can be redeemed once for 2,500 local credits.': '초대 링크마다 한 번만 사용할 수 있으며, 로컬 크레딧 2,500개가 적립됩니다.',
+  'Accept invitation': '초대 수락', 'Invitation accepted': '초대를 수락했습니다', 'Invitation already accepted': '이미 수락한 초대입니다',
+  'Upload skill': '스킬 업로드', 'Upload a Markdown skill you trust, then enable it to use it in new tasks.': '신뢰하는 마크다운 스킬을 업로드하고 켜면 새 작업에 적용됩니다.',
+  'Choose a non-empty Markdown file (up to 12,000 characters).': '비어 있지 않은 마크다운 파일을 선택하세요(최대 12,000자).',
+  'Create scheduled task': '예약 작업 만들기', 'Task instructions': '작업 지시', 'First run': '첫 실행',
+  'Repeat': '반복', 'Once': '한 번', 'Hourly': '매시간', 'Daily': '매일', 'Weekly': '매주',
+  'Next run': '다음 실행', 'Last run': '마지막 실행', 'No scheduled tasks yet': '아직 예약 작업이 없습니다',
+  'Choose a future time.': '미래 시간을 선택하세요.', 'Enter task instructions.': '작업 지시를 입력하세요.',
+  'The scheduler is disabled on this server. Tasks will not run here.': '이 서버의 스케줄러가 꺼져 있어 예약 작업이 여기에서 실행되지 않습니다.',
+  'Computer Use': 'Computer Use', 'Use the browser or desktop of a running task.': '실행 중인 작업의 브라우저 또는 데스크톱을 사용할 수 있습니다.',
+  'Open the task’s computer panel and select Take control. This does not grant access to your personal device.': '작업의 컴퓨터 패널을 열고 제어하기를 선택하세요. 내 기기에 대한 접근 권한을 부여하지 않습니다.',
+  'Enabled': '켜짐', 'Disabled': '꺼짐', 'Completed': '완료됨', 'My Browser': '내 브라우저',
+  'Models': '모델', 'Use for new tasks': '새 작업에 사용', 'Add a model': '모델 추가',
+  'API key': 'API 키', 'Paste your API key': 'API 키 붙여넣기', 'Model (optional)': '모델(선택 사항)',
+  'Base URL (optional)': '기본 URL(선택 사항)', 'Checking…': '확인 중…', 'Add model': '모델 추가',
+  'e.g. default for provider': '예: 제공업체 기본 모델', 'Looks like:': '감지된 제공업체:',
 }
-export const isKo = ko
-export const t = s => (ko && KO[s]) || s
+export const t = s => (isKo.value && KO[s]) || s

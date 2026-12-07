@@ -66,8 +66,8 @@ def wants_registration(text: str) -> bool:
 def _is_key(tok: str, explicit: bool) -> bool:
     if len(tok) < 20 or not KEY_SHAPE.match(tok):
         return False
-    if re.fullmatch(r"(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{128})", tok):
-        return False  # a sha256/sha512 digest, not a credential (no provider here issues one)
+    if re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64}|[0-9a-fA-F]{128})", tok):
+        return False  # a SHA-1/256/512 digest, not a credential (no provider here issues one)
     # Long unbroken alphanumeric run: real keys have one; UUIDs/hashes with dashes every few chars do not.
     if max((len(r) for r in RUN.findall(tok)), default=0) < 16:
         return False
@@ -122,6 +122,17 @@ def llm_model_name(provider: str, model: str | None) -> str | None:
         return None
     prefix = "openai" if provider == "openai_compatible" else provider
     return f"{prefix}/{model}"
+
+
+def llm_for(model_id: str | None):
+    if not model_id or model_id == "builtin":
+        return None, {}
+    rows = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
+    if not rows:
+        return None, {}
+    row = rows[0]
+    return llm_model_name(row["provider"], row["default_model"]), {
+        "api_key": dec(row["key_enc"]), "api_base": row["base_url"]}
 
 
 async def llm_provider_hint(key: str, llm=None) -> str | None:

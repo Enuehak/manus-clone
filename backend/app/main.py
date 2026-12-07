@@ -9,7 +9,8 @@ from .events import streams, envelope, parse_event_id
 from .agent.loop import Runner, ToolCtx, runners
 from .models.providers import detect, verify, BadKey
 from .models import keychat
-from . import crypto, scheduler, alexa, share as sharemod
+from .models.keychat import llm_for as _llm_for
+from . import scheduler, alexa, personal, share as sharemod
 from .sandbox.base import PREVIEWS, LIVE_SANDBOXES
 from .agent.tools import live_input
 from .workers import distributed as dw
@@ -19,6 +20,7 @@ from .workers.security import redact, verify_signature
 app = FastAPI(title="manus-clone backend")
 # Alexa custom skill (NUGU candle): no app token -- Alexa authenticates by skill id (ALEXA_SKILL_ID).
 app.include_router(alexa.router)
+app.include_router(personal.router)
 
 
 def _auth_ok(headers, cookies) -> bool:
@@ -69,6 +71,7 @@ class AddSchedule(BaseModel):
     prompt: str
     interval_seconds: int = 0
     delay_seconds: int = 0
+    model_id: str | None = None
 
 
 @app.get("/api/v1/schedules")
@@ -79,7 +82,7 @@ def schedules_list():
 @app.post("/api/v1/schedules")
 def schedules_add(body: AddSchedule):
     try:
-        return scheduler.add_schedule(body.prompt, body.interval_seconds, body.delay_seconds)
+        return scheduler.add_schedule(body.prompt, body.interval_seconds, body.delay_seconds, model_id=body.model_id)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -87,6 +90,22 @@ def schedules_add(body: AddSchedule):
 @app.delete("/api/v1/schedules/{sid}")
 def schedules_delete(sid: str):
     scheduler.delete_schedule(sid); return {"ok": True}
+
+
+@app.get("/api/v1/schedules/status")
+def schedules_status():
+    return {"enabled": scheduler.enabled()}
+
+
+@app.patch("/api/v1/schedules/{sid}")
+def schedules_toggle(sid: str, body: personal.Enabled):
+    try:
+        row = scheduler.toggle_schedule(sid, body.enabled)
+    except scheduler.ScheduleCompleted as e:
+        raise HTTPException(409, str(e)) from None
+    if not row:
+        raise HTTPException(404, "no such schedule")
+    return row
 
 
 _HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-authorization",
@@ -293,7 +312,10 @@ async def sandbox_vnc(sid: str):
     sbx = LIVE_SANDBOXES.get(sid)
     if not sbx:
         raise HTTPException(404, "no live sandbox for this session (a computer exists only while the task runs)")
-    return await sbx.vnc_info()
+    async with personal.computer_use_lock:
+        if not personal.computer_use_enabled():
+            raise HTTPException(403, "Computer Use is disabled")
+        return await sbx.vnc_info()
 
 
 class InputBody(BaseModel):
@@ -315,6 +337,8 @@ async def sandbox_input(sid: str, body: InputBody):
     sbx = LIVE_SANDBOXES.get(sid)
     if not sbx:
         raise HTTPException(404, "no live sandbox for this session")
+    if not personal.computer_use_enabled():
+        raise HTTPException(403, "Computer Use is disabled")
     args = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
         return await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None))
@@ -351,17 +375,6 @@ def list_models():
     return [{"id": "builtin", "provider": "ollama", "default_model": settings.default_model, "label": "Local · basic"}] + [dict(r) for r in rows]
 
 
-def _llm_for(model_id: str | None):
-    if not model_id or model_id == "builtin":
-        return None, {}
-    r = get_db().x("SELECT * FROM api_keys WHERE id=?", (model_id,))
-    if not r:
-        return None, {}
-    r = r[0]
-    return keychat.llm_model_name(r["provider"], r["default_model"]), {
-        "api_key": crypto.dec(r["key_enc"]), "api_base": r["base_url"]}
-
-
 async def _pump(ws: WebSocket, sid: str, last: int):
     s = streams.get(sid)
     q = s.subscribe()
@@ -385,6 +398,8 @@ async def _pump(ws: WebSocket, sid: str, last: int):
 def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None) -> Runner:
     model, kw = _llm_for(model_id)
     r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
+    if model_id is not None:
+        get_db().update_session(sid, model_id=model_id)
     r.task = asyncio.create_task(r.run(text))
     return r
 
@@ -424,13 +439,14 @@ async def _chat_message(sid: str, raw: str, model_id: str | None, thinking_mode:
     db.update_session(sid, status="running")
     await s.emit("message", {"role": "assistant", "content": "Checking that key…"})
     results = await keychat.maybe_register(raw) or []
+    saved = None
     for res in results:
         if res.ok:
+            saved = res
             db.update_session(sid, model_id=res.model_id)
             await s.emit("model_selected", {"model": res.model, "model_id": res.model_id,
                                             "provider": res.provider, "key_last4": res.masked[-4:]})
     await s.emit("message", {"role": "assistant", "content": "\n".join(r.message for r in results)})
-    saved = next((r for r in results if r.ok), None)
     ask = keychat.residual(raw)
     if saved and ask:  # the message also asked for something: do it on the key that was just saved
         _start_run(sid, ask, saved.model_id, thinking_mode)
