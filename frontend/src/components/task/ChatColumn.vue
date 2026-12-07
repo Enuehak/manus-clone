@@ -229,14 +229,14 @@ defineExpose({ scroller })
 
             <div v-if="imagesOfGen(b).length" class="genimgs" data-test="generated-images">
               <a v-for="im in imagesOfGen(b)" :key="im.key" class="genimg" :href="im.url" target="_blank" rel="noopener"
-                :title="im.title || im.prompt" :data-test="'gen-image-' + im.kind">
+                :title="im.title || im.prompt" :data-file-url="im.url" :data-test="'gen-image-' + im.kind">
                 <img :src="im.url" :alt="im.title || im.prompt" loading="lazy" data-test="gen-image" />
               </a>
             </div>
 
             <div v-if="artifactsOf(b).length" class="dcards">
               <a v-for="a in artifactsOf(b)" :key="a.key" class="dcard" :href="a.url" target="_blank" rel="noopener"
-                data-test="deck-card">
+                :data-file-url="a.url" data-test="deck-card">
                 <span class="dcard__peek" aria-hidden="true">
                   <b>{{ a.preview?.title || a.title }}</b>
                   <span v-for="(x, i) in (a.preview?.bullets || []).slice(0, 3)" :key="i" class="dcard__b">{{ x }}</span>

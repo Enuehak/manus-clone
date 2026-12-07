@@ -518,6 +518,34 @@ def share_link_creates_a_readonly_replay(c):
 
 
 @test
+def share_locates_generated_files_in_chat(c):
+    p = c.page
+    url = '/api/v1/share/test-locate'
+    p.route('**' + url, lambda route: route.fulfill(json={'events': [
+        {'event': 'message', 'data': {'role': 'assistant', 'content': 'Generated files'}},
+        {'event': 'artifact', 'data': {'title': 'Test deck', 'kind': 'slides', 'url': url + '/files/deck',
+                                      'filename': 'deck.html', 'mime': 'text/html'}},
+        {'event': 'image_generated', 'data': {'title': 'Test chart', 'kind': 'chart', 'url': url + '/files/chart',
+                                             'mime': 'image/svg+xml'}},
+        {'event': 'message', 'data': {'role': 'assistant', 'content': '\n\n'.join(['Later content'] * 90)}},
+        {'event': 'done', 'data': {}},
+    ]}))
+    p.route('**' + url + '/files/chart', lambda route: route.fulfill(
+        content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>'))
+    p.goto(BASE + '/#/share/test-locate')
+    for name, selector in [('Test deck', 'deck-card'), ('Test chart', 'gen-image-chart')]:
+        card = p.locator(f'[data-test={selector}]')
+        expect(card).to_be_visible()
+        p.locator('.chat__scroll').evaluate('e => { e.scrollTop = e.scrollHeight }')
+        expect(card).not_to_be_in_viewport()
+        p.locator('[data-test=share-files]').click()
+        p.locator('.fditem').filter(has_text=name).get_by_role('button', name='More', exact=True).click()
+        p.get_by_role('button', name='Locate in chat').click()
+        expect(p.get_by_role('dialog')).to_have_count(0)
+        expect(card).to_be_in_viewport()
+
+
+@test
 def share_file_tabs_keep_panel_controls_visible(c):
     p = c.page
     p.goto(BASE + '/?demo=1#/share/demo')

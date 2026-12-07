@@ -118,7 +118,12 @@ const isImage = f => f.type === 'image' || (f.content_type || f.mime || '').star
 const photoFiles = computed(() => shareFiles.value.filter(isImage))
 function locateFile(f) {
   filesShown.value = false
-  nextTick(() => col.value?.querySelector(`[data-file-name="${CSS.escape(f.filename)}"]`)?.scrollIntoView({ block: 'center' }))
+  nextTick(() => {
+    const url = f.asset || f.url
+    const byUrl = url && col.value?.querySelector(`[data-file-url="${CSS.escape(url)}"]`)
+    const card = byUrl || col.value?.querySelector(`[data-file-name="${CSS.escape(f.filename)}"]`)
+    card?.scrollIntoView({ block: 'center' })
+  })
 }
 const copied = ref(false)
 let copyTimer
