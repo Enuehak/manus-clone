@@ -49,6 +49,11 @@ function toolKind(f) {
 const mode = ref('auto')                  // auto follows the running tool; a manual pick sticks
 // A file opened from the chat takes the panel over (image -> picture, anything else -> editor) until a tool or tab is picked.
 const opened = ref(null)                // cleared by any tab pick, timeline move or tool selection
+const fileTabStrip = ref(null)
+function revealOpenedTab() {
+  fileTabStrip.value?.querySelector('[aria-pressed="true"]')?.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+watch(opened, revealOpenedTab, { flush: 'post' })
 const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
 const openedIsImage = computed(() => !!opened.value && (opened.value.type === 'image' || /^image\//.test(opened.value.mime || opened.value.content_type || '')
   || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
@@ -151,7 +156,10 @@ function closeMenu(e) {
   menu.value = false
   menuRef.value?.querySelector('.pc__pill')?.focus()
 }
-onMounted(() => document.addEventListener('mousedown', away))
+onMounted(() => {
+  document.addEventListener('mousedown', away)
+  revealOpenedTab()
+})
 onBeforeUnmount(() => { document.removeEventListener('mousedown', away); stop() })
 
 function seek(i) { opened.value = null; stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
@@ -185,7 +193,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 <template>
   <aside class="pc" data-test="pc">
     <header class="pc__head" @keydown="closeMenu">
-      <div v-if="fileTabs.length" class="pc__filetabs">
+      <div v-if="fileTabs.length" ref="fileTabStrip" class="pc__filetabs">
         <div v-for="f in fileTabs" :key="srcOf(f) || f.filename" class="pc__pillwrap pc__filetab">
           <button class="pc__pill" :aria-pressed="opened === f" :title="f.title || f.filename" @click="emit('open-file', f)">
             <span class="pc__fileico" aria-hidden="true">▤</span>
