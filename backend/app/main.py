@@ -468,8 +468,9 @@ async def chat_ws(ws: WebSocket):
                                     m.get("thinking_mode"), busy)
             elif t == "stop_session":
                 r = runners.get(sid)
-                if r and r.task:
+                if r and r.task and not r.task.done():
                     r.task.cancel()
+                    get_db().update_session(sid, status="completed")
                     await streams.get(sid).emit("done", {}); await streams.get(sid).emit("status_update", {"agent_status": "completed"})
                 await ws.send_json({"type": "stopped", "session_id": sid})
             elif t == "leave_session":

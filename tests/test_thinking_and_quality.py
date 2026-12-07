@@ -310,6 +310,15 @@ def test_memory_seed_is_idempotent_and_recallable():
     assert "own Linux computer" in blob or "bash shell" in blob
 
 
+def test_preview_links_in_prior_task_memory_are_not_sent_to_the_model(monkeypatch):
+    stale = "/api/v1/preview/old-session/8788/"
+    external = "https://example.org/documentation"
+    get_db().add_memory("task_result", f"Preview startup: Port 8788 at {stale}; docs at {external}")
+    _, _, llm = run_ws(monkeypatch, message="Preview startup port 8788", thinking_mode="fast")
+    assert any("[expired preview]" in prompt and external in prompt for prompt in llm.users)
+    assert all(stale not in prompt for prompt in llm.users)
+
+
 def test_model_switch_keeps_the_session_context(monkeypatch):
     key = "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789x9ZZ"
 

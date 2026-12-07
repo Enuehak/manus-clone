@@ -380,6 +380,7 @@ def test_ws_stop_session_cancels_the_runner_and_leaves():
             assert "done" in names
             status = [e["data"]["agent_status"] for e in evs if e["event"] == "status_update"]
             assert status == ["completed"]
+            assert get_db().get_session("ws-stop")["status"] == "completed"
             ws.send_json({"type": "leave_session", "session_id": "ws-stop"})
             left = []
             for _ in range(6):                              # event frames can still be in flight
@@ -395,6 +396,20 @@ def test_ws_stop_session_without_a_runner_still_answers():
     with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
         ws.send_json({"version": 2, "type": "stop_session", "session_id": "ws-idle"})
         assert ws.receive_json() == {"type": "stopped", "session_id": "ws-idle"}
+
+
+def test_ws_stop_session_keeps_the_status_of_an_already_finished_runner():
+    runners["ws-finished"] = SimpleNamespace(task=SimpleNamespace(done=lambda: True))
+    get_db().create_session(sid="ws-finished")
+    get_db().update_session("ws-finished", status="error")
+    try:
+        with TestClient(app).websocket_connect("/api/v1/ws/chat") as ws:
+            ws.send_json({"version": 2, "type": "stop_session", "session_id": "ws-finished"})
+            assert ws.receive_json() == {"type": "stopped", "session_id": "ws-finished"}
+        assert get_db().get_session("ws-finished")["status"] == "error"
+        assert not get_db().events_after("ws-finished", 0)
+    finally:
+        runners.pop("ws-finished", None)
 
 
 def test_ws_chat_while_a_task_runs_is_steered_not_restarted():
