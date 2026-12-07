@@ -41,7 +41,7 @@ function startFromPricing() {
 </script>
 
 <template>
-  <div class="public-site" :class="{ 'public-site--pricing': pricing }">
+  <div class="public-site" :lang="isKo ? 'ko' : 'en'" :class="{ 'public-site--pricing': pricing }">
     <header class="public-header" :inert="trailer">
       <div class="public-header__row">
         <a class="public-brand" href="/" aria-label="Manus">
@@ -68,23 +68,27 @@ function startFromPricing() {
           </button>
         </div>
       </div>
-      <a class="public-announcement" href="https://manus.im/blog/introducing-manus-2-0">{{ t('Introducing Manus 2.0') }} <span aria-hidden="true">→</span></a>
+      <a class="public-announcement" href="https://manus.im/blog/introducing-manus-2-0">{{ t('Introducing Manus 2.0') }}
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
+      </a>
     </header>
 
     <PublicPricing v-if="pricing"/>
     <main v-else class="public-landing" data-test="public-landing" :inert="trailer">
       <button class="public-trailer" type="button" :aria-label="t('Introducing Manus 2.0')" @click="trailer = true">
         <span>Introducing<br><strong>Manus 2.0</strong></span>
-        <i aria-hidden="true">▶</i>
+        <i aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 4.8v14.4a.8.8 0 0 0 1.2.7l12-7.2a.8.8 0 0 0 0-1.4l-12-7.2a.8.8 0 0 0-1.2.7Z"/></svg></i>
       </button>
       <h1>{{ t('What can I do for you?') }}</h1>
       <form class="public-compose" @submit.prevent="submit">
         <textarea v-model="draft" :aria-label="t('Assign a task or ask anything')" :placeholder="t('Assign a task or ask anything')"
           @keydown.enter.exact.prevent="!$event.isComposing && submit()"/>
         <div>
-          <button type="button" class="public-compose__attach" :aria-label="t('Add attachment')" @click="openAuth">+</button>
+          <button type="button" class="public-compose__attach" :aria-label="t('Add attachment')" @click="openAuth">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+          </button>
           <button type="submit" class="public-compose__send" :aria-label="t('Send')" :disabled="!draft.trim()">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg>
           </button>
         </div>
       </form>

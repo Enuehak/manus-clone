@@ -9,9 +9,14 @@ const dialog = ref(null)
 const token = ref('')
 const waiting = ref(false)
 const error = ref(false)
-const previews = [['TIDELINE','Studio photo journal'], ['Seven days','on the northern coast'],
-  ['The Sunday table','A journal for home cooks'], ['The night sky','A field guide to the stars'],
-  ['Overview','MONTHLY ANALYTICS'], ['An everyday cookbook','Simple recipes for four']]
+const previews = [
+  ['Tide', 'Marsh', 'Study the hidden coast'],
+  ['Seven days', 'in the north.', 'A travel journal for quiet winter mornings'],
+  ['A city full of stories starts', 'with a book.', 'Discover a neighborhood library'],
+  ['There’s more', 'to the night sky.', 'An interactive guide to the stars'],
+  ['Your month, in focus.', '', 'Monthly analytics'],
+  ['Come hungry.', 'Leave curious.', 'Seasonal recipes, stories and ideas'],
+]
 const methods = ['Google', 'Microsoft', 'Apple', 'passkey']
 
 onMounted(() => dialog.value.showModal())
@@ -42,15 +47,24 @@ async function enter() {
     <div class="public-auth__surface">
       <aside class="public-auth__showcase" aria-hidden="true">
         <div class="public-auth__samples">
-          <div v-for="[title,description] in previews" :key="title">
-            <i></i><span>{{ title }}</span><small>{{ description }}</small>
+          <div v-for="[title,accent,description] in previews" :key="title">
+            <i class="public-auth__sample-art"></i>
+            <div class="public-auth__sample-nav"><b></b><i v-for="n in 4" :key="n"></i></div>
+            <span>{{ title }} <em v-if="accent">{{ accent }}</em></span>
+            <small>{{ description }}</small>
+            <div class="public-auth__sample-copy"><i v-for="n in 3" :key="n"></i></div>
+            <b class="public-auth__sample-button"></b>
+            <div class="public-auth__sample-footer"></div>
+            <div v-if="!accent" class="public-auth__sample-stats"><i v-for="stat in ['2,842', '1,305', '5.4%', '3,108']" :key="stat">{{ stat }}</i></div>
           </div>
         </div>
         <p>{{ t('Log in to deploy full-stack websites.') }}</p>
         <div class="public-auth__progress"><i v-for="n in 4" :key="n"/></div>
       </aside>
       <section class="public-auth__content">
-        <button class="public-close" :aria-label="t('Dismiss')" @click="close">×</button>
+        <button class="public-close" :aria-label="t('Dismiss')" @click="close">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10m0-10L3 13"/></svg>
+        </button>
         <img :src="logo" alt="" width="40" height="40">
         <h2 id="public-auth-title">{{ t('Welcome to Manus') }}</h2>
         <p class="public-auth__subtitle">{{ t('Log in or sign up') }}</p>
@@ -80,7 +94,7 @@ async function enter() {
           <button class="public-auth__continue" :disabled="waiting || (account.requires_token && !token)">{{ t('Continue') }}</button>
           <p v-if="error" role="alert" class="public-auth__error">{{ t('Could not open the clone. Check your connection or access token.') }}</p>
         </form>
-        <p class="public-auth__legal">{{ t('This is the personal clone. Do not enter your Manus account credentials.') }}</p>
+        <p class="public-auth__legal">{{ t('Continue to open the') }} <u>{{ t('personal clone') }}</u>{{ t('. Do not enter your') }} <u>{{ t('Manus credentials') }}</u>{{ t(' in this dialog.') }}</p>
       </section>
     </div>
   </dialog>

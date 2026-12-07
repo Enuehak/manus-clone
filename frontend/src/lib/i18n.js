@@ -60,8 +60,10 @@ const KO = {
   'Welcome to Manus': 'Manus에 오신 것을 환영합니다', 'Log in or sign up': '로그인 또는 회원가입',
   'Continue with Google': 'Google으로 계속하기', 'Continue with Microsoft': 'Microsoft으로 계속하기',
   'Continue with Apple': 'Apple으로 계속하기', 'Continue with passkey': '패스키로 계속하기', 'or': '또는', 'Continue': '계속',
-  'Clone access token': '클론 접근 토큰', 'Local single-user mode': '개인용 버전 · 로컬 단일 사용자',
-  'This is the personal clone. Do not enter your Manus account credentials.': '개인용 클론입니다. Manus 계정의 로그인 정보는 입력하지 마세요.',
+  'Clone access token': '클론 접근 토큰', 'Local single-user mode': '로컬 단일 사용자로 시작하기',
+  'Continue to open the': '계속 진행하면', 'personal clone': '개인용 클론',
+  '. Do not enter your': '을 엽니다. ', 'Manus credentials': 'Manus 계정의 로그인 정보',
+  ' in this dialog.': '는 입력하지 마세요.',
   'Could not open the clone. Check your connection or access token.': '클론에 접속하지 못했습니다. 연결 또는 접근 토큰을 확인하세요.',
   'Log in to deploy full-stack websites.': '로그인하여 전체 스택 웹사이트를 배포하세요.',
 }
