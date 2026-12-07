@@ -140,7 +140,7 @@ async def _browser_call(sbx, action: str, args: dict, ctx=None) -> dict:
     except (ValueError, IndexError):
         res = {"error": f"browser driver failed (exit {r['exit_code']}): {r['output'][-800:]}"}
     if selector := res.get("missing_selector"):
-        return {**res, "error": f"페이지에 해당 요소가 없어요: `{selector}`"}
+        return {**res, "error": f"페이지에 해당 요소가 없어요. 선택자: {selector}"}
     shot_path = res.pop("screenshot_path", None)
     shot = None
     if shot_path:

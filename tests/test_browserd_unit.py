@@ -56,6 +56,9 @@ class FakePage:
         self.calls.append(("inner_text", selector))
         return "  Hello fixture\npara one and more"
 
+    def query_selector(self, selector):
+        return SimpleNamespace(inner_text=lambda: self.inner_text(selector))
+
     def title(self):
         return "Fake title"
 

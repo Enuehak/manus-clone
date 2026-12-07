@@ -636,7 +636,7 @@ def test_ws_missing_browser_selector_is_terminal_without_waiting_or_substituting
     assert len(extracts) == 1 and extracts[0]["duration_ms"] < 2500
     assert extracts[0]["content"]["missing_selector"] == "h1" and "text" not in extracts[0]["content"]
     messages = [f["data"]["content"] for f in evs if f["event"] == "message" and f["data"]["role"] == "assistant"]
-    assert "페이지에 해당 요소가 없어요: `h1`" in messages[-1]
+    assert "페이지에 해당 요소가 없어요. 선택자: h1" in messages[-1]
     assert "page two" not in messages[-1]
 
 
