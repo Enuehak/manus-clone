@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 import pytest
+from qa.patterns.checks import browser_controls
 
 BROWSERD = os.path.join(os.path.dirname(__file__), "..", "backend", "app", "sandbox", "browserd.py")
 
@@ -28,9 +29,43 @@ class FakePage:
         self.url = "about:blank"
         self.calls = []
         self.timeout = None
+        self.captcha = False
         self.closed = False
         self.context = SimpleNamespace(pages=[self])
-        self.mouse = SimpleNamespace(click=lambda x, y: self.calls.append(("mouse.click", x, y)))
+        self.code_field = False
+        self.code_typed = False
+        self.elements = []
+        self.frames = [self]
+        self.mouse = SimpleNamespace(
+            click=lambda x, y: self.calls.append(("mouse.click", x, y)),
+            move=lambda x, y: self.calls.append(("mouse.move", x, y)),
+            wheel=lambda dx, dy: self.calls.append(("mouse.wheel", dx, dy)),
+        )
+        self.keyboard = SimpleNamespace(type=lambda _: setattr(self, "code_typed", True), press=self.submit_code)
+
+    def submit_code(self, key):
+        if key == "Enter" and self.code_typed:
+            self.code_field = False
+
+    def evaluate(self, js, selector):
+        return self.captcha
+
+    def is_closed(self):
+        return self.closed
+
+    def locator(self, selector):
+        def wait_for(state, **_):
+            self.calls.append(("wait_for", selector, state))
+            if selector == "#missing":
+                raise TimeoutError("selector #missing not found")
+        fields = [SimpleNamespace(is_visible=lambda: self.code_field)] if "one-time-code" in selector else []
+        def select(value):
+            self.calls.append(("select", selector, value))
+            return [value]
+        return SimpleNamespace(selector=selector, all=lambda: fields, element_handles=lambda: self.elements,
+                               select_option=select, set_input_files=lambda path: self.calls.append(("upload", selector, path)),
+                               first=SimpleNamespace(wait_for=wait_for, click=lambda: self.click(selector),
+                               fill=lambda text: self.fill(selector, text), press=lambda key: self.press(selector, key)))
 
     def set_default_timeout(self, ms):
         self.timeout = ms
@@ -74,15 +109,8 @@ class FakePage:
     def title(self):
         return "Fake title"
 
-    def locator(self, selector):
-        def select(value):
-            self.calls.append(("select", selector, value))
-            return [value]
-
-        return SimpleNamespace(select_option=select, set_input_files=lambda path: self.calls.append(
-            ("upload", selector, path)))
-
-    def screenshot(self, path=None, type=None, quality=None):
+    def screenshot(self, path=None, type=None, quality=None, mask=None):
+        self.masked = [loc.selector for loc in mask or []]
         self.calls.append(("screenshot", type, quality))
         with open(path, "wb") as f:
             f.write(b"\xff\xd8fake-jpeg")
@@ -99,7 +127,9 @@ def load_browserd(monkeypatch):
     class Chromium:
         def launch(self, **kw):
             launched.update(kw)
-            return SimpleNamespace(new_page=lambda **kw2: page)
+            context = SimpleNamespace(pages=[page], new_page=lambda: page, set_default_timeout=page.set_default_timeout)
+            page.context = context
+            return SimpleNamespace(new_context=lambda **kw2: context)
 
     fake.sync_playwright = lambda: SimpleNamespace(start=lambda: SimpleNamespace(chromium=Chromium()))
     monkeypatch.setitem(sys.modules, "playwright.sync_api", fake)
@@ -197,6 +227,81 @@ def test_screenshot_ring_keeps_twenty_files(daemon):
         daemon.bd._post({"action": "screenshot"})
     shots = list((daemon.dir / ".mc" / "shots").iterdir())
     assert len(shots) == 20 and (daemon.dir / ".mc" / "shots" / "5.jpg").exists()
+
+
+def test_captcha_blocks_agent_only_until_explicit_clearance(daemon):
+    daemon.page.captcha = True
+    click = {"action": "click", "selector": "#go"}
+    assert daemon.bd._post(click)["requires_user"] == "captcha"
+    assert ("click", "#go") not in daemon.page.calls
+    assert daemon.bd._post({"action": "challenge_status"})["requires_user"] == "captcha"
+    daemon.bd._post({**click, "human": True})
+    assert ("click", "#go") in daemon.page.calls
+    daemon.page.captcha = False
+    assert daemon.bd._post(click)["requires_user"] == "captcha"
+    assert daemon.bd._post({"action": "challenge_status"})["requires_user"] is None
+    assert "requires_user" not in daemon.bd._post(click)
+
+
+def test_browser_controls(daemon):
+    popup = FakePage()
+    popup.url = "https://example.invalid/popup"
+    browser_controls(daemon.bd._post, daemon.page, popup)
+
+
+def test_returns_to_open_tab_after_popup_closes(daemon):
+    page = daemon.page
+    popup = FakePage()
+    popup.url = "https://example.invalid/popup"
+    popup.context = page.context
+    page.elements = [SimpleNamespace(is_visible=lambda: True, evaluate=lambda _: "Open",
+                                     click=lambda: page.context.pages.append(popup))]
+    post = daemon.bd._post
+    post({"action": "inspect"})
+    assert post({"action": "click", "index": 1})["url"] == popup.url
+    popup.elements = [SimpleNamespace(is_visible=lambda: True, evaluate=lambda _: "Popup control")]
+    assert post({"action": "inspect"})["elements"]
+    popup.closed = True
+    assert "error" in post({"action": "wait", "index": 1})
+    assert post({"action": "extract"})["url"] == page.url
+
+
+def test_code_field_requires_manual_submission(daemon):
+    post, page = daemon.bd._post, daemon.page
+    page.code_field = True
+    fill = {"action": "type", "selector": "#otp", "text": "fixture"}
+    assert post(fill)["requires_user"] == "verification_code"
+    assert ("fill", "#otp", "fixture") not in page.calls
+    assert page.masked == [daemon.bd.CODE_FIELD]
+    status = {"action": "challenge_status"}
+    assert post(status)["requires_user"] == "verification_code"
+    post({"action": "type_text", "text": "fixture", "human": True})
+    assert page.code_typed and post(status)["requires_user"] == "verification_code"
+    post({"action": "key", "key": "Enter", "human": True})
+    assert post({"action": "extract"})["requires_user"] == "verification_code"
+    assert post(status)["requires_user"] is None
+    assert "text" in post({"action": "extract"})
+
+
+def test_iframe_code_requires_takeover_and_is_masked(daemon):
+    post, page = daemon.bd._post, daemon.page
+    frame = FakePage()
+    page.frames.append(frame)
+    frame.code_field = True
+    assert post({"action": "inspect"})["requires_user"] == "verification_code"
+    assert page.masked == [daemon.bd.CODE_FIELD, daemon.bd.CODE_FIELD]
+    assert post({"action": "challenge_status"})["requires_user"] == "verification_code"
+    frame.code_field = False
+    assert post({"action": "challenge_status"})["requires_user"] is None
+
+
+def test_human_browser_action_reports_changed_takeover_reason(daemon):
+    post, page = daemon.bd._post, daemon.page
+    page.captcha = True
+    assert post({"action": "inspect"})["requires_user"] == "captcha"
+    page.captcha = False
+    page.code_field = True
+    assert post({"action": "screenshot", "human": True})["requires_user"] == "verification_code"
 
 
 def test_close_answers_and_would_end_the_process(daemon, monkeypatch):

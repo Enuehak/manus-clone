@@ -12,11 +12,14 @@ TOOLS = {
     "file_read": "Read a file. args: {path}",
     "file_write": "Write a file. args: {path, content}",
     "code_exec": "Run a code snippet and get stdout/stderr. args: {language: python|node, code, timeout?: seconds<=120}",
-    "web_search": "Search for public web results. args: {query, max_results?}",
+    "web_search": "Search public web results. args: {query, max_results?, source?: auto|duckduckgo-html|duckduckgo-lite|bing|wikipedia|searxng}",
     "web_fetch": "Fetch a URL as plain text. args: {url, max_chars?}",
     "browser_navigate": "Open a URL in your browser (screenshot returned). args: {url}",
-    "browser_click": "Click an element in the browser. args: {selector} or {x, y}",
-    "browser_type": "Type into a browser field. args: {selector, text, submit?: bool}",
+    "browser_click": "Click an element. args: {index} from latest inspect, {selector, alternatives?: [str]}, or {x, y}",
+    "browser_type": "Fill a field. args: {index or selector, text, alternatives?: [str], submit?: bool}",
+    "browser_inspect": "List visible interactive elements with ephemeral indices. args: {}",
+    "browser_wait": "Wait for an element to be visible. args: {index or selector, alternatives?: [str]}",
+    "browser_scroll": "Scroll down or up. args: {dy, x?, y?}",
     "browser_extract": "Get visible text of the page or an element. args: {selector?}",
     "browser_screenshot": "Take a browser screenshot. args: {}",
     "browser_control": "Inspect visible control labels/selectors, switch tabs, operate a form or scroll. args: {action: inspect|tabs|tab|key|scroll|select|upload|wait, index?: zero-based tab, selector?: CSS/Playwright locator, key?: str, dy?: pixels, value?: option value, path?: workspace file}",
@@ -34,7 +37,7 @@ TOOLKIT = {"shell_exec": "shell", "file_read": "file", "file_write": "file", "me
            "message_ask_user": "message", "step_complete": "plan", "code_exec": "code",
            "web_search": "search", "web_fetch": "fetch", "preview_port": "preview",
            "spawn_subagents": "subagent", "schedule_task": "schedule",
-           **{f"browser_{a}": "browser" for a in ("navigate", "click", "type", "extract", "screenshot", "control")}}
+           **{t: "browser" for t in TOOLS if t.startswith("browser_")}}
 SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_user", "schedule_task")]
 
 # --- tool routing -------------------------------------------------------------------------------
@@ -43,8 +46,8 @@ SUBAGENT_TOOLS = [t for t in TOOLS if t not in ("spawn_subagents", "message_ask_
 # other real tool still runs (see loop._act), it just isn't advertised in the prompt.
 ESSENTIAL_TOOLS = ("shell_exec", "file_read", "file_write", "step_complete")
 TOOL_GROUPS: dict[str, tuple[str, ...]] = {
-    "browser": ("web", "browse", "website", "click", "screenshot", "chromium", "page", "login", "form", "웹",
-                "사이트", "브라우저", "브라저", "클릭", "쿨릭", "누르", "눌러", "입력", "캡처", "로그인", "신청"),
+    "browser": ("web", "browse", "website", "click", "screenshot", "chromium", "page", "login", "form", "sign up", "웹",
+                "사이트", "브라우저", "브라저", "클릭", "쿨릭", "누르", "눌러", "입력", "캡처", "로그인", "신청", "가입"),
     "code": ("python", "node", "script", "code", "코드", "스크립트", "계산", "파싱"),
     "search": ("search", "find out", "look up", "google", "검색", "검섹", "웹검", "찾아", "조사"),
     "fetch": ("fetch", "download", "crawl", "http", "본문", "텍스트", "가져와", "내려받"),
@@ -57,7 +60,8 @@ TOOL_GROUPS: dict[str, tuple[str, ...]] = {
              "발표", "슬라이드", "슬라읻", "프레젠테이션", "문서", "보고서"),
 }
 GROUP_TOOLS: dict[str, tuple[str, ...]] = {
-    "browser": ("browser_navigate", "browser_click", "browser_type", "browser_extract", "browser_screenshot", "browser_control"),
+    "browser": ("browser_navigate", "browser_click", "browser_type", "browser_extract", "browser_screenshot",
+                "browser_control", "browser_inspect"),
     "code": ("code_exec",), "search": ("web_search",), "fetch": ("web_fetch",),
     "preview": ("preview_port",), "subagent": ("spawn_subagents",), "schedule": ("schedule_task",),
     "image": ("generate_image",), "deck": ("create_slides_doc",),
@@ -166,7 +170,9 @@ async def _browser_call(sbx, action: str, args: dict, ctx=None) -> dict:
         except Exception as e:
             res["screenshot_error"] = f"{type(e).__name__}: {e}"[:200]
     if shot:
-        if ctx is not None:
+        if a.get("human"):
+            res["screenshot_url"] = "data:image/jpeg;base64," + shot
+        elif ctx is not None and not res.get("requires_user"):
             await ctx.emit("browser_frame", {"tool_call_id": ctx.tool_call_id, "step_id": ctx.step_id,
                                              "subagent_id": ctx.subagent_id, "url": res.get("url"),
                                              "title": res.get("title"), "image": "data:image/jpeg;base64," + shot})
@@ -275,7 +281,7 @@ async def create_slides_doc(args: dict, ctx=None) -> dict:
     return out
 
 
-async def live_input(sbx, args: dict, ctx=None) -> dict:
+async def live_input(sbx, args: dict, ctx=None, *, takeover=False) -> dict:
     """Take-control input from the user on the live screenshot: click / type / key / scroll / navigate."""
     action = str(args.get("action") or "screenshot").lower()
     if action == "click":
@@ -300,6 +306,8 @@ async def live_input(sbx, args: dict, ctx=None) -> dict:
         a = {"action": action}
     else:
         raise ValueError(f"unknown input action {action}")
+    if takeover:
+        a["human"] = True
     res = await browser(sbx, a.pop("action"), a, ctx)
     return {"ok": True, **res}
 
@@ -322,16 +330,18 @@ async def run_tool(sbx, name: str, args: dict, ctx=None) -> dict:
     if name == "code_exec":
         return await code_exec(sbx, args)
     if name == "web_search":
-        return await web.web_search(str(args.get("query", "")), args.get("max_results", 8))
+        query, limit = str(args.get("query", "")), args.get("max_results", 8)
+        return await (web.web_search(query, limit, args["source"]) if args.get("source") else web.web_search(query, limit))
     if name == "web_fetch":
         return await web.web_fetch(str(args.get("url", "")), args.get("max_chars", 12000))
     if name == "browser_control":
         action = args.get("action")
         if action not in ("inspect", "tabs", "tab", "key", "scroll", "select", "upload", "wait"):
             raise ValueError("browser_control action must be inspect, tabs, tab, key, scroll, select, upload or wait")
-        return await browser(sbx, action, args, ctx)
+        return await browser(sbx, "inspect_controls" if action == "inspect" else action,
+                             {k: v for k, v in args.items() if k != "human"}, ctx)
     if name.startswith("browser_") and name in TOOLS:
-        return await browser(sbx, name[len("browser_"):], args, ctx)
+        return await browser(sbx, name[len("browser_"):], {k: v for k, v in args.items() if k != "human"}, ctx)
     if name == "preview_port":
         return await preview_port(sbx, args, ctx)
     if name == "generate_image":

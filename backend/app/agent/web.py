@@ -95,11 +95,13 @@ def parse_bing(page: str, limit: int) -> list[dict]:
 _SEARCH_TIMEOUT = 3
 
 
-async def web_search(query: str, max_results: int = 8) -> dict:
+async def web_search(query: str, max_results: int = 8, source: str = "auto") -> dict:
     """Return the first nonempty result set, without retrying a challenged provider."""
     if not query.strip():
         raise ValueError("empty query")
     n = max(1, min(int(max_results), 20))
+    if source not in ("auto", "duckduckgo-html", "duckduckgo-lite", "bing", "wikipedia", "searxng"):
+        raise ValueError("invalid search source")
     tried = []
     ddg_blocked = False
     empty = False
@@ -111,9 +113,11 @@ async def web_search(query: str, max_results: int = 8) -> dict:
                 {"params": {"q": query, "limit": n}}, None)]
     if sx := os.environ.get("SEARXNG_URL"):
         sources.append(("searxng", "GET", sx.rstrip("/") + "/search", {"params": {"q": query, "format": "json"}}, None))
+    elif source == "searxng":
+        raise ValueError("searxng is not configured")
     async with _client(timeout=_SEARCH_TIMEOUT, follow_redirects=True) as c:
         for name, method, url, kw, parser in sources:
-            if name == "duckduckgo-lite" and ddg_blocked:
+            if source not in ("auto", name) or (name == "duckduckgo-lite" and ddg_blocked):
                 continue
             try:
                 async with asyncio.timeout(_SEARCH_TIMEOUT):
@@ -135,7 +139,7 @@ async def web_search(query: str, max_results: int = 8) -> dict:
                     results = [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": x.get("content", "")}
                                for x in r.json().get("results", [])[:n]]
                 results = [x for x in results if x["url"].startswith(("http://", "https://"))]
-                if results:
+                if results or source != "auto":
                     return {"query": query, "results": results, "engine": name}
                 empty = True
                 tried.append(f"{name}: 검색 결과 없음")

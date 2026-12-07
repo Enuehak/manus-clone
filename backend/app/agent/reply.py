@@ -139,6 +139,10 @@ def final_report(steps: list[dict], message: str = "") -> str:
         else:
             why = res or ("끝내지 못했어요" if ko else "not finished")
             bad_lines.append(f"- {desc}: {why}" if desc else f"- {why}")
+            if st.get("obstacle"):
+                bad_lines.append(("  마지막 장애물: " if ko else "  Last obstacle: ") + str(st["obstacle"]))
+            for fact in st.get("evidence", []):
+                bad_lines.append(("  확인한 근거: " if ko else "  Partial evidence: ") + str(fact))
     ok_lines = [x for x in ok_lines if x]
     if not bad_lines and replaced:
         head = "다른 방법으로 다시 진행했어요." if ko else "Completed using a revised plan."
