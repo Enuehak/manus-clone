@@ -483,7 +483,7 @@ class Runner:
             elif tool.startswith("browser_") and args.get("index") is not None:
                 key_args = (self._browser_index_epoch, args)
             elif tool == "file_read":
-                key_args = {"path": normpath(str(args.get("path", "")))}
+                key_args = {"path": str(args.get("path", ""))}
             call_key = (tool, json.dumps(key_args, sort_keys=True, ensure_ascii=False, default=str))
             if call_key in self.calls:
                 worked, previous = self.calls[call_key]
@@ -589,7 +589,9 @@ class Runner:
                 facts = (facts + [obs])[-3:]
                 if tool == "file_write":
                     path = normpath(str(args.get("path", "")))
-                    self.calls.pop(("file_read", json.dumps({"path": path}, ensure_ascii=False)), None)
+                    for key in list(self.calls):
+                        if key[0] == "file_read" and normpath(json.loads(key[1])["path"]) == path:
+                            del self.calls[key]
             self.calls[call_key] = (not failed, obs)
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
                 "\nDiagnose the failure from this observation. Change arguments, query, source or tool; do not repeat it."

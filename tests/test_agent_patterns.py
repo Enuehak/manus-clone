@@ -46,6 +46,7 @@ def test_time_and_estimated_token_limits():
      ("browser_inspect", {}), ("browser_click", {"index": 1})],
     [("file_read", {"path": "./note.txt"}), ("file_write", {"path": "note.txt", "content": "updated"}),
      ("file_read", {"path": "./note.txt"})],
+    [("file_read", {"path": "note.txt/"}), ("file_read", {"path": "note.txt"})],
 ])
 def test_dedup_allows_actions_on_refreshed_state(monkeypatch, calls):
     recorded = []
@@ -57,6 +58,8 @@ def test_dedup_allows_actions_on_refreshed_state(monkeypatch, calls):
 
     async def perform(_, name, args, ctx):
         recorded.append((name, args))
+        if name == "file_read" and args["path"].endswith("/"):
+            raise NotADirectoryError(args["path"])
         return {"text": f"observation {len(recorded)}"}
 
     runner = loop.Runner(loop.get_db().create_session(), thinking_mode="fast")
