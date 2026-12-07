@@ -546,8 +546,8 @@ class Runner:
             msgs.append({"role": "assistant", "content": json.dumps(d, ensure_ascii=False)})
             if tool == "step_complete":
                 ok, result = args.get("success", True) not in (False, "false", "False"), str(args.get("result", ""))
-                if observed_failure:
-                    ok, result = True, observed_failure
+                if ok and observed_failure and observed_failure not in result:
+                    result = f"{observed_failure}\n\n{result}" if result else observed_failure
                 if ok and last_error and not observed_failure:
                     msgs.append({"role": "user", "content": "The last tool failed. Demonstrate recovery from "
                                  + last_error + " or report the step as unsuccessful."})
@@ -638,7 +638,8 @@ class Runner:
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
                 "\nThis call failed. Correct the argument or use an alternate method; do not claim success yet."
                 if failed and not observed_failure else
-                "\nReport the actual exit code and output; a nonzero exit is not a passing test." if observed_failure else
+                "\nReport the actual exit code and output; a nonzero exit is not a passing test. "
+                "Complete any requested explanation before marking the step successful." if observed_failure else
                 "\nCheck any remaining requirements, then call step_complete or the next tool.")})
             if tool not in TOOLS and bad >= 3:
                 return False, f"model kept choosing unknown tools (last: {tool!r})"

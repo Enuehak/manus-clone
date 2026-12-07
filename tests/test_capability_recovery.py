@@ -53,7 +53,8 @@ def test_schedule_replay_does_not_create_a_second_schedule(monkeypatch):
 ])
 def test_reporting_requested_command_output_is_not_claiming_it_passed(monkeypatch, instruction, ok):
     r = runner(monkeypatch, call("shell_exec", command="pytest -q"),
-               finish("It passed"), call("step_complete", success=False, result="test failed"))
+               finish("pytest -q exited with code 1. Output:\nAssertionError: 2 != 3"),
+               call("step_complete", success=False, result="test failed"))
 
     async def tool(_, name, args, ctx):
         return {"console": [{"command": "pytest -q", "exit_code": 1, "output": "AssertionError: 2 != 3"}]}
@@ -63,6 +64,24 @@ def test_reporting_requested_command_output_is_not_claiming_it_passed(monkeypatc
     assert result[0] is ok
     if ok:
         assert result[1] == "pytest -q exited with code 1. Output:\nAssertionError: 2 != 3"
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_command_failure_preserves_explanation_and_completion_status(monkeypatch, ok):
+    explanation = ("The expected values differ." if ok else "Could not explain the discrepancy.")
+    r = runner(monkeypatch, call("shell_exec", command="pytest -q"),
+               call("step_complete", success=ok, result=explanation))
+
+    async def tool(*args):
+        return {"console": [{"exit_code": 1, "output": "AssertionError: 2 != 3"}]}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    instruction = "Run `pytest -q` and report the output and explain the failure."
+    result = asyncio.run(r._act(None, {"id": "1"}, "Run and explain", instruction, []))
+    assert result[0] is ok
+    assert explanation in result[1]
+    if ok:
+        assert "AssertionError: 2 != 3" in result[1]
 
 
 class Script:
