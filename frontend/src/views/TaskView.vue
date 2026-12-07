@@ -7,7 +7,6 @@
 import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue'
 import { store, sendMessage, stopTask, apply } from '../stores/session.js'
 import { tierState, shortModel, offerPicker, openPickerFor } from '../stores/tiers.js'
-import { t } from '../lib/i18n.js'
 import { modelLabel, modelBadge } from '../lib/modelLabel.js'
 import { prefs, thinkingLabel } from '../stores/prefs.js'
 import ChatColumn from '../components/task/ChatColumn.vue'

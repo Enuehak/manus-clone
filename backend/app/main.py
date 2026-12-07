@@ -21,6 +21,7 @@ from .workers import distributed as dw
 from .workers import store as worker_store
 from .workers.security import redact, verify_signature
 from .manus_v2.router import router as manus_v2_router
+from .ops import runtime as ops
 
 app = FastAPI(title="manus-clone backend")
 # Alexa custom skill (NUGU candle): no app token -- Alexa authenticates by skill id (ALEXA_SKILL_ID).
@@ -28,6 +29,7 @@ app.include_router(alexa.router)
 app.include_router(manus_v2_router)
 _DECK_SCRIPT_HASH = base64.b64encode(hashlib.sha256(DECK_JS.encode()).digest()).decode()
 app.include_router(personal.router)
+app.include_router(ops.router)
 
 
 def _auth_ok(headers, cookies) -> bool:
@@ -48,7 +50,7 @@ async def auth_mw(request: Request, call_next):
     # in the handler and only that session's events/files are served.
     shared = path.startswith("/api/v1/share/")
     key_management = path == "/api/manus-v2/keys" or path.startswith("/api/manus-v2/keys/")
-    if path.startswith("/api/") and path not in {"/api/health", "/api/session"} and not callback and not alexa_hook and not shared and not key_management and not _auth_ok(request.headers, request.cookies):
+    if path.startswith("/api/") and path not in {"/api/health", "/api/readyz", "/api/session"} and not callback and not alexa_hook and not shared and not key_management and not _auth_ok(request.headers, request.cookies):
         return JSONResponse({"error": "unauthorized"}, 401)
     return await call_next(request)
 
@@ -60,8 +62,16 @@ async def _start_scheduler():
         ensure_seeded()
     except Exception:
         pass
-    if scheduler.enabled():
-        app.state.sched = asyncio.create_task(scheduler.loop())
+    app.state.ops = asyncio.create_task(ops.loop()) if settings.ops_enabled else None
+    app.state.sched = asyncio.create_task(scheduler.loop()) if scheduler.enabled() else None
+
+
+@app.on_event("shutdown")
+async def _stop_background():
+    tasks = [task for task in (app.state.ops, app.state.sched) if task is not None]
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @app.get("/api/v1/files/{fid}")

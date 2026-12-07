@@ -188,6 +188,7 @@ class LLM:
         if self.model.startswith("ollama") and not api_base:
             self.api_base = settings.ollama_base_url
         self._no_think_flag = False
+        self.allow_failover = False
 
     def _extra(self, want_json: bool) -> dict:
         """Provider knobs. Ollama: hidden reasoning off (10x faster on CPU) and grammar-constrained JSON."""
@@ -201,6 +202,12 @@ class LLM:
         return kw
 
     async def complete(self, messages: list[dict]) -> str:
+        if self.allow_failover and settings.llm_fallback_models:
+            from .ops.providers import complete_with_fallback
+            return await complete_with_fallback(self, messages)
+        return await self._complete_once(messages)
+
+    async def _complete_once(self, messages: list[dict]) -> str:
         want_json = _WANT_JSON.get()
         import litellm
         litellm.drop_params = True  # a provider that rejects temperature/response_format must not fail the run
@@ -232,10 +239,10 @@ class LLM:
         out = r.choices[0].message.content or ""
         if settings.llm_debug_log:  # raw replies for qa/eval_model.py; off by default
             try:
-                with open(settings.llm_debug_log, "a", encoding="utf-8") as fh:
-                    fh.write(json.dumps({"model": self.model, "json": want_json, "sys": base["messages"][0]["content"][:40],
-                                         "ms": int((time.time() - t0) * 1000),
-                                         "out": out}, ensure_ascii=False) + "\n")
+                from .ops.logs import append
+                append(settings.llm_debug_log, json.dumps(
+                    {"model": self.model, "json": want_json, "sys": base["messages"][0]["content"][:40],
+                     "ms": int((time.time() - t0) * 1000), "out": out}, ensure_ascii=False))
             except OSError:
                 pass
         return out
@@ -312,9 +319,13 @@ class MockLLM(LLM):
         return json.dumps({"thought": "Wrapping up", "tool": "step_complete", "args": {"success": True, "result": "ok"}})
 
 
-def get_llm(model: str | None = None, **kw) -> LLM:
+def get_llm(model: str | None = None, *, allow_failover: bool = True, **kw) -> LLM:
     m = model or settings.default_model
-    return MockLLM() if m == "mock" else LLM(m, **kw)
+    if m == "mock":
+        return MockLLM()
+    llm = LLM(m, **kw)
+    llm.allow_failover = allow_failover and not model and not kw
+    return llm
 
 
 def managed_agent_models() -> tuple[str | None, str | None]:

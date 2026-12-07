@@ -12,7 +12,11 @@ sed -i "s#ghcr.io/OWNER/#ghcr.io/${OWNER}/#g" "$TMP"/*.yaml
 oc apply -k "$TMP"
 oc rollout status deploy/ollama --timeout=600s
 oc exec deploy/ollama -- ollama pull "$MODEL"
+oc set env deploy/backend DEFAULT_MODEL="ollama_chat/$MODEL"
 oc rollout status deploy/backend --timeout=600s
+if [[ -n "${LIVE_URL:-}" ]]; then
+  sh ../smoke.sh "$LIVE_URL"
+fi
 echo "Backend: https://$(oc get route backend -o jsonpath='{.spec.host}')/api/health"
 echo "Alexa webhook: https://$(oc get route backend -o jsonpath='{.spec.host}')/api/v1/alexa/webhook"
 echo "APP_TOKEN: oc get secret manus-secrets -o jsonpath='{.data.APP_TOKEN}' | base64 -d"
