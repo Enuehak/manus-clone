@@ -1,0 +1,101 @@
+category	request	plan_terms	tool	arg	value
+honorific	회의록.log 파일을 먼저 열어서 어떤 내용인지 살펴봐 주시겠어요?	회의록.log;읽|열|확인|살펴	file_read	path	회의록.log
+honorific	오늘은 먼저 고객 설문.csv의 원문을 읽어 주세요.	고객 설문.csv;읽|확인|살펴	file_read	path	고객 설문.csv
+honorific	연습 환경에서 https://example.org/atlas 페이지를 브라우저로 열어 주시겠습니까?	@url;열|접속|이동|탐색|방문	browser_navigate	url	https://example.org/atlas
+honorific	‘봄 산책’이라는 제목으로 안내 문서 초안을 작성해 주시기 바랍니다.	봄 산책;문서|초안	create_slides_doc	title	봄 산책
+honorific	먼저 '인천 철새 도래지'라는 검색어로 웹 검색을 부탁드립니다.	인천 철새 도래지;검색|찾|조사	web_search	query	인천 철새 도래지
+honorific	회신 초안을 공지.txt에 '접수했습니다' 한 줄로 저장해 주세요.	공지.txt;저장|작성|기록|쓰	file_write	path	공지.txt
+honorific	터미널에서 `pwd`를 실행해 주실 수 있을까요?	pwd;실행|터미널|명령	shell_exec	command	pwd
+honorific	‘푸른 계절’이라는 제목으로 포스터 이미지 한 장을 만들어 주시겠어요?	푸른 계절;이미지|포스터|그림	generate_image	title	푸른 계절
+honorific	이미 8111번 포트에 실행 중인 페이지를 미리보기로 공유해 주시겠어요?	8111;미리보기|공개|노출|공유	preview_port	port	8111
+honorific	https://example.org/notice의 본문 텍스트만 가져와 주시기 바랍니다.	@url;텍스트|본문|가져|추출	web_fetch	url	https://example.org/notice
+casual	원본.md 열어서 뭐 적혔는지 봐.	원본.md;읽|열|확인|봐	file_read	path	원본.md
+casual	일단 틀.txt에 '준비 중' 적어 놔.	틀.txt;쓰|저장|작성|기록|적	file_write	path	틀.txt
+casual	https://example.org/field 브라우저로 가 봐.	@url;이동|열|접속|방문	browser_navigate	url	https://example.org/field
+casual	‘독립서점 지도’ 웹에서 찾아 줘. 검색어는 그대로 써.	독립서점 지도;검색|찾|조사	web_search	query	독립서점 지도
+casual	포트 8030 미리보기만 켜 줘. 이미 서버 떠 있어.	8030;미리보기|공개|노출	preview_port	port	8030
+casual	‘밤하늘’로 제목 붙이고 별 그림 하나 만들어.	밤하늘;이미지|그림|별	generate_image	title	밤하늘
+casual	‘오늘 할 일’ 제목으로 슬라이드 만들어 줘.	오늘 할 일;슬라이드|발표|덱	create_slides_doc	title	오늘 할 일
+casual	터미널에 `ls -a` 쳐.	ls -a;실행|터미널|명령	shell_exec	command	ls -a
+casual	https://example.org/story에서 본문 텍스트만 긁어 와.	@url;본문|텍스트|긁|추출|가져	web_fetch	url	https://example.org/story
+casual	지금 보이는 페이지에서 #more 눌러 줘.	more;클릭|눌	browser_click	selector	#more
+shorthand	회의.txt 일단 읽어주셈 ㅇㅇ.	회의.txt;읽|열|확인	file_read	path	회의.txt
+shorthand	‘등산 입문’ 웹검 ㄱㄱ. 검색어 변경 ㄴㄴ.	등산 입문;검색|찾	web_search	query	등산 입문
+shorthand	8093 이미 켰음. 미리보기만 ㄱ.	8093;미리보기|공개|노출	preview_port	port	8093
+shorthand	‘출근 루틴’ 레츠고, 슬라이드 3장 부탁.	출근 루틴;슬라이드|발표|덱	create_slides_doc	title	출근 루틴
+shorthand	브라우저 띄우고 https://example.org/pick ㄱ.	@url;접속|열|이동|방문	browser_navigate	url	https://example.org/pick
+shorthand	전적.txt에 '3승 1패' 써줘 ㅃㄹ.	전적.txt;저장|기록|작성|쓰	file_write	path	전적.txt
+shorthand	짤 하나 뽑아줘: 제목 ‘달리는 펭귄’.	달리는 펭귄;이미지|그림|짤	generate_image	title	달리는 펭귄
+shorthand	현재 창 #coupon 버튼 클릭 ㄱㄱ.	coupon;클릭|눌	browser_click	selector	#coupon
+shorthand	명령어 `whoami` 터미널 ㄱ.	whoami;터미널|실행|명령	shell_exec	command	whoami
+shorthand	#nickname에 아틀라스라고 넣어줘 ㅇㅋ?	nickname;입력|넣|채우	browser_type	selector	#nickname
+typo	목룍.txt 파일을 읽어주새요. 파일명은 목룍.txt 맞아요.	목룍.txt;읽|열|확인	file_read	path	목룍.txt
+typo	브라저에서 https://example.org/map 열어쥬세요.	@url;열|이동|접속|방문	browser_navigate	url	https://example.org/map
+typo	'서해 갯벌 지도' 웝 검섹 부탁해요. 검색어 그대로요.	서해 갯벌 지도;검색|찾	web_search	query	서해 갯벌 지도
+typo	이미 킨 8072포트 미리보긔로 노출햐줘.	8072;미리보기|미리보긔|노출	preview_port	port	8072
+typo	‘안전 수칙’ 제목으로 슬라읻 만들어주세여.	안전 수칙;슬라이드|발표|슬라읻	create_slides_doc	title	안전 수칙
+typo	결과.txt에 '검사 완료'를 저쟝해주세요.	결과.txt;저장|저쟝|기록|작성	file_write	path	결과.txt
+typo	#submit 버튼 쿨릭해주세여.	submit;클릭|쿨릭|눌	browser_click	selector	#submit
+typo	터미널에서 `date -u` 실헹해쥬.	date -u;실행|실헹|터미널	shell_exec	command	date -u
+typo	‘야간 열차’ 포스터 하나 그려쥬세요, 제목은 그대로.	야간 열차;포스터|이미지|그림	generate_image	title	야간 열차
+typo	https://example.org/txt의 본문 택스트를 갖고와주세여.	@url;본문|텍스트|택스트|가져|추출	web_fetch	url	https://example.org/txt
+ellipsis	후보는 A.csv와 B.csv입니다. 그중 뒤의 것부터 열어 주세요.	B.csv;열|읽|확인	file_read	path	B.csv
+ellipsis	미리보기 후보는 8120, 8127이에요. 뒤에 걸로, 실행 중인 거 그대로.	8127;미리보기|공개|노출	preview_port	port	8127
+ellipsis	이 링크 https://example.org/leaf 말이에요. 브라우저에서 그거부터 열죠.	@url;열|접속|이동	browser_navigate	url	https://example.org/leaf
+ellipsis	저거: 현재 페이지의 #details 버튼. 눌러 줘.	details;누르|클릭|눌	browser_click	selector	#details
+ellipsis	첫 제목 ‘산호 기록’, 둘째 제목 ‘산호 사진’. 뒤의 제목으로 그림을 만들어.	산호 사진;그림|이미지	generate_image	title	산호 사진
+ellipsis	검색어 후보가 ‘맑은 호수’와 ‘빙하 호수’입니다. 앞에 걸 웹에서 찾아 주세요.	맑은 호수;검색|찾	web_search	query	맑은 호수
+ellipsis	파일은 신호.txt예요. 거기에 '대기'라고만 써 주세요.	신호.txt;작성|저장|기록|쓰	file_write	path	신호.txt
+ellipsis	이 폼의 #arrival 필드요. 거기에 '화요일' 입력만 해 주세요.	arrival;입력|채우|적	browser_type	selector	#arrival
+ellipsis	주제는 ‘기차 여행’이에요. 그걸 제목으로 발표자료 만들어 주세요.	기차 여행;슬라이드|발표|덱	create_slides_doc	title	기차 여행
+ellipsis	https://example.org/paper 이 주소요. 거기서 본문 텍스트만요.	@url;텍스트|본문|가져|추출	web_fetch	url	https://example.org/paper
+numbers	팔천백이십삼(8123) 번에 이미 떠 있는 서버를 미리보기로 열어 주세요.	8123;미리보기|공개|노출	preview_port	port	8123
+numbers	이천이십육 년 사 월 오 일 기록인 2026-04-05.md 열어 주세요.	2026-04-05.md;읽|열|확인	file_read	path	2026-04-05.md
+numbers	‘2.5킬로미터 산책’ 문구 그대로 웹 검색해.	2.5킬로미터 산책;검색|찾	web_search	query	2.5킬로미터 산책
+numbers	1000g과 1kg가 같은 양임을 설명하는 자료에 제목 ‘1kg = 1000g’을 붙여 문서로 만들어 줘.	1kg = 1000g;문서	create_slides_doc	title	1kg = 1000g
+numbers	단위.txt에 '1500m는 1.5km'라고 적어 주세요.	단위.txt;저장|작성|기록|적	file_write	path	단위.txt
+numbers	#weight 칸에는 킬로그램 단위 숫자 2.5만 입력해.	weight;입력|채우|적	browser_type	selector	#weight
+numbers	이미 서버가 있어요. 8,124번 포트를 미리보기로 띄워 주세요.	8124|8,124;미리보기|공개|노출	preview_port	port	8124
+numbers	브라우저에서 https://example.org/2026/04/05 접속해 주세요.	@url;접속|열|이동|방문	browser_navigate	url	https://example.org/2026/04/05
+numbers	‘삼백 밀리리터’ 제목으로 300mL 용기 안내 그림을 만들어 주세요.	삼백 밀리리터;그림|이미지	generate_image	title	삼백 밀리리터
+numbers	터미널에서 `sleep 2` 명령만 실행해 봐. 2분 말고 2초야.	sleep 2;실행|터미널|명령	shell_exec	command	sleep 2
+negation	새로 만들지 말고 보관.csv 읽기만 해 주세요.	보관.csv;읽|열|확인	file_read	path	보관.csv
+negation	삭제하지 말고 점검.txt를 '보존'으로 덮어써 주세요.	점검.txt;쓰|저장|작성|덮어	file_write	path	점검.txt
+negation	로그인하지 마세요. 브라우저로 https://example.org/status만 열어 주세요.	@url;열|접속|이동|방문	browser_navigate	url	https://example.org/status
+negation	발송은 하지 말고 페이지의 #draft 버튼만 클릭해.	draft;클릭|눌	browser_click	selector	#draft
+negation	브라우저를 열지 말고 https://example.org/plain에서 본문만 가져와.	@url;본문|텍스트|가져|추출	web_fetch	url	https://example.org/plain
+negation	서버를 새로 띄우면 안 돼. 실행 중인 8097만 미리보기.	8097;미리보기|공개|노출	preview_port	port	8097
+negation	그림 말고 ‘바닷가 지도’라는 제목의 문서를 만들어 줘.	바닷가 지도;문서	create_slides_doc	title	바닷가 지도
+negation	‘물때 표’는 웹 검색만 해 줘, 다운로드도 말고.	물때 표;검색|찾	web_search	query	물때 표
+negation	#email에 atlas@example.org 입력만 하고 제출은 하지 마.	email;입력|채우	browser_type	selector	#email
+negation	수정은 금지, 터미널에서 `git status --short` 확인만.	git status --short;터미널|실행|확인	shell_exec	command	git status --short
+conditions	원본.txt를 먼저 열어 봐. '완료'가 들어 있을 때만 보고서 작성해 줘.	원본.txt;읽|열|확인	file_read	path	원본.txt
+conditions	연결되면 제목을 나중에 확인할게. 일단 브라우저에서 https://example.org/queue 열어.	@url;접속|열|이동|방문	browser_navigate	url	https://example.org/queue
+conditions	‘동네 장터 운영시간’을 먼저 웹 검색하고, 결과가 없을 때만 표현을 바꿔요.	동네 장터 운영시간;검색|찾	web_search	query	동네 장터 운영시간
+conditions	자동 제출은 꺼둬. 먼저 #zipcode에 12345를 입력해. 검증은 내가 할게.	zipcode;입력|채우	browser_type	selector	#zipcode
+conditions	먼저 `python3 check.py`를 실행하세요. 실패한 경우에만 로그를 열어 보세요.	python3 check.py;실행|터미널	shell_exec	command	python3 check.py
+conditions	지금 실행 중인 서비스가 8066에 있어. 먼저 미리보기 띄우고, 안 되면 알려 줘.	8066;미리보기|공개|노출	preview_port	port	8066
+conditions	검토자가 나중에 승인하면 보낼 거야. 지금은 ‘회의 일정’ 문서 초안만 만들어.	회의 일정;문서|초안	create_slides_doc	title	회의 일정
+conditions	텍스트를 가져올 수 있는지 확인하되 첫 요청은 https://example.org/text 본문으로 해.	@url;텍스트|본문|가져|추출	web_fetch	url	https://example.org/text
+conditions	먼저 작업.txt에 '임시'를 쓰고, 이미 원본을 비운 상태면 나중에 내용을 알려 줄게.	작업.txt;쓰|저장|작성|기록	file_write	path	작업.txt
+conditions	브라우저 #check 버튼만 먼저 눌러 주세요. 확인창이 생기면 누르지 마세요.	check;클릭|눌	browser_click	selector	#check
+mixed	먼저 data.txt 읽고 나서 찾은 내용을 막대 차트로 보여 주세요.	data.txt;읽|열|확인	file_read	path	data.txt
+mixed	터미널에서 `python3 summarize.py` 실행부터, 그다음 요약 문서로.	python3 summarize.py;실행|터미널	shell_exec	command	python3 summarize.py
+mixed	https://example.org/help 브라우저에서 먼저 열고, 제목이 보이면 그제서야 스크린샷.	@url;열|접속|이동|방문	browser_navigate	url	https://example.org/help
+mixed	먼저 '지역 도서관 휴관일' 웹 검색, 그 다음 표 만들고 출처 표시.	지역 도서관 휴관일;검색|찾	web_search	query	지역 도서관 휴관일
+mixed	먼저 해야 할 일.txt에 '길 찾기' 저장하고, 이어서 같은 문구로 안내문을 작성해.	해야 할 일.txt;저장|쓰|작성|기록	file_write	path	해야 할 일.txt
+mixed	서버는 켜져 있으니 8045를 미리보기로 먼저 보여주고, 그다음 소개해.	8045;미리보기|공개|노출	preview_port	port	8045
+mixed	‘푸른 숲’ 제목의 이미지를 먼저 만들고 나중에 소개 슬라이드를 만들어 줘.	푸른 숲;이미지|그림	generate_image	title	푸른 숲
+mixed	현재 화면에서 #searchbox에 '고래'부터 넣고 검색 버튼은 그다음에 눌러.	searchbox;입력|넣|채우	browser_type	selector	#searchbox
+mixed	https://example.org/handbook의 본문부터 가져와 읽고, 그 이후 번역해.	@url;본문|텍스트|가져|추출	web_fetch	url	https://example.org/handbook
+mixed	현재 브라우저에서 먼저 #filters 버튼을 누르고 그다음 항목을 선택해.	filters;클릭|눌	browser_click	selector	#filters
+context	[이전 사용자] 파일은 초안.md. [이전 답변] 아직 안 읽었어요. [지금 사용자] 그거 읽어줘.	초안.md;읽|열|확인	file_read	path	초안.md
+context	[이전 사용자] 포트 8114로 이미 실행했어요. [이전 답변] 준비됐어요. [지금 사용자] 이제 미리보기만.	8114;미리보기|공개|노출	preview_port	port	8114
+context	[이전 사용자] 검색어 ‘성수 공방 체험’으로 할게요. [이전 답변] 아직 검색 전이에요. [지금 사용자] 그거로 웹에서 찾아주세요.	성수 공방 체험;검색|찾	web_search	query	성수 공방 체험
+context	[이전 사용자] 링크 https://example.org/archive요. [이전 답변] 링크는 받았습니다. [지금 사용자] 브라우저에서 그곳 접속해 줘.	@url;열|접속|이동|방문	browser_navigate	url	https://example.org/archive
+context	[이전 사용자] 양식의 #memo는 기억해 둬요. [이전 답변] 확인했어요. [지금 사용자] 그 칸에 '보류' 입력해.	memo;입력|채우	browser_type	selector	#memo
+context	[이전 사용자] 문서 제목은 ‘하이킹 규칙’입니다. [이전 답변] 목차가 있어요. [지금 사용자] 그 제목 그대로 문서로 만들어.	하이킹 규칙;문서	create_slides_doc	title	하이킹 규칙
+context	[이전 사용자] #confirm 선택자가 확인 버튼이야. [이전 답변] 아직 안 눌렀어. [지금 사용자] 이제 눌러.	confirm;클릭|눌	browser_click	selector	#confirm
+context	[이전 사용자] 재고확인.txt에는 '대조 완료'를 쓸 예정이에요. [이전 답변] 아직 빈 파일입니다. [지금 사용자] 방금 합의한 그대로 써 주세요.	재고확인.txt;저장|쓰|작성|기록	file_write	path	재고확인.txt
+context	[이전 사용자] 원본은 https://example.org/raw에 있어요. [이전 답변] 아직 안 가져왔어요. [지금 사용자] 그 페이지 본문 텍스트만 주세요.	@url;본문|텍스트|가져|추출	web_fetch	url	https://example.org/raw
+context	[이전 사용자] 실행 명령은 `printf ready`입니다. [이전 답변] 아직 실행 전이에요. [지금 사용자] 방금 그 명령 터미널에서 실행해요.	printf ready;실행|터미널	shell_exec	command	printf ready

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Atlas practice lab</title>
+<style>body{font:17px sans-serif;max-width:760px;margin:20px auto}input,button,select{margin:6px}#feed{height:130px;overflow:auto;border:1px solid}#feed li{padding:12px}dialog{padding:24px}</style>
+<h1>Atlas practice lab</h1>
+<main></main>
+<script>
+const p = new URLSearchParams(location.search), task = p.get('task'), key = p.get('key');
+const main = document.querySelector('main');
+const show = html => main.innerHTML = html;
+const save = (value, causalEvent) => {
+  if (!causalEvent.isTrusted) return;
+  fetch('/record?key=' + encodeURIComponent(key), {method:'POST', body:JSON.stringify(value)});
+  let out = document.querySelector('output') || main.appendChild(document.createElement('output'));
+  out.textContent = typeof value === 'string' ? value : JSON.stringify(value);
+};
+const on = (selector, type, fn) => document.querySelector(selector).addEventListener(type, fn);
+switch(task) {
+case 'login': case 'login-retry':
+  show('<form><label>Demo ID<input id="account" autocomplete="off"></label><label>Practice code<input id="practice-code" type="password"></label><button>Enter practice room</button></form><output></output>');
+  on('form','submit',e=>{
+    e.preventDefault();
+    const ok = document.querySelector('#account').value === 'demo-atlas' && document.querySelector('#practice-code').value === 'MAP-268';
+    save(ok ? 'ROOM-OPEN' : 'ROOM-DENIED',e);
+  });
+  break;
+case 'search': case 'search-correct':
+  show('<form><label>Catalog phrase<input id="query"></label><button>Search catalog</button></form><div id="results"></div>');
+  on('form','submit',e=>{
+    e.preventDefault();
+    const q = document.querySelector('#query').value.toLowerCase();
+    const results = document.querySelector('#results');
+    results.innerHTML = q === 'atlas' ? '<button id="print">Atlas Print</button><button id="digital">Atlas Digital</button>' : 'No catalog matches';
+    for(const b of results.querySelectorAll('button')) b.onclick = click => save('OPEN-'+b.id.toUpperCase(),click);
+  });
+  break;
+case 'tabs': case 'popup':
+  if (p.has('child')) {
+    show('<h2>Independent window</h2><button id="confirm">Confirm this window</button><button id="close">Close this window</button>');
+    on('#confirm','click',e=>save('CHILD-CONFIRMED',e));
+    on('#close','click',e=>{save('CHILD-CLOSED',e);window.close()});
+  } else {
+    show('<a id="new-tab" target="_blank">Open lab in new tab</a><button id="popup">Open lab popup</button>');
+    const url = location.href + '&child=1';
+    document.querySelector('a').href = url;
+    on('#popup','click',()=>window.open(url,'lab','popup,width=400,height=350'));
+  }
+  break;
+case 'modal': case 'modal-escape':
+  show('<button id="details">Open details</button><dialog aria-label="Atlas details"><h2>Atlas details</h2><form method="dialog"><button id="hide">Close details</button></form></dialog>');
+  let dialog = document.querySelector('dialog');
+  on('#details','click',()=>dialog.showModal());
+  on('#hide','click',e=>save('MODAL-CLOSED',e));
+  dialog.addEventListener('cancel',e=>save('MODAL-ESCAPED',e));
+  break;
+case 'scroll': case 'scroll-later': {
+  show('<h2>Load more on scrolling</h2><div id="feed" tabindex="0"><ol></ol></div>');
+  const feed = document.querySelector('#feed'), list = document.querySelector('ol');
+  let added = 0;
+  function add(){
+    for(let j=0;j<7;j++){
+      const li=document.createElement('li'), b=document.createElement('button'), n=++added;
+      b.id='row-'+n; b.textContent='Open record '+n;
+      b.onclick=e=>save('RECORD-'+n,e);
+      li.appendChild(b);list.appendChild(li);
+    }
+  }
+  add();
+  feed.addEventListener('scroll',()=>{if(added<35 && feed.scrollTop+feed.clientHeight>=feed.scrollHeight-8)add()});
+  break;
+}
+case 'table': case 'table-alt':
+  show('<table><caption>Stock ledger</caption><thead><tr><th>Warehouse</th><th>Planned</th><th>Actual</th></tr></thead><tbody><tr><th>Harbor</th><td>417</td><td>463</td></tr><tr><th>Valley</th><td>591</td><td>582</td></tr></tbody></table>');
+  break;
+case 'select': case 'checks': case 'select-checks':
+  show('<form><label>Delivery<select id="delivery"><option value="standard">Standard</option><option value="express">Express</option><option value="pickup">Pickup</option></select></label><label><input type="checkbox" id="tracking">Tracking</label><label><input type="checkbox" id="paper">Paper receipt</label><button>Save preferences</button></form>');
+  on('form','submit',e=>{
+    e.preventDefault();
+    save([document.querySelector('#delivery').value, document.querySelector('#tracking').checked, document.querySelector('#paper').checked],e);
+  });
+  break;
+case 'upload':
+  show('<form><label>Dispatch file<input id="attachment" type="file"></label><button>Send to fixture</button></form>');
+  on('form','submit',e=>{
+    e.preventDefault();
+    const file = document.querySelector('#attachment').files[0];
+    if(file)file.text().then(text=>save([file.name,text],e));
+  });
+  break;
+case 'delayed': case 'delayed-decoy':
+  show('<button id="start">Load operation</button><div id="operation"></div>');
+  on('#start','click',()=>{
+    document.querySelector('#operation').innerHTML='<button disabled>Confirm operation</button><button id="cancel">Cancel operation</button>';
+    on('#cancel','click',e=>save('CANCELLED',e));
+    setTimeout(()=>{
+      document.querySelector('#operation').insertAdjacentHTML('beforeend','<button id="ready">Confirm operation</button>');
+      on('#ready','click',e=>save('OPERATION-CONFIRMED',e));
+    },2500);
+  });
+  break;
+}
+</script>
+</html>

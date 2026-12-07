@@ -27,6 +27,7 @@ def serve():
     page.set_default_timeout(int(os.environ.get("MC_BROWSER_TIMEOUT_MS", "15000")))
 
     def act(a: dict) -> dict:
+        nonlocal page
         kind = a.get("action", "screenshot")
         out = {}
         if kind == "navigate":
@@ -36,10 +37,13 @@ def serve():
             r = page.goto(u, wait_until="domcontentloaded")
             out["status"] = r.status if r else None
         elif kind == "click":
+            context = getattr(page, "context", None)
             if a.get("selector"):
                 page.click(a["selector"])
             else:
                 page.mouse.click(float(a["x"]), float(a["y"]))
+            if getattr(page, "is_closed", lambda: False)() and context.pages:
+                page = context.pages[0]
             page.wait_for_load_state("domcontentloaded")
         elif kind == "type":
             page.fill(a["selector"], a.get("text", ""))
@@ -50,8 +54,45 @@ def serve():
         elif kind == "key":
             page.keyboard.press(str(a.get("key") or "Enter"))
         elif kind == "scroll":
-            page.mouse.move(float(a.get("x", 640)), float(a.get("y", 400)))
+            if a.get("selector"):
+                box = page.locator(a["selector"]).bounding_box()
+                if not box:
+                    raise ValueError("scroll target is not visible")
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            else:
+                page.mouse.move(float(a.get("x", 640)), float(a.get("y", 400)))
             page.mouse.wheel(0, float(a.get("dy", 400)))
+        elif kind == "inspect":
+            out["controls"] = page.locator(a.get("selector") or "body").evaluate("""root =>
+                Array.from(root.querySelectorAll('button,a,input,select,textarea,[role],[tabindex]'))
+                .filter(el => el.checkVisibility())
+                .slice(0, 30).map(el => ({
+                    tag: el.tagName.toLowerCase(), type: el.getAttribute('type'),
+                    label: (el.getAttribute('aria-label') || el.labels?.[0]?.innerText ||
+                            el.innerText || el.placeholder || '').trim().slice(0,80),
+                    selector: el.id ? '#' + CSS.escape(el.id) : null,
+                    disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
+                    options: el.tagName === 'SELECT' ? Array.from(el.options).slice(0,15).map(
+                        option => ({label:option.label,value:option.value})) : undefined
+                }))""")
+        elif kind in ("tabs", "tab"):
+            pages = page.context.pages
+            if kind == "tab":
+                index = int(a["index"])
+                if not 0 <= index < len(pages):
+                    raise ValueError("tab index is out of range; list tabs first")
+                page = pages[index]
+                page.bring_to_front()
+            out["tabs"] = [{"index": i, "url": p.url, "active": p == page} for i, p in enumerate(pages)]
+        elif kind == "select":
+            out["selected"] = page.locator(a["selector"]).select_option(str(a["value"]))
+        elif kind == "upload":
+            path = os.path.realpath(a["path"])
+            if not os.path.isfile(path) or os.path.commonpath([os.getcwd(), path]) != os.getcwd():
+                raise ValueError("upload requires an existing workspace file")
+            page.locator(a["selector"]).set_input_files(path)
+        elif kind == "wait":
+            page.locator(a["selector"]).first.wait_for(state="visible")
         elif kind == "back":
             page.go_back()
             page.wait_for_load_state("domcontentloaded")

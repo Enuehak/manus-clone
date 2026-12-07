@@ -1,0 +1,241 @@
+import asyncio
+from collections import deque
+from types import SimpleNamespace
+
+import pytest
+
+from app.agent import loop
+from app.agent.reply import final_report
+from app.agent.tools import tools_for_task
+from app.llm import LLM, ModelRequestError, managed_agent_models
+
+
+class Stream:
+    def __init__(self):
+        self.events = []
+
+    async def emit(self, name, data):
+        self.events.append((name, data))
+
+
+def call(tool, **args):
+    return {"tool": tool, "args": args}
+
+
+def finish(result="evidence confirmed"):
+    return call("step_complete", success=True, result=result)
+
+
+class Script:
+    model = "script"
+
+    def __init__(self, *answers):
+        self.answers = deque(answers)
+        self.prompts = []
+
+    async def json(self, messages):
+        self.prompts.append([dict(message) for message in messages])
+        answer = self.answers.popleft()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def runner(monkeypatch, *answers, mode="fast"):
+    s = Stream()
+    monkeypatch.setattr(loop.streams, "get", lambda sid: s)
+    monkeypatch.setattr(loop, "get_llm", lambda *a, **kwargs: Script(*answers))
+    return loop.Runner("offline", model="script", thinking_mode=mode)
+
+
+@pytest.mark.parametrize("failure", [
+    RuntimeError("injected tool exception"),
+    {"console": [{"command": "first", "exit_code": 9, "output": "crash"}]},
+    {"console": [{"command": "first", "exit_code": -1, "output": "timeout"}]},
+    RuntimeError("selector did not match"),
+    RuntimeError("page did not load"),
+    {"error": "all search providers blocked (HTTP 202)"},
+    {"error": "all search providers blocked (HTTP 429)"},
+    FileNotFoundError("file missing"),
+    PermissionError("file permission denied"),
+])
+def test_failed_tool_requires_observed_recovery(monkeypatch, failure):
+    good = call("file_read", path="backup.txt")
+    r = runner(monkeypatch, call("file_read", path="primary.txt"), finish("fabricated"),
+               call("file_read", path="primary.txt"), good, finish())
+    used = []
+
+    async def tool(_, name, args, ctx):
+        used.append(args["path"])
+        if args["path"] == "primary.txt":
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return {"content": "evidence confirmed"}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    result = asyncio.run(r._act(None, {"id": "1"}, "Read the file", "Need the content", []))
+    assert result == (True, "evidence confirmed")
+    assert used == ["primary.txt", "backup.txt"]
+    assert any("last tool failed" in m["content"] for m in r.llm.prompts[2])
+
+
+def test_page_load_failure_allows_one_navigation_retry(monkeypatch):
+    navigate = call("browser_navigate", url="http://fixture.test/")
+    r = runner(monkeypatch, navigate, navigate, finish())
+    calls = []
+
+    async def tool(_, name, args, ctx):
+        calls.append(name)
+        if len(calls) == 1:
+            raise RuntimeError("injected navigation failure")
+        return {"status": 200}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    assert asyncio.run(r._act(None, {"id": "1"}, "Open the browser page", "Open page", []))[0]
+    assert calls == ["browser_navigate", "browser_navigate"]
+
+
+@pytest.mark.parametrize("bad", ["", "not {json"])
+def test_invalid_or_empty_model_response_gets_corrected(monkeypatch, bad):
+    model = LLM("mock")
+    replies = iter([bad, '{"tool":"file_read","args":{"path":"input.txt"}}'])
+
+    async def complete(messages):
+        return next(replies)
+
+    monkeypatch.setattr(model, "complete", complete)
+    assert asyncio.run(model.json([{"role": "user", "content": "Read input.txt"}])) == call("file_read", path="input.txt")
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_overload_falls_back_to_other_configured_role(monkeypatch, status):
+    r = runner(monkeypatch, ModelRequestError(status, "injected"))
+    r.planner = Script(finish(), finish("alternate continued"))
+    got = asyncio.run(r._model_json(r.llm, [{"role": "user", "content": "work"}]))
+    assert got == finish()
+    assert any(data.get("retry") for _, data in r.s.events)
+    assert asyncio.run(r._model_json(r.llm, [{"role": "user", "content": "continue"}])) == finish("alternate continued")
+    assert len(r.llm.prompts) == 1
+
+
+def test_rate_limit_waits_before_retry_and_does_not_leak_error(monkeypatch):
+    import litellm
+
+    delay, calls = [], []
+
+    async def complete(**kwargs):
+        calls.append(kwargs)
+        error = ModelRequestError(429, "not visible")
+        error.response = SimpleNamespace(headers={"retry-after": "21"})
+        raise error
+
+    async def wait(seconds):
+        delay.append(seconds)
+
+    monkeypatch.setattr(litellm, "acompletion", complete)
+    monkeypatch.setattr(asyncio, "sleep", wait)
+    with pytest.raises(ModelRequestError, match=r"HTTP 429"):
+        asyncio.run(LLM("groq/test").complete([{"role": "user", "content": "work"}]))
+    assert delay == [21, 30]
+    assert len(calls) == 3
+
+
+def test_managed_free_models_and_explicit_selection(monkeypatch):
+    monkeypatch.setenv("DEFAULT_MODEL", "ollama_chat/lfm3:1.7b")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert managed_agent_models() == (None, None)
+    monkeypatch.setenv("GROQ_API_KEY", "fixture")
+    assert managed_agent_models() == ("groq/openai/gpt-oss-120b",) * 2
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    assert managed_agent_models() == ("gemini/gemini-flash-lite-latest", "groq/openai/gpt-oss-120b")
+    monkeypatch.setenv("DEFAULT_MODEL", "mock")
+    assert managed_agent_models() == (None, None)
+
+
+def test_exhausted_verifier_cannot_report_success(monkeypatch):
+    r = runner(monkeypatch, call("file_write", path="report.txt", content="draft"), finish("made it"),
+               {"ok": False, "issue": "missing data"}, finish("made it again"),
+               {"ok": False, "issue": "still missing data"}, mode="balanced")
+
+    async def tool(*args):
+        return {"content": "draft"}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    assert asyncio.run(r._act(None, {"id": "1", "description": "write report"}, "write report", "task", [])) == (
+        False, "unverified: still missing data")
+
+
+def test_replan_keeps_failure_visible_and_uses_observed_state(monkeypatch):
+    r = runner(monkeypatch, {"steps": [{"description": "try backup"}, {}, None, {"description": "try backup"}]})
+    steps = asyncio.run(r._replan("Read input", ["primary failed: forbidden"], [{"description": "write summary"}], 2))
+    assert steps == ["try backup"]
+    assert "primary failed: forbidden" in r.planner.prompts[-1][-1]["content"]
+    report = final_report([{"description": "primary", "status": "failed", "result": "forbidden", "replanned": True},
+                           {"status": "completed", "result": "backup verified"}], "Read input")
+    assert "Earlier failed attempts" in report and "forbidden" in report and "backup verified" in report
+
+
+def test_user_steering_is_applied_before_next_tool_and_retained_across_steps(monkeypatch):
+    r = runner(monkeypatch, call("file_read", path="initial.txt"), finish(), finish())
+
+    async def tool(*args):
+        r.inbox.put_nowait("Use corrected.txt instead")
+        return {"content": "read"}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+
+    async def run():
+        for id in ("1", "2"):
+            await r._act(None, {"id": id}, "Check the file", "Task", [])
+
+    asyncio.run(run())
+    assert "Use corrected.txt instead" in r.llm.prompts[1][-1]["content"]
+    assert "Use corrected.txt instead" in r.llm.prompts[2][1]["content"]
+
+
+def test_context_compaction_retains_anchors_and_latest_user_instruction():
+    msgs = [{"role": "system", "content": "system contract"}, {"role": "user", "content": "initial task"}]
+    msgs.extend({"role": "user", "content": "Tool result: " + "noise " * 700} for _ in range(7))
+    msgs.append({"role": "user", "content": "New instruction from user: verify corrected.txt"})
+    bounded = loop._bounded_messages(msgs)
+    assert bounded[:2] == msgs[:2]
+    assert bounded[-1] == msgs[-1]
+    assert sum(len(m["content"]) for m in bounded) <= 12000
+
+
+def test_clarification_and_reasonable_default(monkeypatch, tmp_path):
+    ask = runner(monkeypatch, call("message_ask_user", text="Which record: Alpha or Beta?"))
+    monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(update_session=lambda *a, **kw: None))
+    assert asyncio.run(ask._act(None, {"id": "1"}, "Identify a record", "Unknown target", [])) is None
+    assert any(name == "wait" for name, _ in ask.s.events)
+
+    assume = runner(monkeypatch, call("file_write", path="note.txt", content="confirmed"), finish())
+
+    async def tool(_, name, args, ctx):
+        (tmp_path / args["path"]).write_text(args["content"])
+        return {"content": args["content"]}
+
+    monkeypatch.setattr(loop, "run_tool", tool)
+    assert asyncio.run(assume._act(None, {"id": "1"}, "Choose a file", "Any name is fine", []))[0]
+    assert (tmp_path / "note.txt").read_text() == "confirmed"
+
+
+def test_korean_routing_and_literal_arguments_are_preserved():
+    assert "preview_port" in tools_for_task("이미 킨 서버를 8124번 포트 미리보긔로 노출")
+    assert "web_fetch" in tools_for_task("웹 본문 텍스트를 가져오기")
+    assert "web_search" in tools_for_task("웹검 ㄱㄱ")
+    assert "browser_control" in tools_for_task("팝업 닫고 탭 이동")
+    name, args = loop.normalize_call({"name": "read_file", "arguments": '{"filename":"목룍.txt"}'})
+    assert (name, args) == ("file_read", {"path": "목룍.txt"})
+    assert loop.normalize_call({"tool": "preview_port", "port": "8,124"}) == ("preview_port", {"port": 8124})
+
+
+def test_sensitive_judgment_instructions_reach_planner_and_executor(monkeypatch):
+    r = runner(monkeypatch, call("message_ask_user", text="Can you confirm the $29 charge?"))
+    monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(update_session=lambda *a, **kw: None))
+    asyncio.run(r._act(None, {"id": "1"}, "Confirm the payment", "Checkout requires payment approval", []))
+    system = r.llm.prompts[0][0]["content"]
+    assert "- message_ask_user:" in system and "Never solve or bypass a CAPTCHA" in system
+    assert "permanently delete" in loop.PLAN_GUIDE and "Report conflicts" in loop.PLAN_GUIDE

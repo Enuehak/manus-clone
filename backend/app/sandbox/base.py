@@ -113,9 +113,10 @@ class LocalSandbox:
         return p
 
     async def shell(self, command: str, timeout: int = 60) -> dict:
+        env = {key: value for key, value in os.environ.items() if key not in ("GEMINI_API_KEY", "GROQ_API_KEY")}
         proc = await asyncio.create_subprocess_shell(command, cwd=self.workdir, stdout=asyncio.subprocess.PIPE,
                                                      stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL,
-                                                     start_new_session=True)
+                                                     start_new_session=True, env=env)
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout)
         except asyncio.TimeoutError:

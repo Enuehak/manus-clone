@@ -7,6 +7,8 @@ text is normalised here: `​<think>` blocks, prose before the JSON, markdown fe
 single quotes, and JSON cut off mid-object.
 """
 from __future__ import annotations
+import asyncio
+import os
 import contextvars
 import json, re, time
 from .config import settings
@@ -170,6 +172,13 @@ def clean_messages(messages: list[dict]) -> list[dict]:
 _WANT_JSON: contextvars.ContextVar[bool] = contextvars.ContextVar("want_json", default=False)
 
 
+class ModelRequestError(RuntimeError):
+    def __init__(self, status_code, kind):
+        self.status_code = status_code
+        super().__init__(f"Model request failed (HTTP {status_code})" if status_code else
+                         f"Model request failed ({kind})")
+
+
 class LLM:
     def __init__(self, model: str | None = None, api_key: str | None = None, api_base: str | None = None,
                  provider: str | None = None):
@@ -196,15 +205,30 @@ class LLM:
         import litellm
         litellm.drop_params = True  # a provider that rejects temperature/response_format must not fail the run
         base = dict(model=self.model, messages=clean_messages(messages), api_key=self.api_key,
-                    api_base=self.api_base, timeout=settings.llm_timeout, num_retries=1)
+                    api_base=self.api_base, timeout=settings.llm_timeout, num_retries=0)
         t0 = time.time()
-        try:
-            r = await litellm.acompletion(**base, **self._extra(want_json))
-        except Exception as e:
-            if "think" not in str(e).lower() or self._no_think_flag:
-                raise
-            self._no_think_flag = True  # this model rejects the think flag: never send it again
-            r = await litellm.acompletion(**base, **self._extra(want_json))
+        rate_retries = 0
+        while True:
+            try:
+                r = await litellm.acompletion(**base, **self._extra(want_json))
+                break
+            except Exception as e:
+                status = getattr(e, "status_code", None)
+                if status == 429 and rate_retries < 2:
+                    response = getattr(e, "response", None)
+                    fallback = 15 * 2 ** rate_retries
+                    try:
+                        delay = max(fallback, float(response.headers.get("retry-after", fallback))) if response is not None else fallback
+                    except (TypeError, ValueError):
+                        delay = fallback
+                    rate_retries += 1
+                    await asyncio.sleep(delay)
+                    continue
+                if self.model.startswith("ollama") and "think" in str(e).lower() and not self._no_think_flag:
+                    self._no_think_flag = True
+                    continue
+                # Provider errors can embed authenticated URLs or request bodies.
+                raise ModelRequestError(status, type(e).__name__) from None
         out = r.choices[0].message.content or ""
         if settings.llm_debug_log:  # raw replies for qa/eval_model.py; off by default
             try:
@@ -291,3 +315,11 @@ class MockLLM(LLM):
 def get_llm(model: str | None = None, **kw) -> LLM:
     m = model or settings.default_model
     return MockLLM() if m == "mock" else LLM(m, **kw)
+
+
+def managed_agent_models() -> tuple[str | None, str | None]:
+    if os.environ.get("DEFAULT_MODEL") not in (None, "", "ollama_chat/lfm3:1.7b"):
+        return None, None
+    planner = "gemini/gemini-flash-lite-latest" if os.environ.get("GEMINI_API_KEY") else None
+    executor = "groq/openai/gpt-oss-120b" if os.environ.get("GROQ_API_KEY") else None
+    return planner or executor, executor or planner
