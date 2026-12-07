@@ -1,5 +1,6 @@
 import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 
@@ -7,13 +8,27 @@ from ..config import settings
 
 
 def workspace_root() -> Path:
-    return Path(tempfile.gettempdir()) / f"mc-workspaces-{os.getuid()}"
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:
+        return Path.home() / ".mc-workspaces"
+    return Path(tempfile.gettempdir()) / f"mc-workspaces-{getuid()}"
+
+
+def _safe_root(root: Path) -> bool:
+    try:
+        info = root.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return False
+    getuid = getattr(os, "getuid", None)
+    return getuid is None or (info.st_uid == getuid() and not info.st_mode & 0o077)
 
 
 def new_workspace() -> str:
     root = workspace_root()
     root.mkdir(mode=0o700, exist_ok=True)
-    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+    if not _safe_root(root):
         raise PermissionError("unsafe local sandbox root")
     return tempfile.mkdtemp(prefix="mc-", dir=root)
 
@@ -22,7 +37,7 @@ def reap_directories(active: set[str], cutoff: float) -> None:
     from ..sandbox.base import kill_workspace_processes
 
     root = workspace_root()
-    if not root.is_dir() or root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+    if not _safe_root(root):
         return
     for path in root.glob("mc-*"):
         try:

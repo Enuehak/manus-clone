@@ -72,6 +72,20 @@ def test_cleanup_keeps_active_workspaces_and_only_reaps_owned_paths(tmp_path, mo
     assert list(preview) == ["active"]
 
 
+def test_local_sandbox_can_create_and_reap_workspace_without_getuid(tmp_path, monkeypatch):
+    monkeypatch.delattr(os, "getuid", raising=False)
+    monkeypatch.setattr(workspaces.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(base, "kill_workspace_processes", lambda *args, **kwargs: None)
+
+    box = base.LocalSandbox("worker")
+    path = workspaces.Path(box.workdir)
+    assert path.parent == tmp_path / ".mc-workspaces"
+    assert path.is_dir()
+    os.utime(path, (900, 900))
+    workspaces.reap_directories(set(), 1000)
+    assert not path.exists()
+
+
 def test_backup_is_valid_and_retains_only_newest(tmp_path, monkeypatch):
     path = str(tmp_path / "app.db")
     directory = tmp_path / "backup"
