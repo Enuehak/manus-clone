@@ -3,10 +3,10 @@ import argparse
 import asyncio
 import json
 import os
-import shlex
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 from .tasks import PROBLEMS
@@ -17,8 +17,12 @@ from checkpoint import completed, record
 from run import MODELS, Quota, load_runner, provider
 
 HARNESS = """import json, sys
+from pathlib import Path
+source, inputs = json.load(sys.stdin)
+Path("solution.py").write_text(source, encoding="utf-8")
+sys.path.insert(0, "/tmp")
 from solution import solve
-print(json.dumps([solve(*args) for args in json.loads(sys.argv[1])]))
+print(json.dumps([solve(*args) for args in inputs]))
 """
 
 
@@ -33,9 +37,30 @@ async def grade(problem, sbx):
     if not problem.cases:
         return canonical(json.loads((await sbx.read("answer.json"))["content"])) == canonical(problem.expected)
     inputs, expected = zip(*problem.cases)
-    cmd = f"python3 -B -c {shlex.quote(HARNESS)} {shlex.quote(json.dumps(inputs))}"
-    result = await sbx.shell(cmd, timeout=8)
-    return result["exit_code"] == 0 and canonical(json.loads(result["output"])) == canonical(list(expected))
+    source = (await sbx.read("solution.py"))["content"]
+    name = f"hard-grader-{uuid.uuid4().hex}"
+    proc = await asyncio.create_subprocess_exec(
+        "docker", "run", "--rm", "--pull=never", "--name", name, "-i",
+        "--network=none", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
+        "--workdir", "/tmp", "--user", "65534:65534", "--env", "HOME=/tmp",
+        "--cap-drop=ALL", "--security-opt", "no-new-privileges", "--pids-limit", "32",
+        "--memory", "128m", "--cpus", "1", "python:3.12-slim",
+        "timeout", "-k", "1", "8", "python3", "-IB", "-c", HARNESS,
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        output, _ = await asyncio.wait_for(proc.communicate(json.dumps([source, inputs]).encode()), 15)
+    except (TimeoutError, asyncio.CancelledError):
+        if proc.returncode is None:
+            proc.kill()
+        await proc.wait()
+        cleanup = await asyncio.create_subprocess_exec(
+            "docker", "rm", "-f", name, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        await cleanup.wait()
+        raise
+    if proc.returncode == 125:
+        raise OSError("isolated grader unavailable; check Docker and python:3.12-slim")
+    return proc.returncode == 0 and canonical(json.loads(output)) == canonical(list(expected))
 
 
 async def run(args, storage):
