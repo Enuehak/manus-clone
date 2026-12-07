@@ -314,10 +314,12 @@ defineExpose({ scroller })
 .date{padding:24px 0 8px;text-align:center;font-size:12px;line-height:18px;color:var(--text-3)}
 .row{display:flex;flex-direction:column}
 .row--user{align-items:flex-end;margin:24px 0 40px}
-.bubble--user{max-width:96%;background:#fff;border:0;border-radius:12px 12px 4px 12px;padding:12px}
+.bubble--user{max-width:90%;background:#fff;border:0;border-radius:12px 12px 4px 12px;padding:12px}
 .pending{opacity:.7}
 .msg{padding-top:12px}
 .bubble--user .md{margin-top:0}
+/* live: every link in a user message carries a 1em site icon + 4px gap (lucide "earth" as the neutral icon) */
+.bubble--user .md a::before{content:"";display:inline-block;width:1em;height:1em;margin-inline-end:4px;vertical-align:-2px;background:var(--icon-tertiary,#858481);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat}
 .agent__name{display:flex;align-items:center;gap:8px;height:26px;color:var(--text)}
 .agent__name .logo{font-size:15px;line-height:20px;color:var(--text);transform:translateY(-1px)}
 .agent__name .who{font-family:var(--font-serif);font-size:17px;line-height:26px;font-weight:700;letter-spacing:.1px}
