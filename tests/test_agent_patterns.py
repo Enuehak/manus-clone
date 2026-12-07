@@ -1,5 +1,8 @@
 import asyncio
 
+import pytest
+
+from app.agent import loop
 from qa.patterns.checks import (
     compaction_preserves_goal_and_latest_evidence,
     limits_stop_usage,
@@ -33,3 +36,32 @@ def test_context_compaction():
 
 def test_time_and_estimated_token_limits():
     asyncio.run(limits_stop_usage())
+
+
+@pytest.mark.parametrize("calls", [
+    [("browser_navigate", {"url": "https://example.invalid/first"}),
+     ("browser_inspect", {}), ("browser_click", {"index": 1}),
+     ("browser_inspect", {}), ("browser_click", {"index": 1}),
+     ("browser_navigate", {"url": "https://example.invalid/second"}),
+     ("browser_inspect", {}), ("browser_click", {"index": 1})],
+    [("file_read", {"path": "./note.txt"}), ("file_write", {"path": "note.txt", "content": "updated"}),
+     ("file_read", {"path": "./note.txt"})],
+])
+def test_dedup_allows_actions_on_refreshed_state(monkeypatch, calls):
+    recorded = []
+    turns = iter(calls + [("step_complete", {"success": True, "result": "done"})])
+
+    async def choose(*_):
+        name, args = next(turns)
+        return {"tool": name, "args": args}
+
+    async def perform(_, name, args, ctx):
+        recorded.append((name, args))
+        return {"text": f"observation {len(recorded)}"}
+
+    runner = loop.Runner(loop.get_db().create_session(), thinking_mode="fast")
+    monkeypatch.setattr(runner, "_json", choose)
+    monkeypatch.setattr(loop, "run_tool", perform)
+    monkeypatch.setattr(loop.settings, "max_turns_per_step", 10)
+    asyncio.run(runner._act(None, {"id": "1"}, "Inspect the browser and files", "", []))
+    assert recorded == calls

@@ -6,6 +6,7 @@ How much of that runs is set by the thinking mode (fast | balanced | deep, see t
 from __future__ import annotations
 import asyncio, json, re, time
 from contextlib import nullcontext
+from posixpath import normpath
 from ..config import settings
 from ..db import get_db
 from ..events import streams
@@ -153,6 +154,7 @@ class Runner:
         self._call_seq = 0
         self._had_takeover = False
         self._browser_epoch = 0
+        self._browser_index_epoch = 0
 
     async def resume_browser(self, sbx) -> bool:
         gate = self.takeover
@@ -464,7 +466,13 @@ class Runner:
                 if bad >= 3:
                     return incomplete("model could not produce a valid tool call (no tool)")
                 continue
-            key_args = (self._browser_epoch, args) if tool in ("browser_inspect", "browser_extract", "browser_screenshot") else args
+            key_args = args
+            if tool in ("browser_inspect", "browser_extract", "browser_screenshot"):
+                key_args = (self._browser_epoch, args)
+            elif tool.startswith("browser_") and args.get("index") is not None:
+                key_args = (self._browser_index_epoch, args)
+            elif tool == "file_read":
+                key_args = {"path": normpath(str(args.get("path", "")))}
             call_key = (tool, json.dumps(key_args, sort_keys=True, ensure_ascii=False, default=str))
             if call_key in self.calls:
                 worked, previous = self.calls[call_key]
@@ -554,6 +562,8 @@ class Runner:
                 continue
             if tool in ("browser_navigate", "browser_click", "browser_type", "browser_scroll") and not content.get("error"):
                 self._browser_epoch += 1
+            if tool in ("browser_navigate", "browser_inspect") and not content.get("error"):
+                self._browser_index_epoch += 1
             evidence = (evidence + [obs])[-3:]
             failed = obs.startswith("ERROR") or (isinstance(content, dict) and (
                 bool(content.get("error")) or content.get("exit_code") not in (None, 0)
@@ -566,6 +576,9 @@ class Runner:
                 await s.emit("agent_activity", {"kind": "retry", "step_id": st["id"], **tag})
             else:
                 facts = (facts + [obs])[-3:]
+                if tool == "file_write":
+                    path = normpath(str(args.get("path", "")))
+                    self.calls.pop(("file_read", json.dumps({"path": path}, ensure_ascii=False)), None)
             self.calls[call_key] = (not failed, obs)
             msgs.append({"role": "user", "content": f"Tool result: {obs}" + (
                 "\nDiagnose the failure from this observation. Change arguments, query, source or tool; do not repeat it."
