@@ -220,12 +220,14 @@ def _bounded_messages(messages: list[dict], budget: int = 12000) -> list[dict]:
     if sum(len(m["content"]) for m in messages) <= budget or len(messages) < 4:
         return messages
     head = messages[:2]
-    correction = next((i for i in range(len(messages) - 1, 1, -1)
-                       if messages[i]["role"] == "user" and messages[i]["content"].startswith("New instruction from user")),
-                      None)
-    latest_tool = next((i for i in range(len(messages) - 1, 1, -1)
-                        if messages[i]["role"] == "user" and messages[i]["content"].startswith("Tool result:")), None)
-    retained = {i: messages[i] for i in (correction, latest_tool) if i is not None}
+    def latest(prefix, after=1):
+        return next((i for i in range(len(messages) - 1, after, -1)
+                     if messages[i]["role"] == "user" and messages[i]["content"].startswith(prefix)), None)
+
+    correction = latest("New instruction from user")
+    latest_tool = latest("Tool result:")
+    verifier = latest("Verifier found", after=latest_tool if latest_tool is not None else 1)
+    retained = {i: messages[i] for i in (correction, latest_tool, verifier) if i is not None}
     left = max(0, budget - sum(len(m["content"]) for m in [*head, *retained.values()]))
     summary_budget = min(1600, left)
     left -= summary_budget

@@ -321,6 +321,17 @@ def test_context_compaction_preserves_latest_tool_result_when_anchors_fill_budge
     assert sum(len(m["content"]) for m in bounded) <= 12000
 
 
+def test_context_compaction_keeps_new_verifier_feedback_alongside_tool_evidence():
+    system = {"role": "system", "content": "contract"}
+    task = {"role": "user", "content": "task " * 1000}
+    correction = {"role": "user", "content": "New instruction from user: " + "context " * 900}
+    tool = {"role": "user", "content": "Tool result: The record contains an old value."}
+    verifier = {"role": "user", "content": "Verifier found an issue: check the revised record."}
+    old = {"role": "user", "content": "Tool result: obsolete"}
+    bounded = loop._bounded_messages([system, task, correction, old, tool, verifier])
+    assert bounded == [system, task, correction, tool, verifier]
+
+
 def test_clarification_and_reasonable_default(monkeypatch, tmp_path):
     ask = runner(monkeypatch, call("message_ask_user", text="Which record: Alpha or Beta?"))
     monkeypatch.setattr(loop, "get_db", lambda: SimpleNamespace(update_session=lambda *a, **kw: None))
