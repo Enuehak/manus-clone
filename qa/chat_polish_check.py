@@ -63,7 +63,7 @@ def run_desktop(browser):
     # (6) waiting state: skeleton first, then a status line that follows the run
     seen, sk = [], False
     t0 = time.time()
-    while time.time() - t0 < 30 and not p.locator('[data-test=tool-card][data-state=running]').count():
+    while time.time() - t0 < 30 and (len(seen) < 4 or not p.locator('[data-test=tool-card]').count()):
         sk = sk or p.locator('[data-test=skeleton]').count() == 1
         for tx in p.locator('[data-test=live-status] .livestat__txt, [data-test=thinking-status]').all_inner_texts():
             tx = tx.strip()
