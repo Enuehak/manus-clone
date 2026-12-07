@@ -10,6 +10,14 @@ ai-manus(MIT, github.com/Simpleyyt/ai-manus)의 WS 프로토콜(v2)과 Plan-Act 
 - `backend/app/alexa.py` Alexa 커스텀 스킬 웹훅(`POST /api/v1/alexa/webhook`): 누구 캔들에 연결한 알렉사가 이 에이전트에 질문하고 답을 읽어줍니다. 설정·연결은 `deploy/alexa/README.md`.
 - `frontend/API_CONTRACT.md` 프런트엔드용 이벤트/엔드포인트 계약.
 
+### Manus API v2 호환 계층
+
+- 백엔드의 `/v2/<method>`를 사용합니다. 프록시를 쓰는 경우 기존 `/api`와 별도로 `/v2`도 백엔드로 전달하세요. 프록시나 외부 URL을 쓰면 `PUBLIC_BASE_URL`을 설정하세요.
+- `APP_TOKEN`을 설정한 뒤 **Settings → Models → Manus API v2 keys**에서 키를 발급합니다. 키는 발급 때만 표시되며, 호출 시 `x-manus-api-key` 헤더에 넣습니다. 이 키는 모델 제공자 키와 별개입니다.
+- `file.upload` 응답의 `upload_url`에 파일을 PUT한 뒤 `file.id`를 사용합니다. 업로드·다운로드 URL은 만료되기 전까지 인증 수단이므로 프록시 액세스 로그 등에 남기지 마세요.
+- 완료와 입력 대기는 `task_stopped` 웹훅의 `stop_reason` (`finish` 또는 `ask`)으로 구분합니다. `webhook.publicKey`의 공개키로 공식 RSA-SHA256 서명을 검증하세요. 일반 질문에는 `task.sendMessage`를 사용하고, `task.confirmAction`은 등록된 승인 동작에만 사용합니다.
+- 이 앱은 단일 사용자입니다. Manus의 팀·외부 기기·커넥터·OAuth 서비스에 연결하지 않습니다.
+
 ## 한 번에 설치 (Red Hat Developer Sandbox)
 1. 이 폴더를 GitHub 저장소로 push → Actions가 `ghcr.io/<owner>/manus-clone-backend`, `-sandbox` 이미지를 빌드합니다. GitHub Packages에서 두 이미지를 **Public**으로 바꾸세요(아니면 pull secret 필요).
 2. 콘솔 우측 상단 "Copy login command"로 `oc login` 후:

@@ -6,6 +6,7 @@ import { detectProvider } from '../lib/provider.js'
 import { openPickerFor, syncActive, picker, TIER_IDS } from '../stores/tiers.js'
 import { t } from '../lib/i18n.js'
 import { watch } from 'vue'
+import ManusApiKeys from '../components/ManusApiKeys.vue'
 const key=ref(''),model=ref(''),base=ref(''),busy=ref(false),err=ref(''),ok=ref('')
 const models=ref([]),selected=ref(localStorage.getItem('model_id')||'builtin')
 const provider=computed(()=>detectProvider(key.value))
@@ -48,6 +49,7 @@ onMounted(load)
     <button class="btn" :disabled="!key.trim()||busy" @click="save" data-test="add-model">{{busy?'Checking…':'Add model'}}</button>
     <p v-if="err" class="err" role="alert" data-test="model-error">{{err}}</p>
     <p v-if="ok" class="okmsg" data-test="model-ok">{{ok}}</p>
+    <ManusApiKeys/>
   </section>
 </template>
 <style scoped>

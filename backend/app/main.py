@@ -15,10 +15,12 @@ from .agent.tools import live_input
 from .workers import distributed as dw
 from .workers import store as worker_store
 from .workers.security import redact, verify_signature
+from .manus_v2.router import router as manus_v2_router
 
 app = FastAPI(title="manus-clone backend")
 # Alexa custom skill (NUGU candle): no app token -- Alexa authenticates by skill id (ALEXA_SKILL_ID).
 app.include_router(alexa.router)
+app.include_router(manus_v2_router)
 
 
 def _auth_ok(headers, cookies) -> bool:
@@ -38,7 +40,8 @@ async def auth_mw(request: Request, call_next):
     # A share link IS the credential (an unguessable token, read-only, revocable); the token is checked
     # in the handler and only that session's events/files are served.
     shared = path.startswith("/api/v1/share/")
-    if path.startswith("/api/") and path != "/api/health" and not callback and not alexa_hook and not shared and not _auth_ok(request.headers, request.cookies):
+    key_management = path == "/api/manus-v2/keys" or path.startswith("/api/manus-v2/keys/")
+    if path.startswith("/api/") and path != "/api/health" and not callback and not alexa_hook and not shared and not key_management and not _auth_ok(request.headers, request.cookies):
         from fastapi.responses import JSONResponse
         return JSONResponse({"error": "unauthorized"}, 401)
     return await call_next(request)
@@ -435,10 +438,10 @@ async def _pump(ws: WebSocket, sid: str, last: int):
         s.unsubscribe(q)
 
 
-def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None) -> Runner:
+def _start_run(sid: str, text: str, model_id: str | None, thinking_mode: str | None, **options) -> Runner:
     model, kw = _llm_for(model_id, thinking_mode)
     r = runners[sid] = Runner(sid, model, kw, thinking_mode=thinking_mode)
-    r.task = asyncio.create_task(r.run(text))
+    r.task = asyncio.create_task(r.run(text, **options))
     return r
 
 

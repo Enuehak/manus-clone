@@ -165,6 +165,7 @@ class Runner:
         self.request_timeout: int | None = None
         self.distinct_request_timeouts = False
         self.preview_urls: dict[int, str] = {}
+        self.interactive = True
 
     def _plan_ev(self, steps: list[dict]) -> dict:
         return {"steps": steps, "thinking_mode": self.thinking.name}
@@ -175,21 +176,30 @@ class Runner:
             out.append(self.inbox.get_nowait())
         return out
 
-    async def run(self, message: str):
+    async def run(self, message: str, *, context="", prepare=None, extract=None, explicit_title=None,
+                  attachments=None, interactive=True):
         s, db = self.s, get_db()
         limits = {max(1, int(next(g for g in match.groups() if g))) for match in _REQUEST_TIMEOUT.finditer(message)}
         self.request_timeout = next(iter(limits)) if len(limits) == 1 else None
         self.distinct_request_timeouts = len(limits) > 1
+        self.interactive = interactive
         await s.emit("status_update", {"agent_status": "running"})
-        await s.emit("message", {"role": "user", "content": message})
+        user_event = {"role": "user", "content": message}
+        if attachments:
+            user_event["attachments"] = attachments
+        await s.emit("message", user_event)
         await s.emit("message", {"role": "assistant", "content": ack_for(message)})  # instant ack, no LLM
         await s.emit("model_selected", {"model": self.llm.model})
         db.update_session(self.sid, status="running")
         sbx = make_sandbox(self.sid)
         try:
             await s.emit("sandbox", await sbx.start())
+            if prepare:
+                await prepare(sbx)
             mem = "\n".join(m["content"] for m in relevant_memory(message, db.search_memory(message)))
             ctx = message + (f"\n\n{MEMORY_NOTE}\n{mem}" if mem else "")
+            if context:
+                ctx += "\n\n" + context
             mode = self.thinking
             cap = thinking.step_cap(mode, settings.max_steps)
             if settings.intent_expansion and mode.intent:
@@ -220,7 +230,7 @@ class Runner:
                 plan = await self._review_plan(plan, ctx, cap)
             steps = [{"id": str(x.get("id", i + 1)), "description": plan_text(x.get("description", "")), "status": "pending"}
                      for i, x in enumerate(plan.get("steps", [])[:cap])] or [{"id": "1", "description": message, "status": "pending"}]
-            title = sanitize(plan.get("title") or "", limit=120, fallback=message[:40]) or message[:40]
+            title = explicit_title or sanitize(plan.get("title") or "", limit=120, fallback=message[:40]) or message[:40]
             db.update_session(self.sid, title=title)
             await s.emit("title", {"title": title})
             if plan.get("message"):
@@ -248,7 +258,7 @@ class Runner:
                     f"- {label} ({port}): {url}" for port, url in self.preview_urls.items())
             await s.emit("message", {"role": "assistant", "content": summary})
             db.add_memory("task_result", f"{title}: {summary[:500]}", self.sid)
-            await s.emit("done", {})
+            await s.emit("done", {"structured_output": await extract(self.llm, summary)} if extract else {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")
         except Exception as e:  # keep failures in the log
@@ -404,6 +414,9 @@ class Runner:
                     await s.emit("message", {"role": "assistant", "content": note})
                 msgs.append({"role": "user", "content": "notified"}); continue
             if tool == "message_ask_user" and not sub:
+                if not self.interactive:
+                    msgs.append({"role": "user", "content": "This task is non-interactive. Continue with reasonable assumptions."})
+                    continue
                 await s.emit("message", {"role": "assistant", "content": sanitize(
                     args.get("text", ""), limit=1200, fallback="I need your help with one step before I can continue.")})
                 await s.emit("wait", {}); await s.emit("status_update", {"agent_status": "waiting"})
