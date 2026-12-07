@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from .config import settings
 from .db import get_db
 from .events import streams, envelope, parse_event_id
-from .agent.loop import Runner, ToolCtx, runners
+from .agent.loop import Runner, ToolCtx, USER_CANCELLATION, runners
 from .agent.media import DECK_JS
 from .models.providers import detect, verify, BadKey
 from .models import keychat, tiers as tiermod
@@ -404,7 +404,7 @@ async def session_delete(sid: str):
     get_db().delete_session(sid)
     runner = runners.pop(sid, None)
     if runner and runner.task and not runner.task.done():
-        runner.task.cancel()
+        runner.task.cancel(USER_CANCELLATION)
         await asyncio.gather(runner.task, return_exceptions=True)
     streams.drop(sid)
 
@@ -747,7 +747,7 @@ async def chat_ws(ws: WebSocket):
             elif t == "stop_session":
                 r = runners.get(sid)
                 if r and r.task and not r.task.done() and not r.cleaning_up:
-                    r.task.cancel()
+                    r.task.cancel(USER_CANCELLATION)
                     get_db().update_session(sid, status="completed")
                     await streams.get(sid).emit("done", {}); await streams.get(sid).emit("status_update", {"agent_status": "completed"})
                     db.update_session(sid, status="completed")

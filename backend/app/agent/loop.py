@@ -22,6 +22,8 @@ from .recovery import Budget, BudgetExceeded
 from .tools import TOOLS, TOOLKIT, SUBAGENT_TOOLS, browser, tools_for_task, run_tool, observation
 from .web import SearchBlocked
 
+USER_CANCELLATION = object()
+
 INTENT_SYS = ("INTENT. Expand the user's request into what they actually need: goals, constraints, edge_cases, "
               "assumptions, the implied_goal behind a short or partial instruction, and success_criteria (how a tool "
               "result would prove it is done). Reply JSON {goals,constraints,edge_cases,assumptions,implied_goal,success_criteria}.")
@@ -504,8 +506,9 @@ class Runner:
             await s.emit("done", {})
             await s.emit("status_update", {"agent_status": "completed"})
             db.update_session(self.sid, status="completed")
-        except asyncio.CancelledError:
-            bugs.record("task", "cancelled", impact=True)
+        except asyncio.CancelledError as exc:
+            if not exc.args or exc.args[0] is not USER_CANCELLATION:
+                bugs.record("task", "cancelled", impact=True)
             raise
         except Exception as e:  # keep failures in the log
             bugs.exception("agent", e)

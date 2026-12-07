@@ -4,7 +4,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from .. import share
-from ..agent.loop import runners
+from ..agent.loop import USER_CANCELLATION, runners
 from ..db import get_db
 from ..events import streams
 from . import agents, files, messages, pending, projects, store, structured, webhooks
@@ -359,7 +359,7 @@ async def list_tasks(request, data, _key):
 async def cancel(sid):
     runner = busy(sid)
     if runner:
-        runner.task.cancel()
+        runner.task.cancel(USER_CANCELLATION)
         await asyncio.gather(runner.task, return_exceptions=True)
 
 
