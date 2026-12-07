@@ -49,8 +49,10 @@ def test_schedule_replay_does_not_create_a_second_schedule(monkeypatch):
 @pytest.mark.parametrize("instruction,ok", [
     ("Run `pytest -q` and report the output.", True),
     ("Run pytest -q and report the output.", True),
+    ("Run pytest -q, then report the output.", True),
     ("Run `pytest -q tests/test_api.py` and report the output.", False),
     ("Run pytest -q tests/test_api.py and report the output.", False),
+    ("Run pytest -q tests/test_api.py, then report the output.", False),
     ("Fix the failing test, then run `pytest -q` and report the output.", False),
 ])
 def test_reporting_requested_command_output_is_not_claiming_it_passed(monkeypatch, instruction, ok):

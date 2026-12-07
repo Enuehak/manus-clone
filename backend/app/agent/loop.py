@@ -199,7 +199,7 @@ def _observed_command_failure(request: str, tool: str, args: dict, content: dict
         return None
     command = args.get("command")
     requested = re.search(
-        r"\b(?:run|execute)\s+(?:`([^`\n]+)`|([^`\n]+?))\s+and\s+"
+        r"\b(?:run|execute)\s+(?:`([^`\n]+)`|([^`\n]+?))(?:\s+and\s+|,\s*(?:then\s+)?)"
         r"(?:report|show|tell me|capture)\s+(?:the\s+)?(?:output|stdout|stderr|exit code|result)\b",
         request, re.I,
     )
