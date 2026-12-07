@@ -183,7 +183,7 @@ const doneOf = b => {
     if (tl?.function === 'file_write' && !tl.content?.error) add(base(tl.args?.path || tl.args?.file), null)
   }
   // generated images / decks are saved by their tools without being attached to a message
-  for (const g of tn.gen) add(g.title || base(String(g.url || '').split('?')[0]), null)
+  for (const g of tn.gen) files.push({ name: g.title || base(String(g.url || '').split('?')[0]), attachment: null })   // each is its own file, titles may repeat
   const total = tn.plan.length, done = tn.plan.filter(s => s.status === 'completed').length
   const elapsed = tn.start && tn.end ? fmtDuration(Math.max(0, tn.end - tn.start), props.ko) : ''
   const failed = tn.plan.some(s => s.status === 'failed')
