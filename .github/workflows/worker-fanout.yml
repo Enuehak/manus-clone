@@ -3,15 +3,12 @@ name: worker-fanout
 # Parallel fan-out of worker jobs: one matrix leg per payload, each on its own runner.
 #   inputs.fanout_id  id for this batch (run-name worker-fanout-<id>)
 #   inputs.jobs       JSON array of payloads, each {"job_id","mode","command",...,"runner_os"?}; no credentials
-# Scheduled every 2 hours on the default branch with qa/worker-jobs.json.
 # Also runs on a push to worker-run/** with the same array in qa/worker-jobs.json, for callers that can
 # push but hold no actions:write token.
 # Every leg uploads worker-result-<job_id>/result.json, the same contract as worker-dispatch.yml.
 run-name: "worker-fanout-${{ inputs.fanout_id || github.ref_name }}"
 
 on:
-  schedule:
-    - cron: '23 */2 * * *'
   push:
     branches: ["worker-run/**"]
   workflow_dispatch:
@@ -27,10 +24,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: worker-fanout-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   plan:
