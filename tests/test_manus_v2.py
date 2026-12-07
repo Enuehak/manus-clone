@@ -288,6 +288,33 @@ def test_retained_inputs_share_the_upload_quota(local, monkeypatch):
     assert local.put(pending_upload["upload_url"], content=b"123").status_code == 200
 
 
+def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch):
+    stage_file = messages.stage_file
+
+    async def limited_stage(sandbox, relative, stream):
+        if len(stream.read(5)) > 4:
+            raise OSError("Fixture sandbox storage limit exceeded")
+        stream.seek(0)
+        await stage_file(sandbox, relative, stream)
+
+    monkeypatch.setattr(messages, "stage_file", limited_stage)
+    fid = upload(local, "too-large.txt", b"12345")
+    sid = success(post(local, "task.create", message={"content": [{"type": "file", "file_id": fid}]}))["task_id"]
+    settled(local, sid, "error")
+    events = get_db().events_after(sid, 0)
+    assert any("Fixture sandbox storage limit exceeded" in e["data"].get("error", "") for e in events)
+
+    success(post(local, "task.sendMessage", task_id=sid, message={"content": "Continue without the file"}))
+
+    async def finish_turn():
+        await runners[sid].task
+        await asyncio.gather(*tasks._monitors)
+
+    local.portal.call(finish_turn)
+    assert get_db().get_session(sid)["status"] == "completed"
+    assert list(files.filepath("").glob("attachment_*")) == []
+
+
 def test_task_stop_and_delete(local, monkeypatch):
     from app.agent.loop import Runner
 

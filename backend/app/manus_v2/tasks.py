@@ -185,6 +185,11 @@ def launch(sid, turn):
 
     async def prepare(sandbox):
         await messages.stage(sandbox, staged)
+        if turn["attachments"]:
+            store.put("task_inputs", sid, previous + [
+                [name, path.name, mime] for name, path, mime in turn["attachments"]
+            ])
+            turn["temporary"].clear()
         await messages.stage_skills(sandbox, turn["bundles"])
 
     async def extract(llm, summary):
@@ -198,21 +203,19 @@ def launch(sid, turn):
         explicit_title=meta.get("explicit_title"), attachments=rows[len(previous):],
         interactive=meta.get("interactive_mode", True),
     )
-    if turn["attachments"]:
-        store.put("task_inputs", sid, previous + [
-            [name, path.name, mime] for name, path, mime in turn["attachments"]
-        ])
     get_db().update_session(sid, status="running")
-    job = asyncio.create_task(monitor(sid, runner, start_seq, request))
+    job = asyncio.create_task(monitor(sid, runner, turn, start_seq, request))
     _monitors.add(job)
     job.add_done_callback(_monitors.discard)
 
 
-async def monitor(sid, runner, start_seq, request):
+async def monitor(sid, runner, turn, start_seq, request):
     try:
         await runner.task
     except asyncio.CancelledError:
         return
+    finally:
+        cleanup(turn)
     async with lock(sid):
         session = get_db().get_session(sid)
         if not session or runners.get(sid) is not runner:
