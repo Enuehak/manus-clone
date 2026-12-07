@@ -10,6 +10,7 @@ Reports, measured only: valid-JSON rate of raw model replies, first-tool accurac
 Writes qa/runs/eval-<UTC>.json and the per-task frames next to it.
 """
 import argparse, asyncio, json, os, sys, time
+from contextlib import asynccontextmanager
 import websockets
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
@@ -45,6 +46,35 @@ MOCK_CALLS = [
 def pct(xs, p):
     xs = sorted(xs)
     return round(xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))], 2) if xs else None
+
+
+@asynccontextmanager
+async def mock_backend():
+    import socket
+    import tempfile
+    from unittest.mock import patch
+
+    import uvicorn
+    from app.config import settings
+
+    with tempfile.TemporaryDirectory() as data, socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        with patch.multiple(settings, data_dir=data, default_model="mock", sandbox_mode="local", ops_enabled=False), \
+                patch.dict(os.environ, {"SCHEDULER_ENABLED": "0"}):
+            server = uvicorn.Server(uvicorn.Config("app.main:app", log_level="warning", ws="websockets"))
+            task = asyncio.create_task(server.serve(sockets=[listener]))
+            try:
+                async with asyncio.timeout(20):
+                    while not server.started:
+                        if task.done():
+                            await task
+                            raise RuntimeError("Mock backend did not start")
+                        await asyncio.sleep(0.05)
+                yield f"ws://127.0.0.1:{port}/api/v1/ws/chat"
+            finally:
+                server.should_exit = True
+                await task
 
 
 async def one(ws_url, prompt, thinking, timeout, out_path):
@@ -138,8 +168,18 @@ if __name__ == "__main__":
     ap.add_argument("--raw", default="/tmp/llm-raw.jsonl")
     ap.add_argument("--thinking", default="")
     ap.add_argument("--mock", action="store_true")
+    ap.add_argument("--start-mock", action="store_true", help="Run the mock backend inside this process")
     ap.add_argument("--previous")
     ap.add_argument("--timeout", type=float, default=300)
     ap.add_argument("-n", type=int, default=10)
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "runs"))
-    sys.exit(asyncio.run(main(ap.parse_args())))
+    args = ap.parse_args()
+
+    async def run():
+        if args.start_mock:
+            args.mock = True
+            async with mock_backend() as args.ws:
+                return await main(args)
+        return await main(args)
+
+    sys.exit(asyncio.run(run()))

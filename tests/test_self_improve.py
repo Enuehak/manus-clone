@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -117,6 +118,59 @@ def test_guard_disallows_security_paths_and_existing_test_changes():
                  "backend/app/main.py", "backend/app/../app/config.py", "tests/test_existing.py"):
         assert not improve.allowed(path, new_test=True)
     assert improve.allowed("tests/test_self_fix_fixture.py", new_test=True)
+
+
+@pytest.mark.parametrize("new_regression", [False, True])
+def test_eval_regression_selected_and_measured_in_proposal(db, tmp_path, new_regression):
+    local = tmp_path / "base"
+    local.mkdir()
+    improve.git(local, "init", "-b", "main")
+    path = "backend/app/fixture.py"
+    (local / path).parent.mkdir(parents=True)
+    (local / path).write_text("COMPLETES = False\n")
+    improve.git(local, "add", "--", path)
+    improve.git(local, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "-c", "commit.gpgsign=false", "commit", "-m", "Seed")
+    early, regression, unrelated = improve.EVAL_CRITERIA[:3]
+    baseline = dict.fromkeys(improve.EVAL_CRITERIA, 1)
+    baseline[early] = 0
+    db.x("INSERT INTO improvement_attempts(id,started,status,before_score) VALUES('prev',0,'healthy',?)",
+         (json.dumps({"eval_scores": baseline}),))
+    db.x("INSERT INTO improvement_attempts(id,started,status) VALUES('eval',1,'running')")
+
+    class Model:
+        async def json(self, messages):
+            assert json.loads(messages[1]["content"])["target"] == {
+                "eval_criterion": regression, "observed": 0, "expected": 1}
+            return {"files": {path: "COMPLETES = True\n"}}
+
+    class Checks:
+        def run(self, repo, test=None):
+            assert repo != local and test is None
+            fixed = "True" in (repo / path).read_text()
+            scores = {**baseline, regression: int(fixed)}
+            if fixed and new_regression:
+                scores[unrelated] = 0
+            return improve.Score(0, 0, 1, 0, [], eval_scores=scores)
+
+    class Publisher:
+        def publish(self, repo, remote, base, branch, before, after, automerge):
+            assert not new_regression
+            body = improve.proposal_body(before, after)
+            assert f"| {regression} | 0 | 1 |" in body
+            assert "| Total passed | 18/20 | 19/20 |" in body
+            return "https://github.com/fixture/repo/pull/1", "pr"
+
+    coroutine = improve.attempt("eval", str(local), "main", improve.Editor(Model()), Checks(), Publisher(),
+                                patch_dir=tmp_path / "patches")
+    if new_regression:
+        with pytest.raises(improve.Reject, match="eval_failed"):
+            asyncio.run(coroutine)
+    else:
+        assert asyncio.run(coroutine) == ("pr", "https://github.com/fixture/repo/pull/1")
+    row, = db.x("SELECT * FROM improvement_attempts WHERE id='eval'")
+    assert row["target"] == f"eval:{regression}"
+    assert json.loads(row["after_score"])["eval_scores"][regression] == 1
 
 
 def test_scheduler_is_disabled_by_default_and_respects_daily_cap_and_breaker(db, monkeypatch):
