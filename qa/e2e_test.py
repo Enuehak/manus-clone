@@ -507,10 +507,11 @@ def image_generation_and_slide_deck_cards(c):
     """generate_image -> `image_generated` -> a real image card (SVG that loads) + the panel's Image tab;
     create_slides_doc -> `artifact` -> a deck preview card with the slide count."""
     p = c.page
-    start_task(p, script(['generate_image', {'prompt': 'revenue by channel', 'title': 'Revenue by channel',
+    sid = start_task(p, script(['generate_image', {'prompt': 'revenue by channel', 'title': 'Revenue by channel',
                                             'data': {'labels': ['Web', 'App', 'Shop'], 'values': [120, 84, 45]}}],
                          ['create_slides_doc', {'title': 'Q4 Plan',
-                                                'content': '## Where we are\n- 12k users\n- 4% paid\n\n## What ships\n- App v2\n- Team workspaces'}]))
+                                                'content': '## Where we are\n- 12k users\n- 4% paid\n\n## What ships\n- App v2\n- Team workspaces'}],
+                         ['create_slides_doc', {'kind': 'doc', 'title': 'Q4 Report', 'content': '# Quarterly results'}]))
     wait_done(p, 120000)
     img = p.locator('[data-test=gen-image]')
     expect(img).to_be_visible(timeout=15000)
@@ -518,7 +519,7 @@ def image_generation_and_slide_deck_cards(c):
     assert src.startswith('/api/v1/files/'), src
     assert img.evaluate('e=>e.complete && e.naturalWidth') >= 800, 'the generated image did not load'
     expect(p.locator('[data-test=gen-image-chart]')).to_be_visible()
-    card = p.locator('[data-test=deck-card]')
+    card = p.locator('[data-test=deck-card]', has_text='Q4 Plan')
     expect(card).to_be_visible()
     expect(card.locator('[data-test=deck-sub]')).to_have_text('2 slides · HTML')
     expect(card).to_contain_text('Where we are')
@@ -537,6 +538,65 @@ def image_generation_and_slide_deck_cards(c):
     expect(p.locator('[data-test=pc-tool]')).to_have_text('Image')
     expect(p.locator('[data-test=pc-image-img]')).to_be_visible()
     p.screenshot(path=f'{A.shots}/task-image-deck.png')
+
+    token = p.evaluate("sid => fetch('/api/v1/sessions/'+sid+'/share', {method: 'POST'}).then(r=>r.json()).then(j=>j.token)",
+                       sid)
+    share_api = f'/api/v1/share/{token}'
+    payload = p.evaluate('url => fetch(url).then(r=>r.json())', share_api)
+    image = next(f for f in payload['files'] if f['mime'].startswith('image/'))
+    slides, doc = [f for f in payload['files'] if f['mime'].startswith('text/html')]
+    assert len(payload['files']) == 3
+    assert not any(e['data'].get('attachments') for e in payload['events'])
+    mobile = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, is_mobile=True, has_touch=True, locale='ko-KR')
+    try:
+        q = mobile.new_page()
+        def open_files():
+            q.goto(BASE + '/#/share/' + token)
+            expect(q.locator('[data-test=replay-done]')).to_be_visible()
+            q.locator('[data-test=share-more]').tap()
+            q.locator('[data-test=share-header]').get_by_role('button', name='모든 파일 보기', exact=True).tap()
+            dialog = q.locator('[data-test=files-dialog]')
+            expect(dialog).to_be_visible()
+            return dialog
+
+        for file, heading in ((slides, 'Where we are'), (doc, 'Quarterly results')):
+            dialog = open_files()
+            assert dialog.locator('.fdrow').count() == 3, dialog.inner_text()
+            dialog.locator('.fdrow', has_text=file['name']).tap()
+            frame = q.frame_locator('[data-test=pc-deck-frame]')
+            rendered = frame.get_by_role('heading', name=heading)
+            expect(rendered).to_be_visible()
+            if file == slides:
+                rendered.tap()
+                second_slide = frame.get_by_role('heading', name='What ships')
+                expect(second_slide).to_be_visible()
+                q.set_viewport_size({'width': 800, 'height': 695})
+                expect(q.locator('[data-test=pc]')).not_to_have_class(re.compile(r'\bpc--sheet\b'))
+                expect(q.locator('[data-test=pc-editor]')).to_be_hidden(timeout=2000)
+                expect(second_slide).to_be_visible()
+                q.set_viewport_size({'width': 393, 'height': 695})
+                expect(q.locator('[data-test=pc]')).to_have_class(re.compile(r'\bpc--sheet\b'))
+                expect(second_slide).to_be_visible()
+            q.screenshot(path=f'{A.shots}/mobile-share-{file["name"]}.png')
+            q.locator('[data-test=pc-hide]').tap()
+
+        dialog = open_files()
+        dialog.locator('.fdrow', has_text=image['name']).tap()
+        opened = q.locator('[data-test=pc-image-img]')
+        expect(opened).to_be_visible()
+        q.wait_for_function("() => document.querySelector('[data-test=pc-image-img]')?.naturalWidth > 0")
+
+        # A file repeated as a message attachment keeps its label and appears only once.
+        payload['events'].append({'event': 'agent_message', 'data': {'attachments': [
+            {'filename': image['name'], 'asset': image['url'], 'title': 'Attached chart', 'type': 'image'}
+        ]}})
+        q.route('**' + share_api, lambda route: route.fulfill(json=payload))
+        q.goto('about:blank')
+        dialog = open_files()
+        assert dialog.locator('.fdrow').count() == 3, dialog.inner_text()
+        expect(dialog.locator('.fdrow', has_text='Attached chart')).to_be_visible()
+    finally:
+        mobile.close()
 
 
 @test
@@ -615,6 +675,83 @@ def mobile_task_layout(c):
             p.screenshot(path=f'{A.shots}/e2e-mobile-task-{w}.png')
         finally:
             ctx.close()
+
+
+@test
+def mobile_share_replay_and_computer_sheet(c):
+    ctx = c.ctx.browser.new_context(viewport={'width': 393, 'height': 695}, device_scale_factor=3,
+                                    is_mobile=True, has_touch=True, color_scheme='dark', locale='ko-KR')
+    try:
+        p = ctx.new_page()
+        errors = []
+        p.on('pageerror', lambda error: errors.append(str(error)))
+        p.goto(BASE + '/?demo=1#/share/demo')
+        replay = p.locator('[data-test=replay-done]')
+        expect(replay).to_be_visible()
+        for selector in ('share-badge', 'share-copy', 'share-show-computer', 'share-signin', 'computer'):
+            expect(p.locator(f'[data-test={selector}]')).to_be_hidden()
+
+        header = p.locator('[data-test=share-header]').bounding_box()
+        title = p.locator('[data-test=share-title]').bounding_box()
+        assert header == {'x': 0, 'y': 0, 'width': 393, 'height': 48}, header
+        assert title == {'x': 44, 'y': 13, 'width': 297, 'height': 22}, title
+        assert p.locator('[data-test=chat-scroll]').evaluate(
+            'e => Math.abs(e.scrollHeight - e.scrollTop - e.clientHeight) <= 1')
+        images = p.locator('.imgs .img')
+        expect(images).to_have_count(2)
+        first, second = [i.bounding_box() for i in images.all()]
+        assert first == {'x': 24, 'y': 0.5, 'width': 204, 'height': 204}, first
+        assert (second['x'], second['y'] - first['y']) == (24, 212), second
+        expect(images.first).to_have_css('border-top-color', 'rgba(255, 255, 255, 0.03)')
+        files = p.locator('[data-test=view-all-files]')
+        expect(files).to_have_text('모든 파일 보기')
+        files_box, chip = files.bounding_box(), p.locator('.fchip').bounding_box()
+        assert files_box['y'] == chip['y'] and files_box['x'] == chip['x'] + chip['width'] + 8
+        expect(p.locator('.fchip__meta')).to_have_text('마크다운 · 3.76 KB')
+        bar = p.locator('.bbar .done').bounding_box()
+        assert bar == {'x': 12, 'y': 592.5, 'width': 369, 'height': 90}, bar
+        p.screenshot(path=f'{A.shots}/e2e-mobile-share.png')
+
+        more = p.locator('[data-test=share-more]')
+        more.tap()
+        expect(more).to_have_attribute('aria-expanded', 'true')
+        p.locator('[data-test=share-header]').get_by_role('button', name='모든 파일 보기', exact=True).tap()
+        dialog = p.locator('[data-test=files-dialog]')
+        expect(dialog).to_be_visible()
+        assert dialog.locator('.fdrow').count() == 4
+        dialog.get_by_role('button', name='Close', exact=True).tap()
+        expect(dialog).to_be_hidden()
+
+        steps = p.locator('.planner .plan-header')
+        steps.tap()
+        expect(steps).to_have_attribute('aria-expanded', 'true')
+        expect(p.locator('.planner .step')).to_have_count(4)
+        steps.tap()
+        expect(steps).to_have_attribute('aria-expanded', 'false')
+
+        thumb = p.locator('[data-test=share-computer-thumb]')
+        thumb.tap()
+        sheet = p.get_by_role('dialog', name='Manus의 컴퓨터')
+        expect(sheet.locator('[data-test=pc-editor]')).to_be_visible()
+        assert sheet.bounding_box() == {'x': 0, 'y': 0, 'width': 393, 'height': 695}
+        expect(p.locator('[data-test=chat-col]')).to_have_attribute('inert', '')
+        p.screenshot(path=f'{A.shots}/e2e-mobile-share-computer.png')
+        sheet.locator('[data-test=pc-hide]').tap()
+        expect(sheet).to_be_hidden()
+        expect(thumb).to_be_focused()
+        assert p.locator('[data-test=chat-scroll]').evaluate(
+            'e => Math.abs(e.scrollHeight - e.scrollTop - e.clientHeight) <= 1')
+
+        replay.locator('[data-test=replay-again]').tap()
+        skip = p.locator('[data-test=replay-bar] [data-test=replay-live]')
+        expect(skip).to_have_text('결과로 이동')
+        skip.tap()
+        expect(replay).to_be_visible()
+        replay.locator('[data-test=replay-try]').tap()
+        p.wait_for_url(re.compile(r'#/\s*$'))
+        assert not errors, errors
+    finally:
+        ctx.close()
 
 
 def main():
