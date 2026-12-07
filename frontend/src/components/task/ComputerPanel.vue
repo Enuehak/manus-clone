@@ -48,7 +48,22 @@ function toolKind(f) {
   return f?.data?.content?.screenshot_url ? 'browser' : 'terminal'
 }
 const mode = ref('auto')                  // auto follows the running tool; a manual pick sticks
-const view = computed(() => (mode.value === 'auto' ? (current.value ? toolKind(current.value) : 'editor') : mode.value))
+// A file opened from the chat takes the panel over (image -> picture, anything else -> editor) until a tool or tab is picked.
+const openedSrc = computed(() => props.fileToOpen?.asset || props.fileToOpen?.url || '')
+const openedIsImage = computed(() => !!props.fileToOpen && (/^image\//.test(props.fileToOpen.mime || props.fileToOpen.content_type || '')
+  || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(props.fileToOpen.filename || '')))
+const openedText = ref('')
+watch(() => props.fileToOpen, a => {
+  openedText.value = ''
+  if (!a) return
+  mode.value = 'auto'
+  if (!openedIsImage.value && openedSrc.value) {
+    fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (props.fileToOpen === a) openedText.value = t }).catch(() => {})
+  }
+})
+const view = computed(() => (mode.value !== 'auto' ? mode.value
+  : props.fileToOpen ? (openedIsImage.value ? 'image' : 'editor')
+  : current.value ? toolKind(current.value) : 'editor'))
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
 const d = computed(() => current.value?.data || {})
 // The preview tab loads the last port the agent exposed (`preview` event) or the selected preview tool's url.
@@ -72,10 +87,11 @@ const fileContent = computed(() => d.value.content?.content ?? d.value.content?.
 const docText = computed(() => {
   if (props.fileToOpen) {
     const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(props.fileToOpen.filename))
-    if (t) return t.data.content.content
+    return t ? t.data.content.content : openedText.value
   }
   return fileContent.value
 })
+const madeSrc = computed(() => (props.fileToOpen && mode.value === 'auto' ? openedSrc.value : d.value.content?.url || ''))
 const base = p => String(p || '').split('/').pop()
 const verb = computed(() => {
   const f = (d.value.function || d.value.name || '').toLowerCase()
@@ -87,7 +103,8 @@ const verb = computed(() => {
   if (!current.value) return 'Idle'
   return 'Working'
 })
-const monoName = computed(() => (view.value === 'editor' ? base(filePath.value)
+const monoName = computed(() => (props.fileToOpen && mode.value === 'auto' ? (props.fileToOpen.title || props.fileToOpen.filename)
+  : view.value === 'editor' ? base(filePath.value)
   : view.value === 'browser' ? url.value
   : view.value === 'preview' ? previewUrl.value
   : view.value === 'web' ? (d.value.args?.query || d.value.args?.url || '')
@@ -189,7 +206,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         <div v-else class="pc__empty">No preview yet — the agent exposes a port with preview_port.</div>
       </div>
       <div v-else-if="view === 'image'" class="pc__img" data-test="pc-image">
-        <img v-if="d.content?.url" :src="d.content.url" :alt="d.content.title || 'Generated image'" class="pc__made" data-test="pc-image-img" />
+        <img v-if="madeSrc" :src="madeSrc" :alt="(fileToOpen && mode === 'auto' ? fileToOpen.filename : d.content?.title) || 'Generated image'" class="pc__made" data-test="pc-image-img" />
         <div v-else class="pc__empty">No image yet.</div>
       </div>
       <div v-else-if="view === 'deck'" class="pc__prev" data-test="pc-deck">
