@@ -31,6 +31,14 @@ CREATE TABLE IF NOT EXISTS memories(
 CREATE TABLE IF NOT EXISTS schedules(
   id TEXT PRIMARY KEY, prompt TEXT, interval_seconds INTEGER, next_run REAL, enabled INTEGER DEFAULT 1,
   last_session_id TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS personal_settings(
+  key TEXT PRIMARY KEY, value BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS personal_skills(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL, enabled INTEGER NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS referral_invites(
+  token TEXT PRIMARY KEY, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS referral_ledger(
+  token TEXT PRIMARY KEY, credits INTEGER NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS worker_nodes(
   id TEXT PRIMARY KEY, kind TEXT, endpoint TEXT, token_enc BLOB, max_concurrency INTEGER,
   tags TEXT, enabled INTEGER, options TEXT, insecure INTEGER, created REAL, updated REAL);

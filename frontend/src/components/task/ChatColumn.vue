@@ -79,7 +79,7 @@ const dateTs = computed(() => view.value.dateTs)
 const fmtDate = ts => {
   if (!ts) return ''
   const d = new Date(ts)
-  if (isKo) {
+  if (isKo.value) {
     const day = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric' }).format(d)
     const time = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' }).format(d)
     return `${day} ${time}`

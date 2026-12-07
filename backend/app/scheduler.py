@@ -28,6 +28,14 @@ def delete_schedule(sid: str) -> None:
     get_db().x("DELETE FROM schedules WHERE id=?", (sid,))
 
 
+def toggle_schedule(sid: str, enabled: bool) -> dict | None:
+    now = time.time()
+    rows = get_db().x("UPDATE schedules SET enabled=?, next_run=CASE "
+                      "WHEN ?=1 AND enabled=0 AND next_run<? THEN ?+interval_seconds ELSE next_run END "
+                      "WHERE id=? RETURNING *", (int(enabled), int(enabled), now, now, sid))
+    return dict(rows[0]) if rows else None
+
+
 async def tick(now: float | None = None) -> list[str]:
     """Start every due schedule. Returns the new session ids (tasks run in the background)."""
     from .agent.loop import Runner, runners

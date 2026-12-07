@@ -9,7 +9,7 @@ from .events import streams, envelope, parse_event_id
 from .agent.loop import Runner, ToolCtx, runners
 from .models.providers import detect, verify, BadKey
 from .models import keychat
-from . import crypto, scheduler, alexa, share as sharemod
+from . import crypto, scheduler, alexa, personal, share as sharemod
 from .sandbox.base import PREVIEWS, LIVE_SANDBOXES
 from .agent.tools import live_input
 from .workers import distributed as dw
@@ -19,6 +19,7 @@ from .workers.security import redact, verify_signature
 app = FastAPI(title="manus-clone backend")
 # Alexa custom skill (NUGU candle): no app token -- Alexa authenticates by skill id (ALEXA_SKILL_ID).
 app.include_router(alexa.router)
+app.include_router(personal.router)
 
 
 def _auth_ok(headers, cookies) -> bool:
@@ -87,6 +88,19 @@ def schedules_add(body: AddSchedule):
 @app.delete("/api/v1/schedules/{sid}")
 def schedules_delete(sid: str):
     scheduler.delete_schedule(sid); return {"ok": True}
+
+
+@app.get("/api/v1/schedules/status")
+def schedules_status():
+    return {"enabled": scheduler.enabled()}
+
+
+@app.patch("/api/v1/schedules/{sid}")
+def schedules_toggle(sid: str, body: personal.Enabled):
+    row = scheduler.toggle_schedule(sid, body.enabled)
+    if not row:
+        raise HTTPException(404, "no such schedule")
+    return row
 
 
 _HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-authorization",
@@ -293,6 +307,8 @@ async def sandbox_vnc(sid: str):
     sbx = LIVE_SANDBOXES.get(sid)
     if not sbx:
         raise HTTPException(404, "no live sandbox for this session (a computer exists only while the task runs)")
+    if not personal.computer_use_enabled():
+        raise HTTPException(403, "Computer Use is disabled")
     return await sbx.vnc_info()
 
 
@@ -315,6 +331,8 @@ async def sandbox_input(sid: str, body: InputBody):
     sbx = LIVE_SANDBOXES.get(sid)
     if not sbx:
         raise HTTPException(404, "no live sandbox for this session")
+    if not personal.computer_use_enabled():
+        raise HTTPException(403, "Computer Use is disabled")
     args = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
         return await live_input(sbx, args, ToolCtx(streams.get(sid), sid, "live", None))
