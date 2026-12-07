@@ -20,6 +20,10 @@ class Settings:
     # model layer
     default_model: str = field(default_factory=lambda: _env("DEFAULT_MODEL", "ollama_chat/lfm3:1.7b"))
     ollama_base_url: str = field(default_factory=lambda: _env("OLLAMA_BASE_URL", "http://ollama:11434"))
+    ollama_think: bool = field(default_factory=lambda: _env("OLLAMA_THINK", "0") == "1")
+    ollama_keep_alive: str = field(default_factory=lambda: _env("OLLAMA_KEEP_ALIVE", "30m"))
+    ollama_num_predict: int = field(default_factory=lambda: int(_env("OLLAMA_NUM_PREDICT", "1024")))
+    llm_debug_log: str = field(default_factory=lambda: _env("LLM_DEBUG_LOG", ""))
     llm_timeout: float = field(default_factory=lambda: float(_env("LLM_TIMEOUT", "180")))
 
     # agent

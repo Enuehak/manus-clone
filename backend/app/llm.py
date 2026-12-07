@@ -7,7 +7,8 @@ text is normalised here: `​<think>` blocks, prose before the JSON, markdown fe
 single quotes, and JSON cut off mid-object.
 """
 from __future__ import annotations
-import json, re
+import contextvars
+import json, re, time
 from .config import settings
 
 _THINK = re.compile(r"<think\b[^>]*>.*?</think\s*>", re.S | re.I)
@@ -166,6 +167,9 @@ def clean_messages(messages: list[dict]) -> list[dict]:
     return sys + out
 
 
+_WANT_JSON: contextvars.ContextVar[bool] = contextvars.ContextVar("want_json", default=False)
+
+
 class LLM:
     def __init__(self, model: str | None = None, api_key: str | None = None, api_base: str | None = None,
                  provider: str | None = None):
@@ -174,15 +178,52 @@ class LLM:
         self.provider = provider or (self.model.split("/", 1)[0] if "/" in self.model else "")
         if self.model.startswith("ollama") and not api_base:
             self.api_base = settings.ollama_base_url
+        self._no_think_flag = False
+
+    def _extra(self, want_json: bool) -> dict:
+        """Provider knobs. Ollama: hidden reasoning off (10x faster on CPU) and grammar-constrained JSON."""
+        if not self.model.startswith("ollama"):
+            return {}
+        kw: dict = {"keep_alive": settings.ollama_keep_alive, "num_predict": settings.ollama_num_predict}
+        if not settings.ollama_think and not self._no_think_flag:
+            kw["think"] = False
+        if want_json:
+            kw["format"] = "json"
+        return kw
 
     async def complete(self, messages: list[dict]) -> str:
+        want_json = _WANT_JSON.get()
         import litellm
         litellm.drop_params = True  # a provider that rejects temperature/response_format must not fail the run
-        r = await litellm.acompletion(model=self.model, messages=clean_messages(messages), api_key=self.api_key,
-                                      api_base=self.api_base, timeout=settings.llm_timeout, num_retries=1)
-        return r.choices[0].message.content or ""
+        base = dict(model=self.model, messages=clean_messages(messages), api_key=self.api_key,
+                    api_base=self.api_base, timeout=settings.llm_timeout, num_retries=1)
+        t0 = time.time()
+        try:
+            r = await litellm.acompletion(**base, **self._extra(want_json))
+        except Exception as e:
+            if "think" not in str(e).lower() or self._no_think_flag:
+                raise
+            self._no_think_flag = True  # this model rejects the think flag: never send it again
+            r = await litellm.acompletion(**base, **self._extra(want_json))
+        out = r.choices[0].message.content or ""
+        if settings.llm_debug_log:  # raw replies for qa/eval_model.py; off by default
+            try:
+                with open(settings.llm_debug_log, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"model": self.model, "json": want_json, "sys": base["messages"][0]["content"][:40],
+                                         "ms": int((time.time() - t0) * 1000),
+                                         "out": out}, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+        return out
 
     async def json(self, messages: list[dict]) -> dict:
+        tok = _WANT_JSON.set(True)
+        try:
+            return await self._json(messages)
+        finally:
+            _WANT_JSON.reset(tok)
+
+    async def _json(self, messages: list[dict]) -> dict:
         out = await self.complete(messages)
         got = repair_json(out)               # fences / think tags / trailing commas: no extra call
         if got is not None:
@@ -217,7 +258,7 @@ class MockLLM(LLM):
             if not done:
                 return json.dumps({"thought": "Working on sub-task", "tool": "code_exec",
                                    "args": {"language": "python", "code": f"print({task!r}.upper())"}})
-            out = json.loads(done[-1][len("Tool result: "):])["console"][0]["output"].strip()
+            out = json.loads(done[-1][len("Tool result: "):].split("\n")[0])["console"][0]["output"].strip()
             return json.dumps({"thought": "Sub-task done", "tool": "step_complete", "args": {"success": True, "result": out}})
         if script and "Run scripted tools" in sys:
             steps = json.loads(script.group(1))
