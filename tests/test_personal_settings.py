@@ -109,6 +109,24 @@ def test_automation_sanitizes_prompt_before_saving(personal):
     assert database.x("SELECT prompt FROM schedules")[0]["prompt"] == expected
 
 
+def test_pause_wins_before_schedule_dispatch_claim(personal, monkeypatch):
+    _, database = personal
+    sid = scheduler.add_schedule("Repeat fixture", interval_seconds=60)["schedule_id"]
+    execute = database.x
+
+    def pause_after_selection(sql, args=()):
+        rows = execute(sql, args)
+        if sql.startswith("SELECT id FROM schedules WHERE enabled=1"):
+            scheduler.toggle_schedule(sid, False)
+        return rows
+
+    monkeypatch.setattr(database, "x", pause_after_selection)
+    assert asyncio.run(scheduler.tick()) == []
+    row = scheduler.list_schedules()[0]
+    assert row["enabled"] == 0 and row["last_session_id"] is None
+    assert database.list_sessions() == []
+
+
 def test_computer_use_setting_gates_live_control(personal, monkeypatch):
     c, _ = personal
 

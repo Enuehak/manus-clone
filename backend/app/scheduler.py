@@ -43,13 +43,19 @@ async def tick(now: float | None = None) -> list[str]:
     from .agent.loop import Runner, runners
     now = now or time.time()
     started = []
-    for r in get_db().x("SELECT * FROM schedules WHERE enabled=1 AND next_run<=?", (now,)):
-        sess = get_db().create_session(title=f"Scheduled: {r['prompt'][:30]}")
-        iv = r["interval_seconds"] or 0
-        get_db().x("UPDATE schedules SET last_session_id=?, next_run=?, enabled=? WHERE id=?",
-                   (sess, now + iv if iv else r["next_run"], 1 if iv else 0, r["id"]))
+    db = get_db()
+    for r in db.x("SELECT id FROM schedules WHERE enabled=1 AND next_run<=?", (now,)):
+        sess = uuid.uuid4().hex[:16]
+        rows = db.x("UPDATE schedules SET last_session_id=?, "
+                    "next_run=CASE WHEN interval_seconds>0 THEN ?+interval_seconds ELSE next_run END, "
+                    "enabled=CASE WHEN interval_seconds>0 THEN enabled ELSE 0 END "
+                    "WHERE id=? AND enabled=1 AND next_run<=? RETURNING prompt", (sess, now, r["id"], now))
+        if not rows:
+            continue
+        prompt = rows[0]["prompt"]
+        db.create_session(title=f"Scheduled: {prompt[:30]}", sid=sess)
         run = runners[sess] = Runner(sess)
-        run.task = asyncio.create_task(run.run(r["prompt"]))
+        run.task = asyncio.create_task(run.run(prompt))
         started.append(sess)
     return started
 
