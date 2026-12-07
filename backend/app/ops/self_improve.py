@@ -236,13 +236,18 @@ class Checks:
                 'eval_scores=$(python -c \'import json; print(json.dumps(json.load(open("/tmp/eval/scores.json"))["scores"]))\'); fi; '
                 'printf "%s %s %s\\n%s\\n" "$py" "$build" "$eval_exit" "$eval_scores"; cat /tmp/result.xml'
             )
-            result = command(["docker", "run", "--rm", "--pull=never", "--read-only", "--network=none",
-                              "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                              "--user", "65532:65532", "--pids-limit", "256", "--memory", "3g", "--cpus", "2",
-                              "--tmpfs", "/tmp:rw,exec,nosuid,size=2g,mode=1777", "--shm-size=256m",
-                              "--mount", f"type=bind,source={snapshot},target=/source,readonly",
-                              "--entrypoint", "/bin/sh", self.image, "-c", script, "checks", test or "tests"],
-                             repo, timeout=900)
+            name = f"manus-improve-check-{uuid.uuid4().hex}"
+            try:
+                result = command(["docker", "run", "--rm", "--name", name, "--pull=never", "--read-only", "--network=none",
+                                  "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                                  "--user", "65532:65532", "--pids-limit", "256", "--memory", "3g", "--cpus", "2",
+                                  "--tmpfs", "/tmp:rw,exec,nosuid,size=2g,mode=1777", "--shm-size=256m",
+                                  "--mount", f"type=bind,source={snapshot},target=/source,readonly",
+                                  "--entrypoint", "/bin/sh", self.image, "-c", script, "checks", test or "tests"],
+                                 repo, timeout=900)
+            except subprocess.TimeoutExpired:
+                command(["docker", "rm", "-f", name], repo, timeout=30)
+                raise Reject("checks_timeout") from None
         header, score_line, xml = result.stdout.split(b"\n", 2) if result.stdout.count(b"\n") >= 2 else (b"", b"", b"")
         try:
             pytest, build, eval_exit = map(int, header.split())

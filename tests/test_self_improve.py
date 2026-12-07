@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 from types import SimpleNamespace
 import sys
 
@@ -177,6 +178,26 @@ def test_check_snapshot_readable_under_service_umask(tmp_path, monkeypatch):
         assert improve.Checks("fixture").run(tmp_path, "tests/test_fixture.py").ok
     finally:
         os.umask(old_umask)
+
+
+def test_timed_out_checks_remove_the_named_container(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(improve, "git", lambda *args: None)
+
+    def command(args, cwd, *, timeout):
+        calls.append((args, timeout))
+        if args[1] == "run":
+            raise subprocess.TimeoutExpired(args, timeout)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(improve, "command", command)
+    with pytest.raises(improve.Reject, match="^checks_timeout$"):
+        improve.Checks("fixture").run(tmp_path)
+    (run, limit), (cleanup, cleanup_limit) = calls
+    assert limit == 900
+    assert run[run.index("--name") + 1].startswith("manus-improve-check-")
+    assert cleanup == ["docker", "rm", "-f", run[run.index("--name") + 1]]
+    assert cleanup_limit == 30
 
 
 @pytest.mark.parametrize("new_regression", [False, True])
