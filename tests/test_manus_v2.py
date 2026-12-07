@@ -218,7 +218,7 @@ def test_url_attachment_rejects_short_disk_write(local, monkeypatch):
         {"type": "file", "file_url": "https://example.com/input.txt"},
     ]})
     failure(result, 500, "internal")
-    assert not list(files.filepath("").glob("attachment_*"))
+    assert not list(files.attachment_dir().glob("attachment_*"))
 
 
 def test_k8s_attachments_are_written_via_pod_exec(tmp_path):
@@ -260,7 +260,7 @@ def test_task_keeps_inputs_while_asking(local, monkeypatch, action):
         await runners[sid].task
         await asyncio.gather(*tasks._monitors)
 
-    sources = files.filepath("unused").parent
+    sources = files.attachment_dir()
     monkeypatch.setattr(messages, "remote_file", download)
     monkeypatch.setattr(messages, "stage", record_stage)
     fid = upload(local, "source.txt", original["source.txt"])
@@ -290,9 +290,10 @@ def test_task_keeps_inputs_while_asking(local, monkeypatch, action):
         assert resumed_contents == original
         assert not list(sources.iterdir())
     else:
-        assert sorted(path.read_bytes() for path in sources.iterdir() if path.name != fid) == sorted(original.values())
+        assert sorted(path.read_bytes() for path in sources.iterdir()) == sorted(original.values())
         success(post(local, "task.delete", task_id=sid))
-        assert list(sources.iterdir()) == [files.filepath(fid)]
+        assert not list(sources.iterdir())
+        assert files.filepath(fid).read_bytes() == original["source.txt"]
 
 
 def test_task_send_message_follow_up_and_agent_main(local):
@@ -351,7 +352,7 @@ def test_backend_startup_recovers_quota_from_lost_queued_inputs(local, monkeypat
     success(post(local, "task.sendMessage", task_id=sid, delivery_mode="queue", message=message))
     queued, = tasks._queued.pop(sid)
     orphan, = queued["temporary"]
-    retained, = set(files.filepath("").glob("attachment_*")) - {orphan}
+    retained, = set(files.attachment_dir().glob("attachment_*")) - {orphan}
     assert orphan.read_bytes() == retained.read_bytes() == b"1234"
 
     local.portal.call(tasks.cancel, sid)
@@ -361,6 +362,47 @@ def test_backend_startup_recovers_quota_from_lost_queued_inputs(local, monkeypat
         upload(restarted, "new.txt", b"12345")
         assert not orphan.exists()
         assert retained.read_bytes() == b"1234"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_startup_preserves_attachments_owned_by_another_database(local, monkeypatch, tmp_path, legacy):
+    message = {"content": [
+        {"type": "text", "text": 'MOCK_SCRIPT: [["message_ask_user",{"text":"Continue?"}]]'},
+        {"type": "file", "file_data": "data:text/plain;base64,MTIzNA=="},
+    ]}
+    sid = success(post(local, "task.create", agent_profile="lite", message=message))["task_id"]
+    settled(local, sid, "waiting")
+
+    async def finish_turn():
+        await runners[sid].task
+        await asyncio.gather(*tasks._monitors)
+
+    local.portal.call(finish_turn)
+    retained, = files.storage_dir().rglob("attachment_*")
+    original_db = get_db()
+    if legacy:
+        retained = retained.rename(files.storage_dir() / retained.name)
+    monkeypatch.setattr(settings, "database_url", f"sqlite:///{tmp_path / 'other.db'}")
+    set_db(None)
+    try:
+        with TestClient(app) as other:
+            other.headers["x-manus-api-key"] = issue(other)
+            monkeypatch.setattr(files, "MAX_STORAGE", 4)
+            assert retained.read_bytes() == b"1234"
+            upload(other, "new.txt", b"1234")
+    finally:
+        set_db(original_db)
+
+    monkeypatch.setattr(settings, "database_url", f"sqlite:///{original_db.path}")
+    set_db(None)
+    with TestClient(app) as restarted:
+        restarted.headers.update(local.headers)
+        success(post(restarted, "task.sendMessage", task_id=sid, message={
+            "content": 'MOCK_SCRIPT: [["step_complete",{"result":"Done"}]]',
+        }))
+        settled(restarted, sid)
+        restarted.portal.call(finish_turn)
+        assert not list(files.storage_dir().rglob("attachment_*"))
 
 
 def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch):
@@ -387,7 +429,7 @@ def test_failed_attachment_staging_does_not_poison_follow_up(local, monkeypatch)
 
     local.portal.call(finish_turn)
     assert get_db().get_session(sid)["status"] == "completed"
-    assert list(files.filepath("").glob("attachment_*")) == []
+    assert list(files.attachment_dir().glob("attachment_*")) == []
 
 
 def test_task_stop_and_delete(local, monkeypatch):

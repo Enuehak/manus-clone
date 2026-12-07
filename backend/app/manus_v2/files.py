@@ -37,6 +37,17 @@ def filepath(identifier):
     return parent / identifier
 
 
+def attachment_dir():
+    namespace = store.settings_value("attachment_namespace", lambda: store.new_id("db"))
+    return storage_dir() / namespace
+
+
+def attachment_filepath(identifier):
+    parent = attachment_dir()
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return parent / identifier
+
+
 def uploaded(fid):
     record = store.get("upload", fid)
     if not record or record["status"] != "uploaded" or record["expires"] <= store.now():
@@ -45,11 +56,16 @@ def uploaded(fid):
 
 
 def remove_orphaned_attachments():
-    paths = list(storage_dir().glob("attachment_*"))
-    if not paths:
+    root = storage_dir()
+    if not root.is_dir():
         return
+    directory = attachment_dir()
     retained = {source for inputs in store.entries("task_inputs") for _, source, _ in inputs}
-    for path in paths:
+    for source in retained:
+        legacy = root / source
+        if legacy.is_file() and not (directory / source).exists():
+            legacy.rename(attachment_filepath(source))
+    for path in directory.glob("attachment_*"):
         if path.name not in retained:
             path.unlink(missing_ok=True)
 
@@ -65,7 +81,7 @@ def check_storage(additional_bytes, *, purge_expired=False):
             store.take("upload", record["id"])
         else:
             active += record["bytes"]
-    for path in storage_dir().glob("attachment_*"):
+    for path in attachment_dir().glob("attachment_*"):
         try:
             active += path.stat().st_size
         except FileNotFoundError:
