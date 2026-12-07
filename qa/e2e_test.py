@@ -623,7 +623,7 @@ def manual_verification_code_pauses_until_submitted(c):
 def captcha_takeover_updates_to_framed_verification_code(c):
     p = c.page
     p.add_init_script("Object.defineProperty(navigator, 'language', {get: () => 'ko-KR'})")
-    fixture = """<button autofocus data-captcha onclick="this.remove(); frame.hidden = false">Continue</button>
+    fixture = """<button autofocus data-captcha onclick="this.remove(); document.getElementById('frame').hidden = false">Continue</button>
       <iframe id="frame" hidden srcdoc='<form><input autocomplete="one-time-code"></form>'></iframe>"""
     sid = start_task(p, script(['browser_navigate', {'url': 'data:text/html,' + quote(fixture)}]))
     card = p.locator('[data-test=activity-takeover]')
@@ -636,6 +636,7 @@ def captcha_takeover_updates_to_framed_verification_code(c):
     with p.expect_response(lambda r: r.url.endswith(f'/sandbox/{sid}/resume')) as early:
         p.get_by_role('button', name='인증 완료', exact=True).click()
     assert early.value.status == 409
+    p.screenshot(path=f'{A.shots}/framed-verification-ko.png')
 
 
 @test
