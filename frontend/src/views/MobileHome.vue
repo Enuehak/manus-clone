@@ -180,7 +180,7 @@ const navFill = p => { drawer.value = false; fill(p) }
     </div>
 
     <div ref="rail" class="tips" data-test="tips" @scroll.passive="onScroll">
-      <button v-for="(c, i) in tips" :key="i" class="tip" @click="c.act()">
+      <button v-for="(c, i) in tips" :key="i" class="tip" :class="{ pic: c.img }" @click="c.act()">
         <span class="tt">{{ t(c.text) }}</span>
         <img v-if="c.img" class="pic" :src="c.img" alt="" width="96" height="70"/>
         <span v-else class="art" :class="c.art"><i></i><i></i><i></i></span>
@@ -287,7 +287,8 @@ h1{margin:153px 0 0;height:32px;font-size:30px;line-height:32px;font-weight:400;
 .tip{flex:none;width:100%;height:98px;scroll-snap-align:start;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 34px 0 16px;background:var(--tip);border-radius:12px;text-align:left}
 .tt{max-width:170px;font-size:16px;line-height:22px;color:var(--fg)}
 .tip{position:relative}
-.pic{position:absolute;right:32px;top:16px;width:96px;height:70px;pointer-events:none}
+.tip.pic{padding-right:140px}
+.tip>.pic{position:absolute;right:32px;top:16px;width:96px;height:70px;pointer-events:none}
 .art{position:relative;flex:none;width:92px;height:64px;border-radius:8px;border:2px solid #111;background:linear-gradient(160deg,#8fb4e8,#c9dcf3 60%,#a9c4ea);overflow:hidden}
 .art i{position:absolute;display:block}
 .art i:nth-child(1){left:22px;top:16px;width:46px;height:28px;border-radius:4px;background:#2b2b2b}
