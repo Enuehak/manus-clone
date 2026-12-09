@@ -109,8 +109,8 @@ const navFill = p => { drawer.value = false; fill(p) }
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4.500h13M2.5 9h13M2.5 13.500h13"/></svg>
       </button>
       <button class="model" data-test="model-pill" :class="{ on: menu }" :aria-expanded="menu" @click="menu = !menu">
-        <span>{{ depthLabel }}</span>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
+        <span class="mname" :title="depthLabel"><em>{{ depthLabel }}</em></span>
+        <svg width="16" height="16" style="position:relative;top:-1.5px;margin:0 0 0 -2px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path :d="menu ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'"/></svg>
       </button>
       <button class="tb blue" data-test="connect-model" @click="settings">{{ t('Upgrade') }}</button>
       <span v-if="recover" class="tb rec" data-test="recover">
@@ -246,7 +246,9 @@ button{border:0;background:none;padding:0;color:inherit}
 .burger{flex:none;margin-right:-4px;width:36px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--fg2)}
 .model{height:32px;min-width:0;display:flex;align-items:center;gap:6px;padding:0 0 0 6px;margin:0 -5px 0 0;border-radius:8px;font-size:17px;line-height:22px;font-weight:500;color:var(--fg);padding-top:2px}
 .model{flex:none}
-.model span{min-width:0;max-width:38px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model span{min-width:0;max-width:38px;display:inline-flex;white-space:nowrap}
+.model span em{font-style:normal;min-width:0;overflow:hidden}
+.model span::after{content:"...";flex:none}
 .model svg{flex:none;color:var(--fg3)}
 .model.on{background:var(--hover)}
 .tb{flex:none;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:20px;color:var(--fg);white-space:nowrap}
