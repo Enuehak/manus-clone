@@ -27,7 +27,7 @@ const props = defineProps({
   split: { type: Boolean, default: false },    // computer panel open: live uses 17/7 px gaps under the charts
   readonly: { type: Boolean, default: false }  // shared replay: no retry / share actions
 })
-const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share'])
+const emit = defineEmits(['select-tool', 'open-file', 'open-files', 'share', 'branch'])
 const scroller = ref(null)
 
 // ---- blocks -------------------------------------------------------------------------------
@@ -266,7 +266,7 @@ defineExpose({ scroller })
               <div v-if="chipsOf(b).length || filesOf(b).length > 1" class="fchips">
                 <button v-for="f in chipsOf(b)" :key="f.filename" class="fchip" :title="f.title || f.filename" @click="emit('open-file', f)">
                   <span class="fchip__ico" aria-hidden="true">
-                    <svg width="20" height="24" viewBox="0 0 18 20" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+                    <svg width="32" height="32" viewBox="-1.285 -.285 20.57 20.57" fill="none"><path d="M1 3a2 2 0 0 1 2-2h8l6 6v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#4b8bf5"/><path d="M11 1l6 6h-6z" fill="#2f6fe0"/><path d="M4.5 10h9M4.5 13h9M4.5 16h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
                   </span>
                   <span class="fchip__txt">
                     <span class="fchip__name">{{ f.title || f.filename }}</span>
@@ -274,7 +274,7 @@ defineExpose({ scroller })
                   </span>
                 </button>
                 <button class="fall" data-test="view-all-files" @click="emit('open-files', b.attachments)">
-                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 2h5.2l3 3v7.2H4.8z"/><path d="M3 5v9.2h8"/><path d="M7.4 9h3.4M7.4 11h2.2"/></svg>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.1 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.589 3.588A2.4 2.4 0 0 1 20 8v3.25"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m21 22-2.88-2.88"/><circle cx="16" cy="17" r="3"/></svg>
                   <span>View all files in this task</span>
                 </button>
               </div>
@@ -282,16 +282,18 @@ defineExpose({ scroller })
 
             <div v-if="b.done" class="notice notice--done" data-test="task-done">
               <span class="notice__main">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.6l3.6 3.6L13.4 5"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                 <span>Task completed</span>
               </span>
               <span class="mfdiv" />
-              <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2.2" y="2.2" width="9" height="11" rx="2"/><path d="M5 13.4h6.6a2 2 0 0 0 2-2V5"/></svg></button>
+              <button class="mib" aria-label="Copy task link" @click="copyLink"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+              <button v-if="readonly" class="mib" aria-label="Start a new task" title="Start a new task" data-test="done-branch" @click="emit('branch')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg></button>
               <button v-if="!readonly" class="mib" aria-label="Share" data-test="share-message" @click="emit('share')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 9.2v3.6h10.8V9.2"/><path d="M8 10.4V2.2M5.2 5l2.8-2.8L10.8 5"/></svg></button>
             </div>
             <div v-else-if="b.wait" class="notice">Waiting for your reply…</div>
             <div v-else class="mfoot">
-              <button class="mib" aria-label="Copy message" @click="copyText(b.text)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2.2" y="2.2" width="9" height="11" rx="2"/><path d="M5 13.4h6.6a2 2 0 0 0 2-2V5"/></svg></button>
+              <button class="mib" aria-label="Copy message" @click="copyText(b.text)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+              <button v-if="readonly" class="mib" aria-label="Start a new task" title="Start a new task" data-test="msg-branch" @click="emit('branch')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 4.3h4.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 0 2.5 2.5h5.4"/><path d="M11 4.7h5.4"/><path d="M14.4 2.3l2.2 2.5-2.2 2.2"/><path d="M14.4 11.9l2.2 2.5-2.2 2.2"/></svg></button>
               <button v-if="!readonly" class="mib" aria-label="Retry"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4h4.2V2.6"/><path d="M2.9 6.2A5.4 5.4 0 1 1 3 11"/></svg></button>
             </div>
           </div>
@@ -314,14 +316,16 @@ defineExpose({ scroller })
 .date{padding:24px 0 8px;text-align:center;font-size:12px;line-height:18px;color:var(--text-3)}
 .row{display:flex;flex-direction:column}
 .row--user{align-items:flex-end;margin:24px 0 40px}
-.bubble--user{max-width:96%;background:#fff;border:0;border-radius:12px 12px 4px 12px;padding:12px}
+.bubble--user{max-width:90%;background:var(--bubble);border:0;border-radius:12px 12px 4px 12px;padding:12px}
 .pending{opacity:.7}
 .msg{padding-top:12px}
 .bubble--user .md{margin-top:0}
-.agent__name{display:flex;align-items:center;gap:8px;height:26px;color:var(--text)}
-.agent__name .logo{font-size:15px;line-height:20px;color:var(--text);transform:translateY(-1px)}
-.agent__name .who{font-family:var(--font-serif);font-size:17px;line-height:26px;font-weight:700;letter-spacing:.1px}
-.agent__name .badge{font-family:var(--font-ui);font-size:12px;line-height:16px;font-weight:400;color:var(--accent);border:1px solid rgba(0,129,242,.28);border-radius:6px;padding:2px 6px}
+/* live: every link in a user message carries a 1em site icon + 4px gap (lucide "earth" as the neutral icon) */
+.bubble--user .md :deep(a)::before{content:"";display:inline-block;width:1em;height:1em;margin-inline-end:4px;vertical-align:-2px;background:var(--icon-tertiary,#858481);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.54 15H17a2 2 0 0 0-2 2v4.54'/%3E%3Cpath d='M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17'/%3E%3Cpath d='M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05'/%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center/contain no-repeat}
+.agent__name{display:flex;align-items:center;gap:8px;height:24px;margin:1px 0 1px -2px;color:var(--text)}
+.agent__name .logo{width:24px;text-align:center;font-size:15px;line-height:20px;color:var(--text);transform:translateY(-1px)}
+.agent__name .who{min-width:59px;margin-right:3px;font-family:var(--font-serif);font-size:17px;line-height:24px;font-weight:700;letter-spacing:.1px}
+.agent__name .badge{font-family:var(--font-ui);font-size:12px;line-height:16px;font-weight:400;color:var(--accent);border:1px solid var(--ac28);border-radius:6px;padding:0 6px;height:20px;box-sizing:border-box;display:inline-flex;align-items:center}
 .md{font-size:16px;line-height:24px;word-break:break-word;margin-top:8px}
 .md :deep(p){margin:0;padding:2px 0}
 .md :deep(p:first-child){padding-top:0}
@@ -329,18 +333,18 @@ defineExpose({ scroller })
 .md :deep(h1:first-child),.md :deep(h2:first-child),.md :deep(h3:first-child){margin-top:0}
 .md :deep(strong){font-weight:600}
 .md :deep(a){color:var(--accent);text-decoration:none}
-.md :deep(code){background:#f0f0ef;border-radius:4px;padding:1px 4px;font-size:14px;font-family:var(--font-mono)}
-.md :deep(pre.code){background:#f0f0ef;border-radius:8px;padding:12px;overflow-x:auto;font-size:14px;line-height:20px}
+.md :deep(code){background:var(--code-bg);border-radius:4px;padding:1px 4px;font-size:14px;font-family:var(--font-mono)}
+.md :deep(pre.code){background:var(--code-bg);border-radius:8px;padding:12px;overflow-x:auto;font-size:14px;line-height:20px}
 .md :deep(pre.code code){background:none;padding:0}
 .md :deep(ul),.md :deep(ol){margin:2px 0;padding-left:24px}
-.md :deep(hr){border:0;border-top:1px solid rgba(0,0,0,.08);margin:14px 0}
+.md :deep(hr){border:0;border-top:1px solid var(--a08);margin:14px 0}
 .md :deep(h1),.md :deep(h2),.md :deep(h3){font-weight:600;color:var(--text);letter-spacing:-.1px}
 .md :deep(h1){font-size:30px;line-height:39px;margin:18px 0 6px}
 .md :deep(h2){font-size:24px;line-height:31.2px;margin:26px 0 6px}
 .md :deep(h3){font-size:20px;line-height:26px;margin:20px 0 6px}
 .md :deep(.tblwrap){overflow-x:auto;margin:10px 0}
 .md :deep(table){border-collapse:separate;border-spacing:0;font-size:14px;line-height:20px;width:100%}
-.md :deep(th){background:rgba(55,53,47,.04);font-weight:500;text-align:left;padding:7px 9px}
+.md :deep(th){background:var(--t04);font-weight:500;text-align:left;padding:7px 9px}
 .md :deep(td){padding:7px 9px;vertical-align:top}
 .md :deep(th:first-child){border-radius:8px 0 0 0}
 .md :deep(th:last-child){border-radius:0 8px 0 0}
@@ -353,44 +357,49 @@ defineExpose({ scroller })
 .step-icon{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--text-2)}
 .check{width:17px;height:17px;border-radius:9999px;background:var(--fill-tsp);display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
 .todo{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--text-disable)}
-.fail{width:17px;height:17px;border-radius:50%;background:#f25a5a14;color:var(--err);font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.fail{width:17px;height:17px;border-radius:50%;background:var(--err-tsp);color:var(--err);font-size:11px;display:inline-flex;align-items:center;justify-content:center}
 .step__title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .step__items{list-style:none;margin:0;padding:0 0 0 24px;position:relative;display:flex;flex-direction:column;align-items:flex-start}
-.step__items::before{content:'';position:absolute;left:9.5px;top:0;bottom:0;width:1px;border-left:1px dashed #0000001a}
+.step__items::before{content:'';position:absolute;left:9.5px;top:0;bottom:0;width:1px;border-left:1px dashed var(--a10)}
 .step__item{max-width:100%;padding:4px 0}
 .narration{margin:0;font-size:14px;line-height:22px;color:var(--text)}
 /* preview_port result: opens the panel's iframe tab for the exposed port */
-.openprev{display:inline-flex;align-items:center;gap:6px;margin:6px 0 2px;padding:5px 11px;border:1px solid rgba(0,129,242,.28);border-radius:999px;background:rgba(0,129,242,.04);color:var(--accent);font-size:13px;line-height:18px;font-family:var(--font-ui)}
-.openprev:hover{background:rgba(0,129,242,.09)}
+.openprev{display:inline-flex;align-items:center;gap:6px;margin:6px 0 2px;padding:5px 11px;border:1px solid var(--ac28);border-radius:999px;background:var(--ac04);color:var(--accent);font-size:13px;line-height:18px;font-family:var(--font-ui)}
+.openprev:hover{background:var(--ac09)}
 .openprev__port{font-family:var(--font-mono);font-size:12px;opacity:.75}
 /* message footer (copy / retry) — live: 28px row then 20px space */
-.mfoot{display:flex;align-items:center;gap:20px;height:28px;margin:0 0 20px;color:#c2c2c2}
+.mfoot{display:flex;align-items:center;gap:14px;height:28px;margin:0 0 20px;color:var(--icon-tertiary,var(--text-3))}
 .mib,.pcard__btn{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:inherit;cursor:pointer}
 .mib:hover{color:var(--text-3)}
-.fall{display:flex;align-items:center;justify-content:center;gap:10px;height:56px;width:280px;background:#fff;border:1px solid var(--border);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
-.fall:hover{border-color:rgba(0,0,0,.12)}
+.fall{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px 2px 16px;height:56px;width:280px;background:var(--surface);border:1px solid var(--a14);border-radius:12px;font-size:14px;line-height:20px;color:var(--text-2)}
+.fall:hover{border-color:var(--a20)}
 /* attachments */
 .atts{margin-top:8px;padding-top:4px}
-.pcard{width:570px;max-width:100%;background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden}
-.pcard__head{display:flex;align-items:center;gap:8px;height:61px;padding:14px 12px 14px 14px}
-.pcard__ico{display:inline-flex;flex:none}
+.pcard{width:570px;max-width:100%;background:var(--surface);border:1px solid var(--a14);border-radius:12px;overflow:hidden}
+.pcard__head{display:flex;align-items:center;gap:8px;height:61px;padding:13px 12px 14px}
+.pcard__ico{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none}
+.pcard__btn+.pcard__btn{margin-left:-4px}
 .pcard__title{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcard__btn{color:var(--text-2);width:32px;height:32px;border-radius:8px;flex:none}
-.pcard__btn:hover{background:rgba(0,0,0,.04)}
+.pcard__btn:hover{background:var(--a04)}
 .pcard__body{position:relative;max-height:320px;overflow:hidden;padding:8px 16px}
 .md--card{margin-top:0;font-size:16px;line-height:24px;zoom:.75;width:714.7px}
 .md--card :deep(.ph){color:var(--text-3)}
-.pcard__fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(rgba(255,255,255,0),#fff 80%)}
-.imgs{display:flex;gap:8px;margin-top:8px}.img{display:block;width:204px;height:204px;border-radius:8px;overflow:hidden;background:#fff;border:1px solid var(--border)}
+.md--card :deep(p),.md--card :deep(p:first-child){margin:1px 0;padding:3px 0}
+.md--card :deep(p:first-child){margin-top:0}
+.md--card :deep(hr){height:13px;margin:1px 0;border:0;background:linear-gradient(var(--a06),var(--a06)) 0 6px/100% 1px no-repeat}
+.md--card :deep(h1),.md--card :deep(h2),.md--card :deep(h3){margin:22.4px 0 1px;padding:4px 0 2px;letter-spacing:0}
+.pcard__fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(var(--surface-0),var(--surface) 80%)}
+.imgs{display:flex;gap:8px;margin-top:8px}.img{display:block;width:204px;height:204px;border-radius:8px;overflow:hidden;background:var(--surface);border:1px solid var(--border)}
 .img img{width:100%;height:100%;object-fit:cover;display:block}
 /* generate_image / create_slides_doc results */
 .genimgs{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-.genimg{display:block;width:420px;max-width:100%;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff}
-.genimg:hover{border-color:rgba(0,0,0,.14)}
+.genimg{display:block;width:420px;max-width:100%;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}
+.genimg:hover{border-color:var(--a14)}
 .genimg img{display:block;width:100%;height:auto}
 .dcards{display:grid;gap:8px;margin-top:10px;max-width:570px}
-.dcard{display:flex;align-items:center;gap:12px;padding:10px;background:#fff;border:1px solid var(--border);border-radius:12px;text-decoration:none;color:inherit}
-.dcard:hover{border-color:rgba(0,0,0,.14)}
+.dcard{display:flex;align-items:center;gap:12px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;text-decoration:none;color:inherit}
+.dcard:hover{border-color:var(--a14)}
 .dcard__peek{flex:none;width:120px;height:76px;border-radius:8px;background:linear-gradient(135deg,#0b1220,#1b2b4d);color:#f5f8ff;padding:9px 10px;display:flex;flex-direction:column;gap:3px;overflow:hidden;font-size:7.5px;line-height:1.3}
 .dcard__peek b{font-size:10px;line-height:1.25;font-weight:600;display:block;max-height:25px;overflow:hidden}
 .dcard__b{color:#cfdcff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -399,20 +408,21 @@ defineExpose({ scroller })
 .dcard__sub{font-size:12px;line-height:16px;color:var(--text-3)}
 .dcard__open{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--accent);flex:none}
 .fchips{display:grid;grid-template-columns:repeat(2,280px);gap:8px;margin-top:8px}
-.col.split .fchips{margin-top:17px}
-.col.split .notice--done{margin-top:7px}
-.fchip{display:flex;align-items:center;gap:6px;height:56px;width:280px;padding:8px 10px 8px 8px;background:#fff;border:1px solid var(--border);border-radius:12px;text-align:left;overflow:hidden}
+.fchip{display:flex;align-items:center;gap:6px;height:56px;width:280px;padding:8px 10px 8px 8px;background:var(--surface);border:1px solid var(--a14);border-radius:12px;text-align:left;overflow:hidden}
 .fchip__ico{flex:none;display:inline-flex}
 .fchip__txt{display:flex;flex-direction:column;min-width:0;gap:2px}
 .fchip__name{font-size:14px;line-height:20px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fchip__meta{font-size:12px;line-height:16px;color:var(--text-3)}
 /* done row: 28px, green, then the message actions */
 .notice{font-size:14px;line-height:20px;color:var(--text-3)}
-.notice--done{display:flex;align-items:center;gap:16px;height:28px;margin-top:12px;color:var(--ok)}
-.notice__main{display:flex;align-items:center;gap:8px}
+.notice--done{display:flex;align-items:center;gap:12px;height:28px;margin-top:12px;color:var(--ok)}
+.notice--done .mfdiv{height:16px;background:var(--a14)}
+.notice--done .mib{width:28px;height:28px;margin-right:-10px}
+.notice--done .mfdiv+.mib{margin-left:0}
+.notice__main{display:flex;align-items:center;gap:8px;padding-right:8px}
 .notice--done .notice__main span{font-size:14px;line-height:20px}
-.mfdiv{width:1px;height:14px;background:rgba(0,0,0,.1)}
-.notice--done .mib{color:#c2c2c2}
+.mfdiv{width:1px;height:14px;background:var(--a10)}
+.notice--done .mib{color:var(--icon-tertiary,var(--text-3))}
 .notice--done .mib:hover{color:var(--text-3)}
 .notice--err{color:var(--err)}
 @media (max-width:720px){

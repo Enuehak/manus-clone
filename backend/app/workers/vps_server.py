@@ -103,10 +103,8 @@ async def _execute(job_id: str, payload: dict) -> None:
     try:
         if str(payload.get("mode") or "agent").lower() == "shell":
             # shell jobs block on subprocess: keep the loop (health, polling, other jobs) responsive.
-            from .agent_runner import run_shell_task
-            out: dict[str, Any] = await asyncio.to_thread(
-                run_shell_task, str(payload.get("command") or payload.get("task") or ""),
-                timeout_seconds=int(payload.get("timeout_seconds") or 900))
+            from .agent_runner import run_shell_payload
+            out: dict[str, Any] = await asyncio.to_thread(run_shell_payload, payload)
         else:
             out = await run_payload(payload)
     except Exception as e:  # never leave a job hanging in "running"

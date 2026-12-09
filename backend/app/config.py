@@ -20,6 +20,10 @@ class Settings:
     # model layer
     default_model: str = field(default_factory=lambda: _env("DEFAULT_MODEL", "ollama_chat/lfm3:1.7b"))
     ollama_base_url: str = field(default_factory=lambda: _env("OLLAMA_BASE_URL", "http://ollama:11434"))
+    ollama_think: bool = field(default_factory=lambda: _env("OLLAMA_THINK", "0") == "1")
+    ollama_keep_alive: str = field(default_factory=lambda: _env("OLLAMA_KEEP_ALIVE", "30m"))
+    ollama_num_predict: int = field(default_factory=lambda: int(_env("OLLAMA_NUM_PREDICT", "1024")))
+    llm_debug_log: str = field(default_factory=lambda: _env("LLM_DEBUG_LOG", ""))
     llm_timeout: float = field(default_factory=lambda: float(_env("LLM_TIMEOUT", "180")))
 
     # agent
@@ -49,6 +53,13 @@ class Settings:
     alexa_skill_id: str = field(default_factory=lambda: _env("ALEXA_SKILL_ID", ""))       # empty = accept any skill
     alexa_answer_timeout: float = field(default_factory=lambda: float(_env("ALEXA_ANSWER_TIMEOUT", "6")))
     alexa_background_run: str = field(default_factory=lambda: _env("ALEXA_BACKGROUND_RUN", "auto").strip().lower())
+    # spoken answers as MP3 in an SSML <audio> tag. fixed = built-in Korean prompts only (nothing private is
+    # sent to the TTS service), auto = also Korean model answers, always = every answer, off
+    alexa_audio: str = field(default_factory=lambda: _env("ALEXA_AUDIO", "fixed").strip().lower())
+    alexa_tts_timeout: float = field(default_factory=lambda: float(_env("ALEXA_TTS_TIMEOUT", "2.5")))
+    tts_engine: str = field(default_factory=lambda: _env("TTS_ENGINE", "auto").strip().lower())  # auto|edge|off
+    tts_voice_ko: str = field(default_factory=lambda: _env("TTS_VOICE_KO", "ko-KR-SunHiNeural"))
+    tts_voice_en: str = field(default_factory=lambda: _env("TTS_VOICE_EN", "en-US-JennyNeural"))
 
     # search
     search_endpoint: str = field(default_factory=lambda: _env("SEARCH_ENDPOINT", "https://html.duckduckgo.com/html/"))

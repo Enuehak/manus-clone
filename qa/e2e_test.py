@@ -8,7 +8,7 @@ import json, os, re, sys, time, traceback, argparse
 from playwright.sync_api import sync_playwright, expect
 
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://localhost:5173'); ap.add_argument('--preview', default='http://localhost:4180')
-ap.add_argument('-k', default=''); ap.add_argument('--shots', default='/workspace/work/manus-clone/qa/screens'); A = ap.parse_args()
+ap.add_argument('-k', default=''); ap.add_argument('--shots', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screens')); A = ap.parse_args()
 BASE = A.base
 TESTS = []
 def test(f): TESTS.append(f); return f
@@ -122,7 +122,7 @@ def plan_steps_ticker_timer_labels(c):
     expect(pl.locator('.plan-count')).to_have_text('Step 2/2')
     t3 = pl.locator('.plan-timer').inner_text(); p.wait_for_timeout(1500)
     assert pl.locator('.plan-timer').inner_text() == t3, 'timer kept running after completion'
-    expect(pl.locator('.plan-state .check')).to_be_visible()
+    expect(pl.locator('.plan-state .plan-done')).to_be_visible()   # live: green 16px check, no disc
 
 @test
 def computer_panel_tabs_timeline_layout(c):
@@ -460,7 +460,7 @@ def share_link_creates_a_readonly_replay(c):
     errs = []
     q.on('pageerror', lambda e: errs.append(str(e)))
     q.goto(BASE + '/#/share/' + token)
-    expect(q.locator('[data-test=share-badge]')).to_have_text('Shared task')
+    expect(q.locator('[data-test=share-badge]')).to_have_text(re.compile(r'\S'))      # model pill, like the live share page
     expect(q.locator('[data-test=share-title]')).to_have_text('Mock task')
     expect(q.locator('.bubble--user')).to_contain_text('Write hello')
     q.locator('.stepgrp .step').first.click()          # finished steps fold, like the live task view
@@ -469,6 +469,9 @@ def share_link_creates_a_readonly_replay(c):
     assert q.locator('[data-test=rail]').count() == 0
     assert q.locator('.inp input').count() == 0, 'a shared view must not accept messages'
     assert q.locator('[data-test=share-btn]').count() == 0, 'a viewer cannot re-share anonymously'
+    # a finished task opens on the "replay completed" card; the header's … button brings the scrubber
+    expect(q.locator('[data-test=replay-done]')).to_be_visible()
+    q.locator('[data-test=share-more]').click()
     bar = q.locator('[data-test=replay-bar]'); expect(bar).to_be_visible()
     count = q.locator('[data-test=replay-count]').inner_text()
     total = int(count.split('/')[1].strip())
@@ -481,8 +484,12 @@ def share_link_creates_a_readonly_replay(c):
     expect(q.locator('[data-test=replay-count]')).to_have_text(f'0 / {total}')
     expect(q.locator('.bubble--user')).to_have_count(0)
     q.locator('[data-test=replay-live]').click()
-    expect(q.locator('[data-test=replay-count]')).to_have_text(f'{total} / {total}')
+    expect(q.locator('[data-test=replay-done]')).to_be_visible()
+    expect(q.locator('.bubble--user')).to_have_count(1)
     expect(q.locator('.notice--done')).to_be_visible()
+    # the split header drops Sign in, like the live share page; closing the computer brings it back
+    q.locator('[data-test=computer] .pc__x').click()
+    expect(q.locator('[data-test=share-signin]')).to_be_visible()
     q.screenshot(path=f'{A.shots}/share-replay.png')
     assert not errs, errs
     other.close()
@@ -524,7 +531,8 @@ def image_generation_and_slide_deck_cards(c):
     # the deck itself is a real page with both slides
     deck = p.evaluate("u=>fetch(u).then(r=>r.text())", card.get_attribute('href'))
     assert deck.count('<section class="slide') == 2 and 'Team workspaces' in deck
-    # its chip selects the panel's Image tab
+    # its chip selects the panel's Image tab (the finished step is folded, like every completed step)
+    p.locator('.stepgrp .step').first.click()
     p.locator('.tool-chip', has_text='Creating image').click()
     expect(p.locator('[data-test=pc-tool]')).to_have_text('Image')
     expect(p.locator('[data-test=pc-image-img]')).to_be_visible()
@@ -571,6 +579,42 @@ def live_view_take_control_drives_the_page(c):
     p.locator('[data-test=live-stop]').click()
     assert p.locator('[data-test=live-control]').count() == 0
     expect(p.locator('[data-test=take-control]')).to_be_visible()
+
+@test
+def mobile_task_layout(c):
+    """A real (mock-model) task on a phone: nothing wider than the screen at 390 and 393 CSS px, DPR 3."""
+    UA = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+          'Version/17.0 Mobile/15E148 Safari/604.1')
+    JS = """() => { const R = e => { if (!e) return null; const b = e.getBoundingClientRect(); return {x: b.x, right: b.right, w: b.width} };
+      const q = s => document.querySelector(s); const de = document.documentElement;
+      const wide = [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > de.clientWidth + 1
+        && !e.closest('.chat__scroll pre, .chat__scroll table')).length;
+      return {sw: de.scrollWidth, cw: de.clientWidth, wide, header: R(q('[data-test=task-header]')), chat: R(q('[data-test=chat-col]')),
+              composer: R(q('[data-test=task-composer]')), bubble: R(q('.bubble--user')), computer: R(q('[data-test=computer]')),
+              done: R(q('.notice--done'))} }"""
+    for w, h in ((390, 844), (393, 852)):
+        ctx = c.ctx.browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, is_mobile=True,
+                                        has_touch=True, user_agent=UA)
+        try:
+            p = ctx.new_page(); errs = []
+            p.on('pageerror', lambda e: errs.append(str(e)))
+            p.goto(BASE + '/#/'); p.fill('textarea', 'Write hello'); p.locator('button.send').tap()
+            p.wait_for_url(re.compile(r'#/task/'))
+            expect(p.locator('.notice--done')).to_be_visible(timeout=40000)
+            for where in ('top', 'tail'):
+                p.evaluate("w => { const s = document.querySelector('.chat__scroll'); if (s) s.scrollTop = w === 'top' ? 0 : s.scrollHeight }", where)
+                p.wait_for_timeout(200)
+                d = p.evaluate(JS); tag = f'{w}x{h} {where}'
+                assert d['sw'] == d['cw'] == w, f'{tag}: horizontal overflow {d}'
+                assert d['wide'] == 0, f'{tag}: {d["wide"]} elements wider than the screen'
+                for k in ('header', 'chat', 'composer', 'bubble'):
+                    assert d[k] and d[k]['x'] >= 0 and d[k]['right'] <= w + 1, f'{tag}: {k} outside the screen {d[k]}'
+                assert d['computer'] is None, f'{tag}: computer panel must start closed on a phone'
+            assert d['done'] and d['done']['w'] <= w, f'{w}x{h}: done row {d["done"]}'
+            assert not errs, f'{w}x{h}: page errors {errs}'
+            p.screenshot(path=f'{A.shots}/e2e-mobile-task-{w}.png')
+        finally:
+            ctx.close()
 
 
 def main():

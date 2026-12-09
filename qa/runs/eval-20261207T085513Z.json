@@ -1,0 +1,169 @@
+{
+ "when": "20261207T085513Z",
+ "thinking": "default",
+ "tasks": 10,
+ "completed": 9,
+ "reached_done": 10,
+ "first_tool_ok": 10,
+ "task_s_p50": 38.7,
+ "task_s_p95": 85.5,
+ "ack_s_max": 0.023,
+ "llm_calls": 102,
+ "json_calls": 102,
+ "valid_json_rate": 1.0,
+ "strict_json_rate": 1.0,
+ "call_ms_p50": 3672,
+ "call_ms_p95": 9337,
+ "models": [
+  "ollama_chat/lfm3:1.7b"
+ ],
+ "errors": [
+  "turn limit reached"
+ ],
+ "rows": [
+  {
+   "prompt": "Run the shell command `echo eval-1` and tell me the output.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.023,
+   "completed": true,
+   "steps": {
+    "1": "completed"
+   },
+   "elapsed_s": 22.5,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "Write a file a.txt containing the word apple.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.008,
+   "completed": true,
+   "steps": {
+    "1": "completed",
+    "2": "completed",
+    "3": "completed"
+   },
+   "elapsed_s": 60.6,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "Create b.txt with the text banana, then read it back.",
+   "first_tool": "file_write",
+   "done": true,
+   "ack_s": 0.01,
+   "completed": true,
+   "steps": {
+    "1": "completed",
+    "2": "completed"
+   },
+   "elapsed_s": 31.6,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "Use python to compute 17*23 and report the number.",
+   "first_tool": "code_exec",
+   "done": true,
+   "ack_s": 0.009,
+   "completed": true,
+   "steps": {
+    "1": "completed"
+   },
+   "elapsed_s": 18.1,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "List the files in the working folder.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.01,
+   "completed": false,
+   "steps": {
+    "1": "failed"
+   },
+   "elapsed_s": 38.7,
+   "errors": [
+    "turn limit reached"
+   ],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "Make a folder named data and put an empty file x.csv inside it.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.009,
+   "completed": true,
+   "steps": {
+    "1": "completed",
+    "2": "completed",
+    "3": "completed"
+   },
+   "elapsed_s": 82.5,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "Write c.md with a heading 'Notes' and one bullet 'first'.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.013,
+   "completed": true,
+   "steps": {
+    "1": "completed",
+    "2": "completed",
+    "3": "completed"
+   },
+   "elapsed_s": 47.9,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "현재 폴더에 hello.txt 파일을 만들고 '안녕'이라고 적어 줘.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.012,
+   "completed": true,
+   "steps": {
+    "1": "completed",
+    "2": "completed",
+    "3": "completed"
+   },
+   "elapsed_s": 42.1,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "Print today's date with the shell.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.011,
+   "completed": true,
+   "steps": {
+    "1": "completed"
+   },
+   "elapsed_s": 23.5,
+   "errors": [],
+   "first_tool_ok": true
+  },
+  {
+   "prompt": "Write d.txt with the line one, append the line two, then show the file.",
+   "first_tool": "shell_exec",
+   "done": true,
+   "ack_s": 0.009,
+   "completed": true,
+   "steps": {
+    "1": "completed",
+    "2": "completed",
+    "3": "completed",
+    "4": "completed"
+   },
+   "elapsed_s": 85.5,
+   "errors": [],
+   "first_tool_ok": true
+  }
+ ]
+}

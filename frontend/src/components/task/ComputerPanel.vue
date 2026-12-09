@@ -32,13 +32,13 @@ const current = computed(() => frames.value[curIdx.value] || null)
 watch(() => props.selectedToolId, id => {
   if (!id) return
   const i = frames.value.findIndex(f => f.data?.tool_call_id === id)
-  if (i >= 0) { stop(); index.value = i }
+  if (i >= 0) { opened.value = null; stop(); index.value = i }
 })
 
 function toolKind(f) {
   const n = (f?.data?.name || f?.data?.tool || f?.data?.function || '').toLowerCase()
   if (/preview/.test(n)) return 'preview'             // preview_port: iframe tab
-  if (/generate_image|image_generated/.test(n)) return 'image'  // generate_image: the picture itself
+  if (/generate_image|image_generated|^image$/.test(n)) return 'image'  // generate_image: the picture itself
   if (/slide|deck|create_slides_doc/.test(n)) return 'deck'     // create_slides_doc: the deck/document
   if (/search|fetch/.test(n)) return 'web'            // web_search results / web_fetch page (WebCard)
   if (/shell|terminal|exec|bash|command/.test(n)) return 'terminal'
@@ -48,7 +48,24 @@ function toolKind(f) {
   return f?.data?.content?.screenshot_url ? 'browser' : 'terminal'
 }
 const mode = ref('auto')                  // auto follows the running tool; a manual pick sticks
-const view = computed(() => (mode.value === 'auto' ? (current.value ? toolKind(current.value) : 'editor') : mode.value))
+// A file opened from the chat takes the panel over (image -> picture, anything else -> editor) until a tool or tab is picked.
+const opened = ref(null)                // cleared by any tab pick, timeline move or tool selection
+const openedSrc = computed(() => opened.value?.asset || opened.value?.url || '')
+const openedIsImage = computed(() => !!opened.value && (/^image\//.test(opened.value.mime || opened.value.content_type || '')
+  || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(opened.value.filename || '')))
+const openedText = ref('')
+watch(() => props.fileToOpen, a => {
+  opened.value = a || null
+  openedText.value = ''
+  if (!a) return
+  stop(); mode.value = 'auto'
+  if (!openedIsImage.value && openedSrc.value) {
+    fetch(openedSrc.value).then(r => (r.ok ? r.text() : '')).then(t => { if (opened.value === a) openedText.value = t }).catch(() => {})
+  }
+}, { immediate: true })
+const view = computed(() => (mode.value !== 'auto' ? mode.value
+  : opened.value ? (openedIsImage.value ? 'image' : 'editor')
+  : current.value ? toolKind(current.value) : 'editor'))
 const viewLabel = computed(() => ({ editor: 'Editor', terminal: 'Terminal', browser: 'Browser', web: 'Web', preview: 'Preview', image: 'Image', deck: 'Deck' })[view.value] || 'Editor')
 const d = computed(() => current.value?.data || {})
 // The preview tab loads the last port the agent exposed (`preview` event) or the selected preview tool's url.
@@ -70,15 +87,18 @@ const url = computed(() => d.value.content?.url || d.value.frame_url || d.value.
 const filePath = computed(() => d.value.args?.path || d.value.args?.file || '')
 const fileContent = computed(() => d.value.content?.content ?? d.value.content?.error ?? d.value.args?.content ?? '')
 const docText = computed(() => {
-  if (props.fileToOpen) {
-    const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(props.fileToOpen.filename))
-    if (t) return t.data.content.content
+  if (opened.value) {
+    const t = props.events.find(e => e.event === 'tool' && e.data?.content?.content && (e.data?.args?.path || '').endsWith(opened.value.filename))
+    return t ? t.data.content.content : openedText.value
   }
   return fileContent.value
 })
+const madeSrc = computed(() => (opened.value ? openedSrc.value : d.value.content?.url || ''))
 const base = p => String(p || '').split('/').pop()
 const verb = computed(() => {
   const f = (d.value.function || d.value.name || '').toLowerCase()
+  if (/generate_image|^image$/.test(f)) return 'Creating image'
+  if (/slide|deck/.test(f)) return d.value.args?.kind === 'doc' ? 'Writing document' : 'Building slides'
   if (/read/.test(f)) return 'Reading file'
   if (/write|edit|create/.test(f)) return 'Creating file'
   if (/shell|exec|terminal/.test(f)) return 'Running command'
@@ -87,7 +107,8 @@ const verb = computed(() => {
   if (!current.value) return 'Idle'
   return 'Working'
 })
-const monoName = computed(() => (view.value === 'editor' ? base(filePath.value)
+const monoName = computed(() => (opened.value ? (opened.value.title || opened.value.filename)
+  : view.value === 'editor' ? base(filePath.value)
   : view.value === 'browser' ? url.value
   : view.value === 'preview' ? previewUrl.value
   : view.value === 'web' ? (d.value.args?.query || d.value.args?.url || '')
@@ -104,14 +125,14 @@ const shelf = ref(false)
 
 // view menu on the tab pill
 const menu = ref(false)
-const pick = m => { mode.value = m; menu.value = false }
+const pick = m => { opened.value = null; mode.value = m; menu.value = false }
 const menuRef = ref(null)
 const away = e => { if (menu.value && menuRef.value && !menuRef.value.contains(e.target)) menu.value = false }
 onMounted(() => document.addEventListener('mousedown', away))
 onBeforeUnmount(() => { document.removeEventListener('mousedown', away); stop() })
 
-function seek(i) { stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
-function jumpToLive() { stop(); index.value = -1 }
+function seek(i) { opened.value = null; stop(); index.value = Math.max(0, Math.min(total.value - 1, +i)) }
+function jumpToLive() { opened.value = null; stop(); index.value = -1 }
 function stop() { playing.value = false; clearInterval(timer); timer = null }
 function play() {
   if (!total.value) return
@@ -128,7 +149,6 @@ const onTrack = e => {
   const p = Math.max(0, Math.min(1, (e.clientX - el.left) / el.width))
   if (p > 0.985) jumpToLive(); else seek(Math.round(p * (total.value - 1)))
 }
-const copyLink = () => { try { navigator.clipboard?.writeText(location.href) } catch {} }
 // take control of the live machine (kubernetes noVNC, or the screenshot+input fallback)
 const live = ref(false)
 watch(() => view.value, v => { if (v !== 'browser') live.value = false })
@@ -140,11 +160,11 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <div ref="menuRef" class="pc__pillwrap">
         <button class="pc__pill" :aria-expanded="menu" :title="ownerName + '\'s computer'" @click="menu = !menu">
           <span class="pc__pico" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><rect x="2" y="3" width="12" height="8.4" rx="1.4"/><path d="M6 14h4M8 11.4V14"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           </span>
           <span class="pc__plabel">{{ ownerName }}'s computer</span>
           <span class="pc__x" role="button" tabindex="0" aria-label="Close" @click.stop="emit('close')" @keydown.enter.stop="emit('close')">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </span>
         </button>
         <div v-if="menu" class="pc__menu" role="menu">
@@ -154,14 +174,15 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       </div>
       <span class="pc__spacer" />
       <button class="pc__ib" aria-label="Maximize" title="Maximize" @click="emit('maximize')">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9.4 2.6h4v4M13.4 2.6l-4.6 4.6M6.6 13.4h-4v-4M2.6 13.4l4.6-4.6"/></svg></button>
-      <button class="pc__ib" aria-label="Copy link" title="Copy task link" @click="copyLink">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2.4" y="2.4" width="8.6" height="10.4" rx="1.6"/><path d="M5.2 13.6h6.4a2 2 0 0 0 2-2V4.6"/></svg></button>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
+      <button class="pc__ib" aria-label="Hide panel" title="Hide panel" data-test="pc-hide" @click="emit('close')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
     </header>
 
     <div class="pc__status" data-test="pc-status">
       <span class="pc__using">{{ ownerName }} is using</span>
       <span class="pc__tool" data-test="pc-tool">{{ viewLabel }}</span>
+      <span class="pc__sep" aria-hidden="true" />
       <span class="pc__act" data-test="pc-action">{{ current ? verb : 'Waiting for the first tool' }}</span>
       <code v-if="monoName" class="pc__file" :title="monoName">{{ monoName }}</code>
     </div>
@@ -170,7 +191,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <div v-if="!total" class="pc__empty" data-test="pc-empty">{{ ownerName }}'s computer is idle — the terminal, files and browser appear here as tools run.</div>
       <pre v-else-if="view === 'terminal'" class="pc__term">{{ terminalText || 'No terminal output yet.' }}</pre>
       <div v-else-if="view === 'browser'" class="pc__browser">
-        <LiveControl v-if="live" :session-id="sessionId" :frame="screenshot" @close="live = false" />
+        <LiveControl v-if="live" :session-id="sessionId" :frame="isLive ? (screenshot || '') : ''" @close="live = false" />
         <template v-else>
           <button class="pc__take" data-test="take-control" @click="live = true">
             <span class="pc__takedot" aria-hidden="true" />
@@ -189,7 +210,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
         <div v-else class="pc__empty">No preview yet — the agent exposes a port with preview_port.</div>
       </div>
       <div v-else-if="view === 'image'" class="pc__img" data-test="pc-image">
-        <img v-if="d.content?.url" :src="d.content.url" :alt="d.content.title || 'Generated image'" class="pc__made" data-test="pc-image-img" />
+        <img v-if="madeSrc" :src="madeSrc" :alt="(opened ? opened.filename : d.content?.title) || 'Generated image'" class="pc__made" data-test="pc-image-img" />
         <div v-else class="pc__empty">No image yet.</div>
       </div>
       <div v-else-if="view === 'deck'" class="pc__prev" data-test="pc-deck">
@@ -203,9 +224,9 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 
     <div v-if="total" class="pc__tl" data-test="timeline">
       <button class="pc__tb" aria-label="Previous frame" :disabled="total < 2" @click="prev">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 3v10"/><path d="M12.6 3.6L5.8 8l6.8 4.4z"/></svg></button>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"/><path d="M3 20V4"/></svg></button>
       <button class="pc__tb" :aria-label="playing ? 'Pause' : 'Next frame'" :disabled="total < 2" @click="next">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 3v10"/><path d="M3.4 3.6L10.2 8l-6.8 4.4z"/></svg></button>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v16"/><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/></svg></button>
       <div class="pc__track" role="slider" tabindex="0" aria-label="Timeline" :aria-valuenow="curIdx + 1" aria-valuemin="1" :aria-valuemax="total" @click="onTrack" @keydown.left.prevent="prev" @keydown.right.prevent="next">
         <div class="pc__fill" :style="{ width: progress + '%' }" />
         <span class="pc__knob" :style="{ left: progress + '%' }" />
@@ -222,7 +243,7 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
           <ol class="pc__slist">
             <li v-for="s in stepsArr" :key="s.id" class="pc__srow" :class="'is-' + s.status">
               <span class="pc__sico">
-                <svg v-if="s.status === 'completed'" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.4l2.6 2.6L10 3.4"/></svg>
+                <svg v-if="s.status === 'completed'" class="pc__ok" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                 <svg v-else-if="s.status === 'running'" class="th-spin" width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--th-accent)" stroke-width="2" stroke-linecap="round"/></svg>
                 <span v-else class="pc__stodo" />
               </span>
@@ -234,13 +255,13 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
       <button class="pc__stepbar" :aria-expanded="shelf" data-test="stepbar" @click="shelf = !shelf">
         <span class="pc__sbrow">
           <span class="pc__sbico">
-            <svg v-if="stepCur && stepCur.status === 'completed'" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.4l2.6 2.6L10 3.4"/></svg>
+            <svg v-if="stepCur && stepCur.status === 'completed'" class="pc__ok" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
             <svg v-else class="th-spin" width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--th-accent)" stroke-width="2" stroke-linecap="round"/></svg>
           </span>
           <span class="pc__sblabel" data-test="stepbar-label">{{ stepCur ? stepCur.description : 'Task progress' }}</span>
         </span>
         <span class="pc__sbcount" data-test="stepbar-count">Step {{ stepIndex }}/{{ stepsArr.length }}
-          <svg class="pc__chev" :class="{ open: shelf }" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 6l4 4 4-4"/></svg>
+          <svg class="pc__chev" :class="{ open: shelf }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
         </span>
       </button>
     </template>
@@ -253,55 +274,58 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 </template>
 
 <style scoped>
-.pc{display:flex;flex-direction:column;height:100%;min-width:0;background:var(--bg);border-left:1px solid rgba(0,0,0,.06);color:var(--text);overflow:hidden}
+.pc{display:flex;flex-direction:column;height:100%;min-width:0;background:var(--bg);box-shadow:inset 1px 0 var(--pc-edge);color:var(--text);overflow:hidden}
 /* header 48px */
-.pc__head{display:flex;align-items:center;gap:4px;height:48px;padding:0 12px 0 0;flex:none}
+.pc__head{display:flex;align-items:center;gap:4px;height:48px;padding:0 12px 1px 0;box-sizing:border-box;flex:none;box-shadow:inset 0 -1px var(--pc-head-line)}
 .pc__pillwrap{position:relative;display:flex;align-items:center;height:100%}
-.pc__pill{display:flex;align-items:center;gap:2px;height:32px;margin-left:12px;padding:0 5px 0 8px;border:0;border-radius:8px;background:rgba(55,53,47,.06);color:var(--text)}
-.pc__pill:hover{background:rgba(55,53,47,.09)}
+.pc__pill{display:flex;align-items:center;gap:2px;height:32px;max-width:160px;margin-left:12px;padding:0 5px 0 8px;border:0;border-radius:8px;background:var(--t06);color:var(--text)}
+.pc__pill:hover{background:var(--t09)}
 .pc__pico{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-2)}
-.pc__plabel{font-size:13px;line-height:19.5px;color:var(--text);white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;padding:0 4px 0 2px}
-.pc__x{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;color:var(--text-2)}
-.pc__x:hover{background:rgba(0,0,0,.06)}
+.pc__plabel{font-size:13px;line-height:19.5px;color:var(--text);white-space:nowrap;flex:1;min-width:0;overflow:hidden;padding:0 4px 0 5px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent)}
+.pc__x{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--icon-tertiary,var(--text-3))}
+.pc__x:hover{background:var(--a06)}
 .pc__spacer{flex:1}
 .pc__ib{width:32px;height:32px;border:0;background:none;border-radius:6px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}
-.pc__ib:hover{background:rgba(0,0,0,.04)}
-.pc__menu{position:absolute;left:12px;top:44px;z-index:30;min-width:220px;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.12);padding:5px}
+.pc__ib:hover{background:var(--a04)}
+.pc__menu{position:absolute;left:12px;top:44px;z-index:30;min-width:220px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.12);padding:5px}
 .pc__mitem{display:block;width:100%;text-align:left;border:0;background:none;border-radius:7px;padding:7px 9px;font-size:13px;line-height:18px;color:var(--text)}
-.pc__mitem:hover{background:rgba(0,0,0,.04)}
-.pc__mitem.on{background:rgba(0,129,242,.08);color:var(--accent)}
+.pc__mitem:hover{background:var(--a04)}
+.pc__mitem.on{background:var(--ac08);color:var(--accent)}
 /* status bar 56px */
-.pc__status{display:flex;align-items:center;gap:8px;height:56px;padding:12px 16px;border-bottom:1px solid rgba(0,0,0,.06);flex:none;font-size:12px;line-height:16px;color:var(--text-3);min-width:0}
+.pc__status{display:flex;align-items:center;gap:8px;height:56px;padding:11.5px 16px 12.5px;border-bottom:1px solid var(--a06);flex:none;font-size:12px;line-height:16px;color:var(--text-3);min-width:0}
 .pc__using,.pc__tool{flex:none}
+.pc__sep{flex:none;width:1px;height:12px;background:var(--a06)}
 .pc__act{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
-.pc__file{font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--text-3);margin-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
+.pc__file{font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--text-3);margin-left:-4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
 /* body */
 .pc__body{flex:1;min-height:0;overflow:auto}
-.pc__doc{padding:15px 86px 24px 16px;min-height:100%;box-sizing:border-box}
-.pc__doc .code{margin:0;font-family:"Droid Sans Mono","monospace",monospace;font-size:14px;line-height:19px;letter-spacing:.18px;color:#24292e;white-space:pre-wrap;word-break:break-word}
-.pc__doc :deep(.k-h){color:#005cc5;font-weight:700}
-.pc__doc :deep(.k-b){color:#24292e;font-weight:700}
-.pc__term{margin:0;padding:14px 16px;font:13px/20px var(--font-mono);white-space:pre-wrap;word-break:break-word;min-height:100%;color:#24292e}
+.pc__doc{padding:15px 17px 24px 16px;min-height:100%;box-sizing:border-box}
+.pc__doc .code{margin:0;font-family:"Droid Sans Mono","monospace",monospace;font-size:14px;line-height:19px;color:var(--code-fg);white-space:pre-wrap;word-break:break-word}
+.pc__doc :deep(.k-h){color:var(--code-kw);font-weight:700}
+.pc__doc :deep(.k-b){color:var(--code-fg);font-weight:700}
+.pc__doc :deep(.k-p){color:var(--code-link)}
+.pc__doc :deep(.k-u){color:var(--code-link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.pc__term{margin:0;padding:14px 16px;font:13px/20px var(--font-mono);white-space:pre-wrap;word-break:break-word;min-height:100%;color:var(--code-fg)}
 .pc__browser{position:relative;display:flex;align-items:flex-start;justify-content:center;min-height:100%}
 .pc__shot{width:100%;height:auto;display:block}
-.pc__take{position:absolute;top:10px;right:10px;z-index:5;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid rgba(0,0,0,.12);border-radius:999px;background:rgba(255,255,255,.94);color:var(--text);font-size:12px;line-height:16px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
-.pc__take:hover{background:#fff;border-color:rgba(0,0,0,.2)}
+.pc__take{position:absolute;top:10px;right:10px;z-index:5;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--a12);border-radius:999px;background:var(--chip);color:var(--text);font-size:12px;line-height:16px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.pc__take:hover{background:var(--surface);border-color:var(--a20)}
 .pc__takedot{width:7px;height:7px;border-radius:50%;background:#3ddc84}
-.pc__img{display:flex;align-items:flex-start;justify-content:center;min-height:100%;padding:12px;background:#fff}
-.pc__made{max-width:100%;height:auto;display:block;border-radius:8px;border:1px solid rgba(0,0,0,.06)}
+.pc__img{display:flex;align-items:flex-start;justify-content:center;min-height:100%;padding:12px;background:var(--surface)}
+.pc__made{max-width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--a06)}
 .pc__web{padding:12px 16px;min-height:100%}
-.pc__prev{height:100%;min-height:100%;background:#fff}
-.pc__iframe{width:100%;height:100%;border:0;display:block;background:#fff}
+.pc__prev{height:100%;min-height:100%;background:var(--surface)}
+.pc__iframe{width:100%;height:100%;border:0;display:block;background:var(--surface)}
 .pc__empty{margin:auto;padding:40px;font-size:13px;line-height:20px;color:var(--text-3);text-align:center;font-family:var(--font-ui)}
 /* timeline 45px */
-.pc__tl{display:flex;align-items:center;gap:8px;height:45px;padding:12px 16px;border-bottom:1px solid rgba(0,0,0,.06);flex:none}
+.pc__tl{display:flex;align-items:center;gap:8px;height:45px;padding:12.5px 16px 11.5px;border-bottom:1px solid var(--a06);flex:none}
 .pc__tb{width:24px;height:24px;border:0;background:none;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;padding:0}
 .pc__tb:disabled{opacity:.4;cursor:default}
-.pc__track{position:relative;flex:1;height:4px;border-radius:9999px;background:rgba(55,53,47,.08);cursor:pointer}
+.pc__track{position:relative;flex:1;height:4px;border-radius:9999px;background:var(--t08);cursor:pointer}
 .pc__fill{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:9999px}
-.pc__knob{position:absolute;top:50%;width:14px;height:14px;margin-left:-7px;transform:translateY(-50%);border-radius:9999px;background:var(--accent);pointer-events:none}
+.pc__knob{position:absolute;top:50%;width:14px;height:14px;margin-left:-7px;transform:translateY(-50%);border-radius:9999px;background:var(--accent);border:2px solid var(--surface);box-sizing:border-box;pointer-events:none}
 /* shelf */
-.pc__shelf{flex:none;background:rgba(55,53,47,.04);padding:16px 0 16px 16px;display:flex;flex-direction:column;gap:8px}
+.pc__shelf{flex:none;background:var(--t04);padding:16px 0 16px 16px;display:flex;flex-direction:column;gap:8px}
 .pc__shead{display:flex;align-items:center;justify-content:space-between;padding-right:16px}
 .pc__stitle{font-size:14px;line-height:20px;font-weight:500;color:var(--text)}
 .pc__scount{font-size:12px;line-height:16px;color:var(--text-3)}
@@ -314,12 +338,13 @@ watch(() => view.value, v => { if (v !== 'browser') live.value = false })
 .shelf-enter-from,.shelf-leave-to{height:0;opacity:0}
 /* step bar 52px */
 .pc__stepbar{display:flex;align-items:center;justify-content:space-between;gap:16px;height:52px;width:100%;flex:none;padding:16px 16px 16px 16px;border:0;background:none;text-align:left}
-.pc__stepbar:hover:not(:disabled){background:rgba(55,53,47,.04)}
+.pc__stepbar:hover:not(:disabled){background:var(--t04)}
 .pc__stepbar:disabled{cursor:default;color:var(--text-3)}
 .pc__sbrow{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
 .pc__sbico{width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--text-2)}
 .pc__sblabel{font-size:14px;line-height:20px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc__sbcount{display:flex;align-items:center;gap:4px;flex:none;font-size:12px;line-height:16px;color:var(--text-3)}
+.pc__ok{color:var(--function-success,var(--ok))}
 .pc__chev{transition:transform 200ms cubic-bezier(.4,0,.2,1)}
 .pc__chev.open{transform:rotate(180deg)}
 </style>

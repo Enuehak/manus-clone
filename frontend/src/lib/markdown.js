@@ -72,8 +72,9 @@ export function mdSource(src) {
     if (/^\s*(#{1,6})\s/.test(line)) return `<span class="k-h">${h}</span>`
     if (/^\s*([-*_]\s*){3,}$/.test(line)) return `<span class="k-h">${h}</span>`
     h = h.replace(/\*\*([^*]+)\*\*/g, '<span class="k-b">**$1**</span>')
-    h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<span class="k-h">[$1]($2)</span>')
-    h = h.replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<span class="k-h">$2</span>')
+    h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<span class="k-p">[</span>$1<span class="k-p">](</span><span class="k-u">$2</span><span class="k-p">)</span>')
+    h = h.replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<span class="k-u">$2</span>')
+    h = h.split(/(<span class="k-[bu]">.*?<\/span>|<[^>]+>)/).map((t, i) => (i % 2 ? t : t.replace(/[()[\]{}]/g, '<span class="k-p">$&</span>'))).join('')
     return h || '&nbsp;'
   }).join('\n')
 }

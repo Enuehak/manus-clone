@@ -24,6 +24,7 @@ ap.add_argument('--run', type=int, default=1)
 ap.add_argument('--targets', default='')
 ap.add_argument('--dist', default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'frontend', 'dist'))
 ap.add_argument('--port', type=int, default=4185)
+ap.add_argument('--scheme', default='light', choices=['light', 'dark'])
 ap.add_argument('--out', default='/workspace/tmp/qa-capture')
 A = ap.parse_args()
 OUT = f'{A.out}/{A.w}x{A.h}/run{A.run}'
@@ -36,8 +37,8 @@ TARGETS = [
     dict(name='real-share', url=SHARE, kind='real', wait=10000, state='top'),
     dict(name='real-share-computer', url=SHARE, kind='real', wait=10000, state='bottom', panel=True),
     dict(name='clone-home', url=CLONE + '/', kind='clone', wait=3000),
-    dict(name='clone-task', url=CLONE + '/?demo=1#/task/demo', kind='clone', wait=14000, state='bottom'),
-    dict(name='clone-task-closed', url=CLONE + '/?demo=1#/task/demo', kind='clone', wait=14000, state='top', close=True),
+    dict(name='clone-task', url=CLONE + '/?demo=1#/share/demo', kind='clone', wait=14000, state='bottom'),
+    dict(name='clone-task-closed', url=CLONE + '/?demo=1#/share/demo', kind='clone', wait=14000, state='top', close=True),
 ]
 if A.targets:
     want = set(A.targets.split(','))
@@ -103,7 +104,7 @@ JS_INSPECT = r"""
   const full = [...document.querySelectorAll('body *')].map(e => [e, e.getBoundingClientRect()]).filter(([e, r]) => r.height >= H - 2 && r.top <= 1);
   if (kind === 'clone') {
     regions.sidebar = box(q('aside.rail'));
-    regions.header = box(q('[data-test=task-header]')) || null;
+    regions.header = box(q('[data-test=task-header],[data-test=share-header]')) || null;
     regions.chat = box(q('.chatcol'));
     regions.composer = box(q('.bbar')) || null;
     regions.computer = box(q('[data-test=computer]'));
@@ -152,7 +153,10 @@ def ready(p, target):
         else:
             p.wait_for_function("() => !!document.querySelector('p[data-placeholder=\"Assign a task or ask anything\"]')", timeout=40000)
     else:
-        if 'task' in target['url']:
+        if '/share/' in target['url']:
+            p.wait_for_selector('[data-test=replay-done]', timeout=40000)
+            p.wait_for_function("() => [...document.images].every(i => i.complete && i.naturalWidth > 0)", timeout=20000)
+        elif 'task' in target['url']:
             p.wait_for_selector('[data-test=task-done]', timeout=40000)
             p.wait_for_function("() => [...document.images].every(i => i.complete && i.naturalWidth > 0)", timeout=20000)
         p.wait_for_function("() => document.fonts.status === 'loaded'", timeout=15000)
@@ -165,7 +169,7 @@ def main():
         b = pw.chromium.launch(args=['--disable-gpu', '--no-sandbox', '--font-render-hinting=none'])
         for t in TARGETS:
             ctx = b.new_context(viewport={'width': A.w, 'height': A.h}, device_scale_factor=1, locale='en-US',
-                                timezone_id='America/Los_Angeles', color_scheme='light')
+                                timezone_id='America/Los_Angeles', color_scheme=A.scheme)
             p = ctx.new_page()
             try:
                 p.goto(t['url'], wait_until='domcontentloaded', timeout=60000)

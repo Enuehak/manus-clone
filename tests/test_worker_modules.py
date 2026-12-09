@@ -264,12 +264,65 @@ def test_llm_from_env_and_a_pinned_model(llm, monkeypatch):
 def test_shell_tasks(llm, tmp_path):
     ok = ar.run_shell_task("echo hello")
     assert ok["status"] == "completed" and ok["result"] == "hello" and ok["exit_code"] == 0
-    bad = ar.run_shell_task("echo oops >&2; exit 3")
+    win = os.name == "nt"                                        # Windows shell jobs run under PowerShell
+    bad = ar.run_shell_task("[Console]::Error.WriteLine('oops'); exit 3" if win else "echo oops >&2; exit 3")
     assert bad["status"] == "failed" and bad["exit_code"] == 3 and "oops" in bad["error"]
-    slow = ar.run_shell_task("sleep 5", timeout_seconds=1)
+    slow = ar.run_shell_task("Start-Sleep 5" if win else "sleep 5", timeout_seconds=1)
     assert slow["status"] == "failed" and slow["error"] == "shell task timeout"
     boom = ar.run_shell_task("echo x", cwd=str(tmp_path / "missing"))
-    assert boom["status"] == "failed" and "FileNotFoundError" in boom["error"]
+    assert boom["status"] == "failed" and ("FileNotFoundError" in boom["error"] or "NotADirectoryError" in boom["error"])
+
+
+def test_shell_task_hides_worker_credentials(llm, monkeypatch):
+    monkeypatch.setenv("MC_WORKER_LLM_API_KEY", "k-should-not-leak")
+    monkeypatch.setenv("WORKER_CALLBACK_SECRET", "s-should-not-leak")
+    monkeypatch.setenv("MC_VISIBLE", "visible")
+    out = ar.run_shell_task('python -c "import os; print(sorted(k for k in os.environ if k.startswith((\'MC_\', \'WORKER_\'))))"')
+    assert out["status"] == "completed", out
+    assert "MC_VISIBLE" in out["result"]
+    assert "MC_WORKER_LLM_API_KEY" not in out["result"] and "WORKER_CALLBACK_SECRET" not in out["result"]
+
+
+def test_shell_task_powershell_exit_status(llm):
+    import shutil
+    if not shutil.which("pwsh"):
+        pytest.skip("pwsh not installed")
+    gone = ar.run_shell_task("Get-Item ./no-such-file-xyz", shell="pwsh")       # cmdlet error: only `$?` is set
+    assert gone["status"] == "failed" and gone["exit_code"] == 1
+    native = ar.run_shell_task('python -c "import sys; sys.exit(3)"', shell="pwsh")
+    assert native["status"] == "failed" and native["exit_code"] == 3
+    ok = ar.run_shell_task("echo a; echo b", shell="pwsh")
+    assert ok["status"] == "completed" and ok["result"].split() == ["a", "b"]
+
+
+def test_shell_task_shell_selection(llm, tmp_path, monkeypatch):
+    import shutil
+    monkeypatch.setattr(ar.os, "name", "posix")
+    monkeypatch.setattr(shutil, "which", lambda n: "/bin/" + n)
+    assert ar._shell_argv("echo a") is None                      # posix default: sh -c
+    assert ar._shell_argv("echo a", "cmd") is None
+    assert ar._shell_argv("echo a", "bash")[1:] == ["-c", "echo a"]
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+    assert ar._shell_argv("echo a", "pwsh") is None and ar._shell_argv("echo a", "bash") is None
+    # Windows default is PowerShell so `a; b` runs both commands (cmd.exe echoes the `;` as text)
+    monkeypatch.setattr(ar.os, "name", "nt")
+    monkeypatch.setattr(shutil, "which", lambda n: "C:/pwsh.exe" if n == "pwsh" else None)
+    argv = ar._shell_argv("echo a; python -V")
+    assert argv[0] == "C:/pwsh.exe" and argv[-2] == "-Command"
+    assert argv[-1].startswith("echo a; python -V") and "exit $LASTEXITCODE" in argv[-1] and "-not $?" in argv[-1]
+    monkeypatch.setattr(shutil, "which", lambda n: "C:/powershell.exe" if n == "powershell" else None)
+    assert ar._shell_argv("echo a")[0] == "C:/powershell.exe"
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+    assert ar._shell_argv("echo a") is None                      # no PowerShell at all: cmd.exe
+
+
+def test_shell_job_workdir_repo_and_shell_field(llm, tmp_path, monkeypatch):
+    monkeypatch.setenv("MC_WORKER_REPO", str(tmp_path))
+    (tmp_path / "marker.txt").write_text("in-repo\n")
+    out = run(ar.run_payload({"mode": "shell", "command": "cat marker.txt; echo two", "workdir": "repo",
+                              "shell": "bash"}))
+    assert out["status"] == "completed" and out["result"].split() == ["in-repo", "two"], out
+    assert (tmp_path / "marker.txt").exists()                    # the checkout is never removed
 
 
 def test_shell_task_cleans_its_own_scratch_dir(llm, tmp_path):

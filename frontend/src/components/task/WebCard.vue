@@ -56,7 +56,7 @@ const host = u => { try { return new URL(u).hostname.replace(/^www\./, '') } cat
 </template>
 
 <style scoped>
-.wcard{margin:6px 0 2px;width:100%;max-width:560px;background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;font-family:var(--font-ui)}
+.wcard{margin:6px 0 2px;width:100%;max-width:560px;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;font-family:var(--font-ui)}
 .whead{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--border);color:var(--text-3);font-size:12px;line-height:16px;min-width:0}
 .wico{flex:none}
 .wq{flex:1;min-width:0;font-size:13px;line-height:18px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -64,7 +64,7 @@ const host = u => { try { return new URL(u).hostname.replace(/^www\./, '') } cat
 .wlist{list-style:none;margin:0;padding:0}
 .wrow + .wrow{border-top:1px solid var(--border)}
 .wlink{display:flex;flex-direction:column;gap:1px;padding:9px 12px;text-decoration:none}
-.wlink:hover{background:rgba(55,53,47,.03)}
+.wlink:hover{background:var(--t03)}
 .wt{font-size:14px;line-height:20px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wu{font-size:12px;line-height:16px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ws{font-size:13px;line-height:18px;color:var(--text-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

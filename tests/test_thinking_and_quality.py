@@ -342,3 +342,44 @@ def test_model_switch_keeps_the_session_context(monkeypatch):
     assert any("your own Linux computer" in p for p in seen["llm"].prompts)
     assert any("Relevant memory" in u and "short answers" in u for u in seen["llm"].users)
     get_db().x("DELETE FROM api_keys")
+
+
+def test_ollama_calls_disable_hidden_reasoning_and_force_json(monkeypatch):
+    import litellm
+    from app.llm import LLM
+    seen = []
+
+    async def fake(**kw):
+        seen.append(kw)
+        class M: content = '{"a": 1}'
+        class C: message = M()
+        class R: choices = [C()]
+        return R()
+    monkeypatch.setattr(litellm, "acompletion", fake)
+    llm = LLM("ollama_chat/lfm3:1.7b")
+    assert asyncio.run(llm.json([{"role": "user", "content": "x"}])) == {"a": 1}
+    assert seen[0]["think"] is False and seen[0]["format"] == "json"
+    asyncio.run(llm.complete([{"role": "user", "content": "x"}]))
+    assert seen[1]["think"] is False and "format" not in seen[1]
+    asyncio.run(LLM("openai/gpt-x").json([{"role": "user", "content": "x"}]))
+    assert "think" not in seen[2] and "format" not in seen[2]
+
+
+def test_ollama_model_that_rejects_think_flag_is_retried_without_it(monkeypatch):
+    import litellm
+    from app.llm import LLM
+    seen = []
+
+    async def fake(**kw):
+        seen.append(kw)
+        if "think" in kw:
+            raise RuntimeError("registry.ollama.ai/x does not support thinking")
+        class M: content = "ok"
+        class C: message = M()
+        class R: choices = [C()]
+        return R()
+    monkeypatch.setattr(litellm, "acompletion", fake)
+    llm = LLM("ollama_chat/x")
+    assert asyncio.run(llm.complete([{"role": "user", "content": "x"}])) == "ok"
+    assert asyncio.run(llm.complete([{"role": "user", "content": "x"}])) == "ok"
+    assert ["think" in k for k in seen] == [True, False, False]

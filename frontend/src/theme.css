@@ -3,8 +3,14 @@
   --text:#1a1a1a;--text-2:#4d4d4d;--text-3:#737373;--text-disable:#a6a6a6;--accent:#0081f2;
   --bg:#f8f8f7;--card:#fff;--card-gray:#fafafa;--border:#0000000f;--border-e5:#e5e7eb;
   --fill-tsp:#37352f14;--fill-tsp-main:#37352f0f;--btn-black:#1a1a19;--ok:#3da546;--err:#e1474b;
+  /* Literal light values the screens used before the dark scheme; dark values below are manus.im's own .dark tokens. */
+  --surface:#fff;--surface-0:rgba(255,255,255,0);--bubble:#fff;--on-black:#fff;--nav:#f0f0f0;--code-bg:#f0f0ef;--code-fg:#24292e;--code-kw:#005cc5;--code-link:#005cc5;--pc-edge:rgba(0,0,0,.03);--pc-head-line:transparent;--chip:rgba(255,255,255,.94);
+  --icon-2:#3c3c3c;--text-4:#8a8a8a;--err-tsp:#f25a5a14;--mask:rgba(0,0,0,.18);
+  --a03:rgba(0,0,0,.03);--a04:rgba(0,0,0,.04);--a05:rgba(0,0,0,.05);--a06:rgba(0,0,0,.06);--a08:rgba(0,0,0,.08);--a10:rgba(0,0,0,.1);--a12:rgba(0,0,0,.12);--a14:rgba(0,0,0,.14);--a20:rgba(0,0,0,.2);
+  --t03:rgba(55,53,47,.03);--t04:rgba(55,53,47,.04);--t06:rgba(55,53,47,.06);--t08:rgba(55,53,47,.08);--t09:rgba(55,53,47,.09);
+  --ac04:rgba(0,129,242,.04);--ac06:rgba(0,129,242,.06);--ac08:rgba(0,129,242,.08);--ac09:rgba(0,129,242,.09);--ac28:rgba(0,129,242,.28);
   --muted:var(--text-3);
-  --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Helvetica,Arial,"Liberation Sans","FreeSans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";
+  --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Helvetica,Arial,"Pretendard Variable","Liberation Sans","FreeSans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";
   /* The task screen's reference is the live share page itself, so there it uses the live page's own
      declaration verbatim (no extra Linux fallbacks): identical to the reference on every platform,
      and identical to --font-ui wherever the reference resolves to a real UI face (macOS/iOS/Windows). */
@@ -16,4 +22,15 @@
   /* thinking components read these */
   --th-text:var(--text);--th-muted:var(--text-3);--th-font:var(--font-ui);--th-mono:var(--font-mono);
 }
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;
+  --text:#e6e6e6;--text-2:#b3b3b3;--text-3:#8c8c8c;--text-disable:#595959;--accent:#1a93fe;
+  --bg:#1a1a1a;--card:#242424;--card-gray:#1c1c1c;--border:#ffffff0f;--border-e5:#ffffff0f;
+  --fill-tsp:#ffffff14;--fill-tsp-main:#ffffff0f;--btn-black:#fffffff2;--ok:#61aa64;--err:#e1474b;
+  --surface:#242424;--surface-0:#24242400;--bubble:#ffffff0f;--on-black:#000000e5;--nav:#1f1f1f;--code-bg:#1c1c1c;--code-fg:#dadada;--code-kw:#569cd6;--code-link:#98c379;--pc-edge:#ffffff0f;--pc-head-line:#ffffff0f;--chip:#242424f0;
+  --icon-2:#b3b3b3;--text-4:#7a7a7a;--err-tsp:#eb4d4d1f;--mask:#0009;
+  --a03:#ffffff08;--a04:#ffffff0a;--a05:#ffffff0a;--a06:#ffffff0f;--a08:#ffffff14;--a10:#ffffff14;--a12:#ffffff1f;--a14:#ffffff1f;--a20:#ffffff33;
+  --t03:#ffffff08;--t04:#ffffff0a;--t06:#ffffff0f;--t08:#ffffff14;--t09:#ffffff1a;
+  --ac04:#1a93fe0a;--ac06:#1a93fe0f;--ac08:#1a93fe14;--ac09:#1a93fe1a;--ac28:#1a93fe47;
+  --th-accent:#1a93fe;
+}}
 *{box-sizing:border-box}body{margin:0}button{font:inherit;cursor:pointer;color:inherit}
