@@ -1,0 +1,92 @@
+name: Gemini handoff agent
+
+# Runs only when the repo owner asks: an issue/comment starting with "@gemini-cli", or a manual dispatch.
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      request:
+        description: 'What the agent should do'
+        required: true
+      base:
+        description: 'Branch to start from'
+        default: 'devin/22-integration-all'
+
+jobs:
+  agent:
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+        github.event.sender.type == 'User' &&
+        startsWith(github.event.comment.body || github.event.issue.body, '@gemini-cli') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association || github.event.issue.author_association)
+      )
+    # job-level, so skipped non-@gemini-cli comments never take the group and replace a queued request
+    concurrency:
+      group: gemini-handoff-${{ github.event.issue.number || github.run_id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      BASE: ${{ inputs.base || 'devin/22-integration-all' }}
+      REQUEST: ${{ inputs.request || github.event.comment.body || github.event.issue.body }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Prepare
+        run: |
+          git config user.name "gemini-handoff[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "gemini/${ISSUE:-run}-${{ github.run_id }}"
+          python -m pip install -q -r backend/requirements.txt pytest playwright || true
+          python -m playwright install --with-deps chromium || true
+          (cd frontend && npm ci --silent) || true
+          [ -n "$ISSUE" ] && gh issue comment "$ISSUE" --body "Gemini handoff agent started: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Run Gemini CLI
+        id: gemini
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GEMINI_CLI_TRUST_WORKSPACE: 'true'
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: ${{ vars.GEMINI_MODEL }}
+          workflow_name: gemini-handoff
+          settings: |-
+            {"model": {"maxSessionTurns": 200}}
+          prompt: |-
+            You are taking over development of this repository. Read GEMINI.md and HANDOFF.md first and follow their rules.
+            You are on a fresh branch cut from ${{ env.BASE }}. The owner's request:
+
+            ${{ env.REQUEST }}
+
+            Do the work end to end: edit code, run `python -m pytest tests -q` and `cd frontend && npx vite build`,
+            fix what you broke, commit in small logical commits, then `git push -u origin HEAD` and open a PR with
+            `gh pr create --base ${{ env.BASE }}` describing what changed and the measured test results.
+            Never push to main, never merge, never print or commit secrets. Reply in Korean if the request is Korean.
+      - name: Report
+        if: always() && env.ISSUE != ''
+        run: |
+          printf '%s\n\n%s\n' "Gemini handoff agent finished (${{ job.status }}): ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" "$SUMMARY" > /tmp/body.md
+          gh issue comment "$ISSUE" --body-file /tmp/body.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.gemini.outputs.summary }}
